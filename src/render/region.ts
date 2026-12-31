@@ -190,7 +190,8 @@ export class RegionView {
   }
 
   destroy(): void {
-    for (const { pass } of this.layers) ((pass.mesh.shader as unknown as { resources: { uTex: { destroy(): void } } }).resources.uTex).destroy();
+    const textures = this.layers.map(({ pass }) => (pass.mesh.shader as unknown as { resources: { uTex: { destroy(): void } } }).resources.uTex);
     this.root.destroy({ children: true });
+    for (const t of textures) t.destroy();
   }
 }

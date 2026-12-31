@@ -126,7 +126,9 @@ export class Director {
     };
     if (kind === 'hero') {
       const star = this.star!;
-      const c = { x: star.x, y: star.y, scale: 1 };
+      // the camera may have gone round the scene several times; keep every layer where it is
+      const x = star.x - Math.round((star.x - this.view.px) / PORE_W) * PORE_W;
+      const c = { x, y: star.y, scale: 1 };
       this.heroOrigin = { x: star.x, y: star.y };
       this.troupe!.tether = { a: star, x: star.x, y: star.y };
       const centres = [0, 1, 2].map((i) => this.pore!.layerCam(i, c));
@@ -190,7 +192,7 @@ export class Director {
   private nearestActor(x: number, y: number): Actor | undefined {
     let best: Actor | undefined, d = 1e9;
     for (const a of this.troupe?.actors ?? []) {
-      let dx = Math.abs(a.x - x);
+      let dx = Math.abs(a.x - x) % PORE_W;
       dx = Math.min(dx, PORE_W - dx);
       const q = Math.hypot(dx, a.y - y);
       if (q < d) { d = q; best = a; }
@@ -262,7 +264,7 @@ export class Director {
     const step = (stop - v.z) * (1 - Math.exp(-dt * (v.z > 2 || stop > 2 ? 3.2 : 7)));
     v.z = Math.abs(stop - v.z) < 0.002 ? stop : v.z + clamp(step, -dt * 2.4, dt * 2.4);
     if (this.goal < 3.5 && v.z < 3.4 && this.hero) { this.hero.destroy(); this.hero = undefined; }
-    if (this.goal <= 4 && v.z < 4.02 && this.star) { v.px = this.star.x; v.py = this.star.y; this.star = undefined; this.troupe && (this.troupe.tether = undefined); this.hero?.destroy(); this.hero = undefined; }
+    if (this.goal <= 4 && v.z < 4.02 && this.star) { this.star = undefined; this.troupe && (this.troupe.tether = undefined); this.hero?.destroy(); this.hero = undefined; }
 
     // coasting after a swipe
     if (!this.touching) {
@@ -286,10 +288,8 @@ export class Director {
     }
     if (this.field) {
       const s = this.field.scene;
-      v.fx = ((v.fx % s.w) + s.w) % s.w;
       v.fy = clamp(v.fy, Math.min(this.h / 2 - 26, s.h - this.h / 2), s.h - Math.floor(this.h / 2));
     }
-    v.px = ((v.px % PORE_W) + PORE_W) % PORE_W;
     const reach = this.h / 2 / this.poreScale();
     v.py = clamp(v.py, reach, PORE_H - reach);
     if (this.star && v.z > 4) {

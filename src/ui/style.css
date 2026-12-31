@@ -1,5 +1,5 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0716; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
-canvas, img { image-rendering: pixelated; }
+canvas, img, #ui, #ui * { image-rendering: pixelated; }
 #view { position: fixed; left: 0; top: 0; touch-action: none; }
 #ui { position: fixed; left: 0; top: 0; transform-origin: 0 0; direction: rtl; pointer-events: none; --safeT: calc(env(safe-area-inset-top) * var(--u)); --safeB: calc(env(safe-area-inset-bottom) * var(--u)); }
 #ui canvas { display: block; flex: none; }

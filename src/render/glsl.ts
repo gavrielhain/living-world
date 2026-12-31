@@ -237,15 +237,16 @@ void main() {
 
 /** Pass 2: paint sea, land, ice, clouds, air and stars as ramp + shade. */
 export const PLANET_FRAG = `${HEAD}${NOISE}${SPHERE}
-uniform sampler2D uGeo; uniform sampler2D uClimate; uniform vec3 uSunDir; uniform vec4 uAir; uniform vec4 uSpots[56]; uniform float uClouds; uniform vec3 uSunView;
+uniform sampler2D uGeo; uniform sampler2D uClimate; uniform vec3 uSunDir; uniform vec4 uAir; uniform vec4 uSpots[56]; uniform float uClouds; uniform float uSky; uniform vec3 uSunView;
 out vec4 o;
 float H(ivec2 p) { vec4 t = texelFetch(uGeo, clamp(p, ivec2(0), ivec2(uView) - 1), 0); if (t.b < 0.5) return -9000.0; return (floor(t.r * 255.0 + 0.5) * 256.0 + floor(t.g * 255.0 + 0.5)) * 0.25 - 8192.0; }
 float cloudAt(vec3 d, float wet, float fine) {
   float lat = d.y;
   float spin = uTime * 0.0035;
   vec3 q = vec3(d.x * cos(spin) - d.z * sin(spin), d.y, d.x * sin(spin) + d.z * cos(spin));
-  vec3 w = vec3(vn3(q * 2.6 + 3.0), vn3(q * 2.6 + 11.0), vn3(q * 2.6 + 19.0)) - 0.5;
-  vec3 p = q * vec3(3.0, 5.2, 3.0) + w * 2.3 + vec3(0.0, 0.0, uTime * 0.004);
+  vec3 o = q * 2.6 + uSky;
+  vec3 w = vec3(vn3(o + 3.0), vn3(o + 11.0), vn3(o + 19.0)) - 0.5;
+  vec3 p = q * vec3(3.0, 5.2, 3.0) + w * 2.3 + vec3(uSky, uSky * 0.7, uTime * 0.004);
   float n = vn3(p) * 0.5 + vn3(p * 2.1 + 5.0) * 0.27 + vn3(p * 4.3 + 9.0) * 0.15;
   if (fine > 0.0) n += (vn3(p * 9.0) - 0.5) * 0.14 * fine + (vn3(p * 21.0) - 0.5) * 0.09 * fine;
   float belt = 0.07 * cos(lat * 9.0) - 0.05 * smoothstep(0.35, 0.5, abs(lat)) * smoothstep(0.7, 0.55, abs(lat));
@@ -309,7 +310,18 @@ void main() {
     // short wave strokes when we are close
     if (uR > 330.0) { float wv = vn(vec2(fp.x * 0.11 + uCenter.x + uLon * uR * 0.11, (fp.y - uLat * uR) * 0.62 + sin(uTime * 0.6) * 0.8)); if (wv > 0.83) s += 0.8; }
     float cold = ice + grain * 0.22 + (vn3(d * 46.0) - 0.5) * 0.3;
-    if (cold > 0.42) { ramp = 10.0; s = 4.9 + (vn3(d * 60.0) - 0.5) * 2.2; if (cold < 0.47) s = 3.2; else if (vn3(d * 95.0) < 0.27) s -= 2.0; }
+    if (cold > 0.42) { // plates of sea ice, parted by dark leads and pushed-up ridges
+      vec3 w = d + (vn3(d * 22.0) - 0.5) * 0.035;
+      float lead = abs(vn3(w * 13.0) - 0.5);
+      ramp = 10.0; s = 5.0 + (vn3(d * 9.0) - 0.5) * 1.6 + (floor(vn3(w * 17.0) * 3.0) - 1.0) * 0.35;
+      float thin = 1.6 / uR + 0.004;
+      if (lead < thin * 1.6) s = 2.6; else if (lead < thin * 3.4) s += 0.7;
+      if (uR > 240.0) {
+        float lead2 = abs(vn3(w * 47.0 + 5.0) - 0.5);
+        if (lead2 < 11.0 / uR) s = min(s, 3.4); else if (lead2 < 22.0 / uR) s += 0.5;
+      }
+      if (cold < 0.455) s = 3.2;
+    }
   } else {
     float alt = clamp(h / 5200.0, 0.0, 1.0);
     float dry = 1.0 - wet + grain * 0.3;

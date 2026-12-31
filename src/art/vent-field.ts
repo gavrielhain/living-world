@@ -265,7 +265,7 @@ export function paintVentField(seed: number): PaintedScene {
       const n = rng.int(3, 6);
       for (let i = 0; i < n; i++) {
         const s = rng.range(24, 50) * (big ? 1.35 : 0.85);
-        rel.lump(x + rng.range(-60, 60), h + 6 - rng.range(0, big ? 34 : 12), s, s * rng.range(0.6, 1), rng.range(0, 16), s * 0.6, 0, 0.5, rng.int(1, 9999));
+        rel.lump(x + rng.range(-60, 60), h + 6 - rng.range(0, big ? 34 : 12), s, s * rng.range(0.6, 1), rng.range(0, 16), s * 0.6, 0, 0.8, rng.int(1, 9999));
       }
     }
     const paint = rockPaint(seed + 91, [], w, h);

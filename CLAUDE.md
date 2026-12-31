@@ -6,7 +6,9 @@ A whole planet that lives by itself, as an installable web app (PWA) for one pho
 Live link: https://gavrielhain.github.io/living-world/
 
 ## Exact next step
-Stage 0 is being built. Finish the open items in the Stage 0 list below, then report and wait for "המשך".
+1. GitHub Pages must be switched on once by the owner: repository Settings > Pages > Source: "GitHub Actions". Until then the `deploy` job fails with 404 (seen on the first run; build and test jobs passed).
+2. Then re-run the failed `Publish` run (or push), open the live link, check `version.json`, install and update from a later push, and check nothing is lost.
+3. Wait for the owner to approve the art style and write "המשך". Only then start stage 1 (first cells).
 
 ## Who we build for, and how to talk
 - The owner does not write code and has only a phone (Samsung Galaxy A35, Android 16, Chrome). Never ask them to run commands.
@@ -49,7 +51,41 @@ Stage 0 is being built. Finish the open items in the Stage 0 list below, then re
 - Writing: batches of ~200, then read 100 generated texts, fix causes, repeat.
 
 ## Status
-Stage 0 in progress. See the stage list in the vision below.
+
+**Stage 0, foundation: built, waiting for the owner.**
+
+| Done when | State |
+|---|---|
+| Works at phone size | Checked at 412x915 and 412x780, real touch events, all 6 zoom levels |
+| Seeds give different planets | 6 seeds in tests, land, climate, volcanoes and weather differ |
+| Reopening keeps the place | Checked, also offline |
+| A second version updates from inside, nothing lost | Checked with two local builds, including an update broken on purpose. NOT yet checked on the live site |
+| Owner approved the art style | Waiting |
+
+Stages 1-6: not started. Their "done when" lists are in the vision below.
+
+### Progress in numbers
+| | Now | Project total |
+|---|---|---|
+| Body plans | 1 | 12 |
+| Body parts and variants | first cell only | 250 |
+| Environments | 2 (vent garden, inside the rock) + planet and map | 15 |
+| Text pieces | 169, all place descriptions | 6,000 |
+| Story structures, dialogues, rumours, papers, legends, secrets | 0 | see vision |
+
+Art scores and rounds: `docs/art/reviews.md`. Writing sample of 100 texts: `docs/writing/stage0-places.md` (own score 7.5: good single lines, but only two-part texts and sentences still repeat within 100 visits; the real text engine with a 200-text memory comes in stage 1).
+
+### How it was checked
+`npm test` (14 tests), `npm run build`, `node tools/e2e.cjs <dir>` (19 checks: create, dive, reload, offline, export, import, broken update, good update, repair).
+
+### Known problems and limits
+- Never run on a real Galaxy A35. Speed was only measured with software drawing in the build machine (about 23-27 ms a frame). Ask the owner how smooth it feels.
+- Creating a world took 4-5 s here and may take longer on the phone (a progress bar is shown).
+- Cells are actors: they swim, eat and divide as animation only. The place card and the cell card say so. Real life starts in stage 1.
+- Diving works only at hot vents; elsewhere the app says so and offers to fly to the nearest one.
+- The close-up rock is a little smoother than the cell.
+- Clearing Chrome's site data deletes worlds; the backup button saves a file.
+- `package.json` version must be kept equal to the newest entry in `RELEASES`.
 
 
 ## רעיונות (not approved, do not build without asking)

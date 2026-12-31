@@ -63,6 +63,10 @@ export class PlanetView {
       px[i * 4 + 1] = v & 255;
       px[i * 4 + 3] = 255;
     }
+    // every planet has its own weather
+    let sky = 0;
+    for (let i = 0; i < height.length; i += 997) sky = (sky * 31 + height[i]! + 9000) % 9973;
+    sky = (sky / 9973) * 60;
     this.heightSrc = dataTexture(px, MAP_W, MAP_H);
     this.climateSrc = dataTexture(this.climate, 256, 128);
     this.geoTarget = gpu.target(w, h);
@@ -75,7 +79,7 @@ export class PlanetView {
     });
     this.geo = new Pass('geo', GEO_FRAG, shared(), { uHeight: this.heightSrc });
     this.paint = new Pass('planet', PLANET_FRAG, {
-      ...shared(), uSunDir: { value: this.sun, type: 'vec3<f32>' }, uAir: { value: this.air, type: 'vec4<f32>' }, uSpots: { value: this.spots, type: 'vec4<f32>', size: 56 }, uClouds: { value: 1, type: 'f32' }, uSunView: { value: this.sunView, type: 'vec3<f32>' },
+      ...shared(), uSunDir: { value: this.sun, type: 'vec3<f32>' }, uAir: { value: this.air, type: 'vec4<f32>' }, uSpots: { value: this.spots, type: 'vec4<f32>', size: 56 }, uClouds: { value: 1, type: 'f32' }, uSky: { value: sky, type: 'f32' }, uSunView: { value: this.sunView, type: 'vec3<f32>' },
     }, { uGeo: this.geoTarget.source, uClimate: this.climateSrc });
     this.geoStage.addChild(this.geo.mesh);
     this.stage.addChild(this.paint.mesh);
@@ -97,11 +101,11 @@ export class PlanetView {
     this.gpu.draw(this.stage, target);
   }
   destroy(): void {
+    this.geoStage.destroy({ children: true });
+    this.stage.destroy({ children: true });
     this.geoTarget.destroy(true);
     this.heightSrc.destroy();
     this.climateSrc.destroy();
-    this.geoStage.destroy({ children: true });
-    this.stage.destroy({ children: true });
   }
 }
 

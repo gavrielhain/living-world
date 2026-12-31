@@ -80,6 +80,9 @@ function hotSpots(seed: number, i: number): Vent[] {
   return out;
 }
 
+/** The scene repeats sideways; picks the copy of x closest to where we look. */
+const nearTo = (c: number) => (x: number): number => x - Math.round((x - c) / PORE_W) * PORE_W;
+
 /** Paint one foam layer. (ox, oy) is the world position of pixel (0,0) and k the magnification. */
 function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, oy: number, k: number): { b: Bitmap; vents: Vent[] } {
   const f = FOAMS[i]!;
@@ -101,7 +104,8 @@ function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, o
       rel.tone[idx] = e;
       rel.mat[idx] = room.id & 255;
     }
-  const vents = hotSpots(seed0, i).map((v) => ({ ...v, x: (v.x - ox) * k, y: (v.y - oy) * k, r: v.r * k }));
+  const near = nearTo(ox + w / 2 / k);
+  const vents = hotSpots(seed0, i).map((v) => ({ ...v, x: ((k === 1 ? v.x : near(v.x)) - ox) * k, y: (v.y - oy) * k, r: v.r * k }));
   if (k === 1) for (const v of vents) v.x = ((v.x % PORE_W) + PORE_W) % PORE_W;
   const glows: Glow[] = vents.map((v) => ({ x: v.x, y: v.y, r: (i === 2 ? 120 : 90) * k, power: 1.5 * f.warm * v.power }));
   const b = rel.shade((x, y, _m, light, up, crease, e) => {
@@ -147,8 +151,9 @@ function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, o
 function growFringe(b: Bitmap, seed: number, ox: number, oy: number, k: number): void {
   const f = FOAMS[2]!;
   const rng = Rng.from('fringe' + seed);
+  const near = k === 1 ? (x: number): number => x : nearTo(ox + b.w / 2 / k);
   for (let n = 0; n < 9000; n++) {
-    const wx = rng.range(0, PORE_W), wy = rng.range(0, PORE_H);
+    const wx = near(rng.range(0, PORE_W)), wy = rng.range(0, PORE_H);
     const len = rng.range(3, 9), curl = rng.range(-0.12, 0.12), pick = rng.next();
     const room = foamAt(f, wx, wy, seed);
     const th = f.wall * wallSwell(f, wx, wy, seed);
@@ -175,8 +180,9 @@ function growFringe(b: Bitmap, seed: number, ox: number, oy: number, k: number):
 function growCrystals(b: Bitmap, seed: number, ox: number, oy: number, k: number): void {
   const f = FOAMS[2]!;
   const rng = Rng.from('crystal' + seed);
+  const near = k === 1 ? (x: number): number => x : nearTo(ox + b.w / 2 / k);
   for (let n = 0; n < 420; n++) {
-    const wx = rng.range(0, PORE_W), wy = rng.range(0, PORE_H);
+    const wx = near(rng.range(0, PORE_W)), wy = rng.range(0, PORE_H);
     const size = rng.range(2.2, 5.5) * k;
     const kind = rng.next();
     const lean = rng.range(-0.7, 0.7);

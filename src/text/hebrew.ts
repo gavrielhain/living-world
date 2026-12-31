@@ -7,7 +7,9 @@ export function yearsAgo(years: number): string {
   if (years >= 1e9) return `לפני ${trim(years / 1e9)} מיליארד שנה`;
   if (years >= 1e6) return `לפני ${trim(years / 1e6)} מיליון שנה`;
   if (years >= 11000) return `לפני ${trim(years / 1000)} אלף שנה`;
-  return `לפני ${groupDigits(years)} שנה`;
+  if (years === 1) return 'לפני שנה';
+  if (years === 2) return 'לפני שנתיים';
+  return `לפני ${groupDigits(years)} ${years <= 10 ? 'שנים' : 'שנה'}`;
 }
 const trim = (n: number): string => (n >= 100 ? Math.round(n).toString() : n.toFixed(1).replace(/\.0$/, ''));
 
@@ -35,5 +37,5 @@ export function sinceText(ms: number): string {
   const d = Math.floor(h / 24);
   if (d === 1) return 'אתמול';
   if (d === 2) return 'שלשום';
-  return `לפני ${d} ימים`;
+  return `לפני ${d} ${d <= 10 ? 'ימים' : 'יום'}`;
 }
