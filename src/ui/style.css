@@ -1,0 +1,41 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0716; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+canvas, img { image-rendering: pixelated; }
+#view { position: fixed; left: 0; top: 0; touch-action: none; }
+#ui { position: fixed; left: 0; top: 0; transform-origin: 0 0; direction: rtl; pointer-events: none; --safeT: calc(env(safe-area-inset-top) * var(--u)); --safeB: calc(env(safe-area-inset-bottom) * var(--u)); }
+#ui canvas { display: block; flex: none; }
+#ui > * { pointer-events: auto; }
+button { all: unset; box-sizing: border-box; cursor: pointer; touch-action: manipulation; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 30px; padding: 0 9px 3px; border: 4px solid transparent; border-image: var(--button) 4 fill / 4px stretch; flex: none; }
+.btn:active, .btn.on { border-image-source: var(--pressed); padding: 2px 9px 1px; }
+.btn.hot { border-image-source: var(--hot); }
+.btn.square { width: 32px; height: 32px; padding: 0 0 2px; }
+.btn.square:active { padding: 2px 0 0; }
+.btn[disabled] { opacity: .45; pointer-events: none; }
+.btn:focus-visible { outline: 1px solid #b8edb0; }
+.bar { position: absolute; top: calc(5px + var(--safeT)); left: 6px; right: 6px; display: flex; align-items: center; gap: 6px; border: 5px solid transparent; border-image: var(--bar) 5 fill / 5px stretch; padding: 1px 3px; box-sizing: border-box; }
+.bar .grow { flex: 1; display: flex; flex-direction: column; gap: 0; align-items: flex-start; min-width: 0; }
+.col { position: absolute; display: flex; flex-direction: column; gap: 4px; }
+.right { right: 6px; bottom: calc(8px + var(--safeB)); }
+.left { left: 6px; bottom: calc(8px + var(--safeB)); }
+.level { position: absolute; bottom: calc(14px + var(--safeB)); left: 46px; right: 46px; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none !important; }
+.level { width: max-content; min-width: 84px; margin: 0 auto; border: 5px solid transparent; border-image: var(--bar) 5 fill / 5px stretch; padding: 0 3px 2px; bottom: calc(8px + var(--safeB)); gap: 2px; box-sizing: border-box; }
+.pips { display: flex; gap: 3px; direction: ltr; }
+.pip { width: 6px; height: 4px; background: #43304b; box-shadow: 0 0 0 1px #0e0a1a; }
+.pip.on { background: #fdc660; }
+.sheet { position: absolute; left: 4px; right: 4px; bottom: calc(4px + var(--safeB)); max-height: 76%; display: flex; flex-direction: column; border: 8px solid transparent; border-image: var(--card) 8 fill / 8px stretch; box-sizing: border-box; animation: rise .22s steps(5); z-index: 4; }
+@keyframes rise { from { transform: translateY(60px); opacity: 0; } to { transform: none; opacity: 1; } }
+.head { display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 4px 0; gap: 6px; }
+.body { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; display: flex; flex-direction: column; gap: 7px; padding: 2px 3px 4px; scrollbar-width: none; }
+.body::-webkit-scrollbar { display: none; }
+.body > * { flex: none; }
+.row { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+.row.apart { justify-content: space-between; flex-wrap: nowrap; }
+.item { display: flex; flex-direction: column; gap: 5px; border: 4px solid transparent; border-image: var(--button) 4 fill / 4px stretch; padding: 3px 3px 4px; }
+.item.now { border-image-source: var(--pressed); }
+.rule { height: 2px; background: #2b1f3a; box-shadow: 0 1px 0 #0e0a1a; flex: none; }
+.field { all: unset; box-sizing: border-box; width: 100%; height: 28px; background: #0e0a1a; color: #fdedc4; border: 1px solid #7f4a34; padding: 0 7px; font: 600 12px system-ui, sans-serif; direction: rtl; -webkit-user-select: text; user-select: text; }
+.portrait { border: 5px solid transparent; border-image: var(--bar) 5 fill / 5px stretch; }
+.toast { position: absolute; top: calc(48px + var(--safeT)); left: 14px; right: 14px; border: 5px solid transparent; border-image: var(--bar) 5 fill / 5px stretch; padding: 3px 5px; display: flex; flex-direction: column; gap: 5px; align-items: center; animation: rise .2s steps(4); z-index: 6; }
+.veil { position: absolute; inset: 0; z-index: 8; background: #0a0716; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.meter { width: 150px; height: 9px; background: #1a1329; border: 1px solid #7f4a34; direction: ltr; }
+.meter > div { height: 100%; width: 0; background: #f58f38; box-shadow: inset 0 2px 0 #fdc660, inset 0 -2px 0 #ab3130; }

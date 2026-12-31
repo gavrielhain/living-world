@@ -1,0 +1,436 @@
+import '../ui/style.css';
+import { cellBox, drawCell } from '../art/cell';
+import { RELEASES, VERSION } from '../changelog';
+import { Gpu } from '../render/gpu';
+import { sunDirection } from '../render/planet';
+import type { FromSim, PlaceNumbers, ToSim } from '../sim/sim.worker';
+import { DAYS_PER_YEAR, TICKS_PER_DAY, TICKS_PER_SECOND_X1, TILT, type WorldState } from '../sim/world';
+import type { Terrain } from '../sim/terrain';
+import { groupDigits, partOfDay, sinceText, yearsAgo } from '../text/hebrew';
+import { KIND_TITLE, describePlace, newPlaceMemory, type PlaceFacts, type PlaceKind, type PlaceMemory } from '../text/places';
+import { button, el, icon, installFrames, text, Text, toCanvas } from '../ui/kit';
+import { Director, LEVELS, SUN_SIDE } from './director';
+import { attachInput } from './input';
+import { Painter } from './painter';
+import { FORMAT, newView, packWorld, unpackWorld, upgradeSave, type SaveData, type StoredTerrain, type WorldMeta } from './save';
+import { Store } from './store';
+import { applyUpdate, BUILD, findUpdate, repair, startWorker, type RemoteVersion } from './updates';
+
+const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const prefs = {
+  get: (k: string): string | null => { try { return localStorage.getItem('lw.' + k); } catch { return null; } },
+  set: (k: string, v: string): void => { try { localStorage.setItem('lw.' + k, v); } catch { /* private mode */ } },
+};
+
+// ---- the pixel grid: one art pixel is always a whole number of screen pixels
+const dpr = window.devicePixelRatio || 1;
+const devW = Math.round(innerWidth * dpr), devH = Math.round(innerHeight * dpr);
+const S = Math.max(1, Math.round(Math.min(devW / 270, devH / 480)));
+const W = Math.ceil(devW / S), H = Math.ceil(devH / S);
+
+const canvas = $<HTMLCanvasElement>('view');
+const ui = $('ui');
+canvas.style.width = `${(W * S) / dpr}px`;
+canvas.style.height = `${(H * S) / dpr}px`;
+ui.style.width = `${Math.floor(devW / S)}px`;
+ui.style.height = `${Math.floor(devH / S)}px`;
+ui.style.transform = `scale(${S / dpr})`;
+ui.style.setProperty('--u', String(dpr / S));
+const TEXT_W = Math.min(300, Math.floor(devW / S)) - 34;
+const sizeKey = `${innerWidth}x${innerHeight}`;
+addEventListener('resize', () => {
+  // the on-screen keyboard also resizes; only a real change of shape restarts the picture
+  if (document.activeElement instanceof HTMLInputElement) return;
+  clearTimeout(resizeTimer);
+  resizeTimer = window.setTimeout(() => { if (`${innerWidth}x${innerHeight}` !== sizeKey && !(document.activeElement instanceof HTMLInputElement)) void saveNow().finally(() => location.reload()); }, 500);
+});
+let resizeTimer = 0;
+
+const gpu = new Gpu();
+const sim = new Worker(new URL('../sim/sim.worker.ts', import.meta.url), { type: 'module' });
+const tell = (m: ToSim, move: Transferable[] = []): void => sim.postMessage(m, move);
+let asks = 0;
+const waiting = new Map<number, (v: unknown) => void>();
+const askSim = <T>(m: { type: 'state' } | { type: 'place'; lat: number; lon: number }): Promise<T> => new Promise((ok) => { const ask = ++asks; waiting.set(ask, ok as never); tell({ ...m, ask } as ToSim); });
+
+let director: Director;
+let store: Store | undefined;
+let meta: WorldMeta | undefined;
+let state: WorldState | undefined;
+let places: PlaceMemory = newPlaceMemory();
+let tick = 0; // smooth clock shown on screen
+let sent = 0; // whole ticks already given to the simulation
+let paused = false;
+let saving: Promise<void> = Promise.resolve();
+let onReady: ((r: Extract<FromSim, { type: 'ready' }>) => void) | undefined;
+let onProgress: (p: number) => void = () => {};
+let onSimError: (m: string) => void = () => {};
+
+sim.onmessage = (e: MessageEvent<FromSim>) => {
+  const m = e.data;
+  if (m.type === 'progress') onProgress(m.p);
+  else if (m.type === 'ready') onReady?.(m);
+  else if (m.type === 'climate') director.setClimate(m.map);
+  else if (m.type === 'answer') { waiting.get(m.ask)?.(m.value); waiting.delete(m.ask); }
+  else { console.error(m.message); onSimError(m.message); }
+};
+
+// ---- saving
+const flushTicks = (): void => { const n = Math.floor(tick) - sent; if (n > 0) { tell({ type: 'advance', ticks: n }); sent += n; } };
+async function snapshot(): Promise<SaveData> {
+  flushTicks();
+  const world = await askSim<WorldState>({ type: 'state' });
+  return { format: FORMAT, app: VERSION, savedAt: Date.now(), world, view: { ...director.view, z: Math.min(director.goal, director.view.z > 2 ? director.goal : 5) }, paused, places };
+}
+let lastSaved = 0;
+function saveNow(): Promise<void> {
+  if (!store || !meta || !state) return saving;
+  const id = meta.id;
+  saving = saving.catch(() => {}).then(async () => { await store!.save(id, await snapshot()); lastSaved = Date.now(); });
+  saving.catch((e) => { console.error('save failed', e); toast('השמירה נכשלה. ייתכן שאין מקום פנוי בטלפון.'); });
+  return saving;
+}
+
+// ---- worlds
+const NAMES = ['ערפל', 'גחלת', 'אדווה', 'בזלת', 'שחק', 'תהום', 'ענבר', 'צדף', 'רעם', 'אגם', 'כוכבית', 'סהר', 'להבה', 'מעיין', 'קטיפה', 'אופק', 'נחשול', 'גביש', 'שחר', 'דמדומים', 'אלמוג', 'סערה', 'טל', 'נוגה'];
+const randomSeed = (): string => `${NAMES[Math.floor(Math.random() * NAMES.length)]} ${Math.floor(Math.random() * 900) + 100}`;
+const STEPS_TEXT: [number, string][] = [[0, 'הלוחות נודדים…'], [0.25, 'ההרים מתקמטים…'], [0.5, 'המים מוצאים את המקומות הנמוכים…'], [0.78, 'השמיים נסגרים…'], [0.88, 'חמש שנות חורף וקיץ עוברות…']];
+
+function veil(title: string): { set: (p: number) => void; done: () => void } {
+  const line = new Text(title, 'body', TEXT_W, true);
+  const fill = el('div');
+  const v = el('div', 'veil', text('עולם חי', 'title'), line.el, el('div', 'meter', fill));
+  ui.append(v);
+  return {
+    set: (p) => { fill.style.width = `${Math.round(p * 148)}px`; const s = STEPS_TEXT.filter(([q]) => p >= q).pop(); if (s && title !== s[1]) line.set(s[1]); },
+    done: () => v.remove(),
+  };
+}
+function begin(m: WorldMeta, s: WorldState, terrain: Terrain, climate: Uint8Array, save?: SaveData): void {
+  meta = m;
+  state = s;
+  tick = sent = s.tick;
+  paused = save?.paused ?? false;
+  places = save?.places ?? newPlaceMemory();
+  const view = save?.view ?? { ...newView(), lat: -0.12, lon: sunDirection(s.tick, 0, TILT).lon + SUN_SIDE };
+  director.setWorld(s.seed, terrain, climate, view);
+  prefs.set('world', m.id);
+  drawPause();
+}
+async function createWorld(seed: string): Promise<void> {
+  await saveNow().catch(() => {});
+  const v = veil('');
+  onProgress = v.set;
+  try {
+    const r = await new Promise<Extract<FromSim, { type: 'ready' }>>((ok, no) => { onReady = ok; onSimError = no; tell({ type: 'create', seed }); });
+    const m: WorldMeta = { id: `w${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`, name: seed, seed, created: Date.now(), played: Date.now() };
+    begin(m, r.state, r.terrain, r.climate);
+    if (store) await store.addWorld(m, { id: m.id, ...r.terrain }, await snapshot());
+  } catch (e) { console.error(e); toast('לא הצלחתי ליצור את העולם. אפשר לנסות שוב.'); } finally { v.done(); }
+}
+async function openWorld(m: WorldMeta): Promise<void> {
+  if (!store) return;
+  const { terrain, save, skipped } = await store.load(m.id);
+  const r = await new Promise<Extract<FromSim, { type: 'ready' }>>((ok, no) => {
+    onReady = ok;
+    onSimError = no;
+    const { id: _id, ...t } = terrain;
+    tell({ type: 'load', state: save.world as WorldState, terrain: t });
+  });
+  begin(m, r.state, r.terrain, r.climate, save);
+  const from = Date.now();
+  while (director.restoring && Date.now() - from < 20000) await new Promise((ok) => setTimeout(ok, 40));
+  if (skipped) toast('השמירה האחרונה לא נקראה, אז חזרתי לזו שלפניה. הישנה נשמרה בצד.');
+}
+
+// ---- on-screen controls
+const when = new Text('', 'title');
+const sub = new Text('', 'soft');
+const levelName = new Text('', 'body');
+const pips = LEVELS.map(() => el('div', 'pip'));
+const pauseBox = el('div');
+function drawPause(): void {
+  pauseBox.replaceChildren(button({ icon: paused ? 'play' : 'pause', aria: paused ? 'המשך' : 'עצור', onTap: () => { paused = !paused; drawPause(); } }));
+}
+let sheet: HTMLElement | undefined;
+let sheetName = '';
+function closeSheet(fromBack = false): void {
+  if (!sheet) return;
+  sheet.remove();
+  sheet = undefined;
+  director.covered = 0;
+  sheetName = '';
+  if (!fromBack && history.state?.sheet) history.back();
+}
+addEventListener('popstate', () => closeSheet(true));
+function openSheet(name: string, title: string, ...kids: Node[]): HTMLElement {
+  const body = el('div', 'body', ...kids);
+  const next = el('div', 'sheet', el('div', 'head', text(title, 'title', TEXT_W - 40), button({ icon: 'close', aria: 'סגור', onTap: () => closeSheet() })), body);
+  if (sheet) sheet.replaceWith(next); else { ui.append(next); history.pushState({ sheet: true }, ''); }
+  sheet = next;
+  sheetName = name;
+  director.covered = name === 'cell' ? next.offsetHeight : 0;
+  return body;
+}
+let toastBox: HTMLElement | undefined;
+let toastTimer = 0;
+function toast(t: string, action?: { label: string; onTap: () => void }, ms = 5200): void {
+  toastBox?.remove();
+  clearTimeout(toastTimer);
+  const box = el('div', 'toast', text(t, 'body', TEXT_W - 14, true));
+  if (action) box.append(button({ label: action.label, hot: true, onTap: () => { box.remove(); action.onTap(); } }));
+  box.addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('button')) box.remove(); });
+  ui.append(box);
+  toastBox = box;
+  toastTimer = window.setTimeout(() => box.remove(), action ? ms + 4000 : ms);
+}
+function confirmSheet(title: string, body: string, yes: string, act: () => void): void {
+  openSheet('confirm', title, text(body, 'body', TEXT_W), el('div', 'row', button({ label: yes, hot: true, onTap: () => { closeSheet(); act(); } }), button({ label: 'לא, חזרה', onTap: () => closeSheet() })));
+}
+
+async function worldsSheet(): Promise<void> {
+  const list = store ? await store.worlds() : [];
+  const input = el('input', 'field');
+  input.placeholder = 'שם לעולם (אותו שם = אותו כוכב)';
+  input.maxLength = 24;
+  input.setAttribute('aria-label', 'שם העולם');
+  const file = el('input');
+  file.type = 'file';
+  file.hidden = true;
+  file.onchange = () => { const f = file.files?.[0]; if (f) void importWorld(f); };
+  const items = list.map((m) => {
+    const here = m.id === meta?.id;
+    const row = el('div', 'row');
+    if (!here) row.append(button({ label: 'פתח', hot: true, onTap: () => { closeSheet(); { const v = veil('נכנסים לעולם…'); void saveNow().then(() => openWorld(m)).finally(v.done).catch((e) => { console.error(e); toast('לא הצלחתי לפתוח את העולם. הוא לא נמחק.'); }); } } }));
+    row.append(button({ icon: 'out', label: 'גיבוי', aria: 'ייצוא לקובץ', onTap: () => void exportWorld(m) }));
+    row.append(button({ icon: 'trash', ramp: 'coral', aria: 'מחיקה', onTap: () => confirmSheet('למחוק את העולם?', `"${m.name}" יימחק לתמיד, עם כל מה שקרה בו. אי אפשר לבטל.`, 'כן, למחוק', () => void removeWorld(m)) }));
+    return el('div', `item${here ? ' now' : ''}`, text(m.name, here ? 'title' : 'body', TEXT_W - 14), text(here ? 'העולם הפתוח עכשיו' : `ביקור אחרון: ${sinceText(Date.now() - m.played)}`, 'soft', TEXT_W - 14), row);
+  });
+  openSheet('worlds', 'העולמות שלי',
+    ...items, el('div', 'rule'), text('עולם חדש', 'warm'), input,
+    el('div', 'row', button({ label: 'צור עולם', hot: true, onTap: () => { const s = input.value.trim() || randomSeed(); input.blur(); closeSheet(); void createWorld(s); } }), button({ icon: 'dice', aria: 'שם אקראי', onTap: () => { input.value = randomSeed(); } }), button({ icon: 'in', label: 'ייבוא', onTap: () => file.click() })), file);
+}
+async function exportWorld(m: WorldMeta): Promise<void> {
+  try {
+    if (m.id === meta?.id) await saveNow();
+    const { terrain, save } = await store!.load(m.id);
+    const blob = await packWorld(m, terrain, save);
+    const a = el('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `olam-hai-${m.name.replace(/[^\wא-ת]+/g, '-')}.world`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    toast('קובץ הגיבוי ירד לתיקיית ההורדות.');
+  } catch (e) { console.error(e); toast('הגיבוי לא הצליח. העולם עצמו לא נפגע.'); }
+}
+async function importWorld(f: Blob): Promise<void> {
+  try {
+    const o = await unpackWorld(f);
+    const save = upgradeSave(o.save);
+    const m: WorldMeta = { ...o.meta, id: `w${Date.now().toString(36)}i`, played: Date.now() };
+    await store!.addWorld(m, { ...o.terrain, id: m.id } as StoredTerrain, { ...save, savedAt: Date.now() });
+    closeSheet();
+    await saveNow();
+    await openWorld(m);
+    toast(`"${m.name}" חזר הביתה.`);
+  } catch (e) { console.error(e); toast('הקובץ הזה לא נראה כמו גיבוי של עולם.'); }
+}
+async function removeWorld(m: WorldMeta): Promise<void> {
+  const here = m.id === meta?.id;
+  if (here) { meta = undefined; await saving.catch(() => {}); }
+  await store!.remove(m.id);
+  if (here) { const next = (await store!.worlds())[0]; if (next) await openWorld(next); else await createWorld(randomSeed()); }
+  void worldsSheet();
+}
+
+// ---- settings
+const setting = { full: prefs.get('quality') !== 'low', battery: prefs.get('battery') === '1' };
+function settingsSheet(): void {
+  const flip = (label: string, info: string, on: boolean, act: () => void): HTMLElement =>
+    el('div', 'row apart', el('div', '', text(label), text(info, 'soft', TEXT_W - 66)), button({ label: on ? 'פועל' : 'כבוי', tone: on ? 'good' : 'soft', onTap: () => { act(); settingsSheet(); } }));
+  openSheet('settings', 'הגדרות',
+    flip('גרפיקה מלאה', 'עננים, עשן ובועות בכמות מלאה', setting.full, () => { setting.full = !setting.full; prefs.set('quality', setting.full ? 'full' : 'low'); }),
+    flip('חיסכון בסוללה', 'פחות תמונות בשנייה', setting.battery, () => { setting.battery = !setting.battery; prefs.set('battery', setting.battery ? '1' : '0'); }),
+    el('div', 'rule'),
+    el('div', 'row', button({ icon: 'refresh', label: 'בדוק עדכונים', onTap: () => void checkUpdate(true) }), button({ icon: 'wrench', label: 'תיקון', onTap: () => confirmSheet('תיקון', 'התיקון מנקה קבצים ישנים של האפליקציה וטוען אותה מחדש. העולמות לא נמחקים. צריך אינטרנט.', 'לתקן עכשיו', () => void saveNow().catch(() => {}).then(repair)) })),
+    el('div', 'row', button({ icon: 'phone', label: 'התקנה בטלפון', onTap: installSheet }), button({ icon: 'news', label: 'מה חדש', onTap: () => notesSheet() })),
+    text(`גרסה ${VERSION}`, 'soft'), text(lastSaved ? `נשמר ${sinceText(Date.now() - lastSaved)}` : 'עוד לא נשמר בביקור הזה', 'soft'));
+}
+let installPrompt: (Event & { prompt: () => Promise<void> }) | undefined;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e as never; });
+function installSheet(): void {
+  const inside = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+  const kids: Node[] = inside ? [text('האפליקציה כבר מותקנת, ואנחנו בתוכה.', 'good', TEXT_W)] : [
+    text('1. פותחים את האתר בכרום.\n2. לוחצים על שלוש הנקודות למעלה.\n3. בוחרים "הוספה למסך הבית" ואז "התקנה".\n4. הסמל של עולם חי יופיע במסך הבית.', 'body', TEXT_W),
+    text('אחרי ההתקנה האפליקציה נפתחת במסך מלא ועובדת גם בלי אינטרנט.', 'soft', TEXT_W),
+  ];
+  if (!inside && installPrompt) kids.push(button({ icon: 'phone', label: 'התקן עכשיו', hot: true, onTap: () => void installPrompt!.prompt() }));
+  openSheet('install', 'התקנה בטלפון', ...kids);
+}
+function notesSheet(): void {
+  openSheet('notes', 'מה חדש', ...RELEASES.slice(0, 6).flatMap((r) => [text(`גרסה ${r.version}`, 'warm'), ...r.notes.map((n) => text(`· ${n}`, 'body', TEXT_W))]));
+}
+
+// ---- updates
+let found: RemoteVersion | undefined;
+async function checkUpdate(loud: boolean): Promise<void> {
+  if (import.meta.env.DEV) return;
+  try {
+    const v = await findUpdate();
+    if (!v) { if (loud) toast('זו הגרסה החדשה ביותר.'); return; }
+    if (!loud && found?.build === v.build && sheetName !== 'update') return;
+    found = v;
+    const known = new Set(RELEASES.map((r) => r.version));
+    const fresh = v.releases.filter((r) => !known.has(r.version));
+    const notes = (fresh.length ? fresh : v.releases.slice(0, 1)).flatMap((r) => r.notes);
+    openSheet('update', 'יש עדכון', text(`גרסה ${v.version}`, 'warm'), ...notes.map((n) => text(`· ${n}`, 'body', TEXT_W)), text('העולם יישמר ויגובה לפני העדכון, ונמשיך בדיוק מאותו רגע.', 'soft', TEXT_W),
+      el('div', 'row', button({ label: 'עדכן עכשיו', hot: true, onTap: () => void updateNow() }), button({ label: 'אחר כך', onTap: () => closeSheet() })));
+  } catch (e) { console.warn(e); if (loud) toast('לא הצלחתי לבדוק. אולי אין אינטרנט כרגע.'); }
+}
+async function updateNow(): Promise<void> {
+  closeSheet();
+  const wasPaused = paused;
+  const line = new Text('שומר ומגבה את העולם…', 'body', TEXT_W, true);
+  const v = el('div', 'veil', line.el);
+  ui.append(v);
+  try {
+    await saveNow();
+    if (store && meta) {
+      paused = wasPaused;
+      await store.backup(meta.id, await snapshot(), VERSION);
+    }
+    line.set('מוריד את הגרסה החדשה…');
+    updating = true;
+    await applyUpdate();
+  } catch (e) {
+    console.error(e);
+    updating = false;
+    v.remove();
+    toast('העדכון לא הושלם. העולם שמור, ואפשר לנסות שוב או ללחוץ על "תיקון" בהגדרות.');
+  }
+}
+let updating = false;
+
+// ---- tapping the world
+async function placeSheet(lat: number, lon: number): Promise<void> {
+  const p = await askSim<PlaceNumbers>({ type: 'place', lat, lon });
+  const t = terrainNow!;
+  const near = (list: { lat: number; lon: number }[], rad: number): number => list.findIndex((v) => Math.acos(Math.min(1, Math.sin(v.lat) * Math.sin(lat) + Math.cos(v.lat) * Math.cos(lat) * Math.cos(v.lon - lon))) < rad);
+  const reach = Math.max(0.03, 9 / director.cam.r);
+  const vent = near(t.vents, reach);
+  const sea = p.elev < 0;
+  const kind: PlaceKind = sea && vent >= 0 ? 'vent' : !sea && near(t.volcanoes, reach) >= 0 ? 'volcano' : sea ? (p.ice > 0.45 ? 'seaIce' : p.elev < -3200 ? 'deep' : p.elev < -220 ? 'open' : 'shallow') : p.ice > 0.45 ? 'landIce' : p.elev > 2300 ? 'mountain' : p.elev < 90 ? 'coast' : p.wet > 0.42 ? 'wet' : 'dry';
+  const s = sunDirection(tick, (tick / TICKS_PER_DAY) % DAYS_PER_YEAR, TILT);
+  const up = Math.sin(lat) * s.dir[1] + Math.cos(lat) * Math.cos(Math.asin(s.dir[1])) * Math.cos(lon - s.lon);
+  const f: PlaceFacts = { kind, temp: p.temp, metres: Math.abs(p.elev), night: up < -0.02, polar: Math.abs(lat) > 1.1, tropic: Math.abs(lat) < 0.4, windy: Math.abs(lat) > 0.7 && Math.abs(lat) < 1.05 };
+  const kids: Node[] = [
+    text(describePlace(p.cell, f, places), 'body', TEXT_W), el('div', 'rule'),
+    text(`${sea ? 'פני המים' : 'טמפרטורה'}: ${Math.round(p.temp)}°`, 'soft'),
+    text(`${sea ? 'עומק' : 'גובה'}: ${groupDigits(Math.round(Math.abs(p.elev) / 10) * 10)} מטר`, 'soft'),
+  ];
+  if (p.ice > 0.02) kids.push(text(`קרח: ${Math.round(p.ice * 100)}%`, 'soft'));
+  if (kind === 'vent') {
+    const v = t.vents[vent]!;
+    kids.push(button({ icon: 'dive', label: 'לצלול לגן הארובות', hot: true, onTap: () => { closeSheet(); director.flyTo(v.lat, v.lon, 3); } }));
+  } else if (sea) kids.push(button({ icon: 'dive', label: 'לארובות הקרובות', onTap: () => { closeSheet(); toVent(); } }));
+  openSheet('place', KIND_TITLE[kind], ...kids);
+}
+const toVent = (): void => { const n = director.nearestVent(); if (n) director.flyTo(n.lat, n.lon, 3); };
+let terrainNow: Terrain | undefined;
+
+function cellSheet(a: import('./actors').Actor): void {
+  const b = drawCell(a.g, 'idle', 2, -0.5, 24);
+  const face = toCanvas(b);
+  const box = cellBox(24);
+  const win = el('div', 'portrait');
+  win.style.cssText = 'width:76px;height:76px;overflow:hidden;position:relative;flex:none;box-sizing:border-box;';
+  face.style.cssText += `position:absolute;left:${33 - box / 2}px;top:${33 - box / 2}px;`;
+  win.append(face);
+  const tails = a.g.flagella === 0 ? 'בלי זנב' : a.g.flagella === 1 ? 'זנב אחד' : a.g.flagella === 2 ? 'שני זנבות' : 'שלושה זנבות';
+  openSheet('cell', 'תא קדום', el('div', 'row apart', el('div', '', text('קרום, ליבה חמה', 'body'), text(tails, 'body'), text(`${a.g.pili} שערות`, 'body')), win),
+    text('זה התא הראשון שציירתי, והוא כאן כדי להראות את הציור והתנועה. החיים האמיתיים שלו, עם רעב, חלוקה, תורשה ומוות, מתחילים בשלב הבא.', 'body', TEXT_W),
+    ...(director.view.z < 4.5 ? [button({ icon: 'eye', label: 'להתקרב אליו', hot: true, onTap: () => { closeSheet(); director.focusCell(a); } })] : []));
+}
+
+// ---- main loop
+let last = 0, carry = 0, hud = 0;
+function frame(now: number): void {
+  requestAnimationFrame(frame);
+  if (document.hidden) { last = now; return; }
+  const gap = now - last;
+  if (setting.battery && gap < 31) return;
+  last = now;
+  const dt = Math.min(0.1, gap / 1000);
+  if (!state) return;
+  const move = paused ? 0 : dt * TICKS_PER_SECOND_X1;
+  tick += move;
+  carry += dt;
+  if (carry > 0.5) { carry = 0; flushTicks(); }
+  const sunLon = sunDirection(tick, 0, TILT).lon;
+  director.update(dt, (move / TICKS_PER_DAY) * Math.PI * 2, sunLon);
+  director.draw(tick, state.air, { clouds: true, detail: setting.full ? 1 : 0.45 });
+  stats.push(gap);
+  if (stats.length > 120) stats.shift();
+  hud -= dt;
+  if (hud <= 0) {
+    hud = 0.25;
+    const day = Math.floor(tick / TICKS_PER_DAY);
+    const year = Math.floor(day / DAYS_PER_YEAR);
+    when.set(yearsAgo(state.startYearsAgo - year));
+    const z = director.view.z;
+    const local = z > 0.8 ? ` · ${partOfDay(director.hour(tick))}` : '';
+    sub.set(`שנה ${groupDigits(year + 1)} · יום ${(day % DAYS_PER_YEAR) + 1}${local}`);
+    const lv = Math.round(director.goal);
+    levelName.set(director.busy ? 'מצייר את המקום…' : LEVELS[lv]!);
+    pips.forEach((p, i) => p.classList.toggle('on', i === lv));
+  }
+}
+const stats: number[] = [];
+
+async function main(): Promise<void> {
+  installFrames(document.documentElement);
+  await gpu.init(canvas, W, H, new URLSearchParams(location.search).has('test'));
+  director = new Director(gpu, new Painter(), W, H, newView());
+  director.onNoVent = () => toast('כאן אין עדיין לאן לצלול. בינתיים אפשר לצלול ליד ארובות חמות.', { label: 'קחו אותי לשם', onTap: toVent });
+  const wrapped = director.setWorld.bind(director);
+  director.setWorld = (s, t, c, v) => { terrainNow = t; wrapped(s, t, c, v); };
+  ui.append(
+    el('div', 'bar', el('div', 'grow', when.el, sub.el), pauseBox),
+    el('div', 'col right', button({ icon: 'plus', aria: 'התקרבות', onTap: () => { director.zoomTo(Math.floor(director.goal + 1.001)); } }), button({ icon: 'minus', aria: 'התרחקות', onTap: () => director.zoomTo(Math.ceil(director.goal - 1.001)) })),
+    el('div', 'col left', button({ icon: 'worlds', aria: 'העולמות שלי', onTap: () => void worldsSheet() }), button({ icon: 'gear', aria: 'הגדרות', onTap: settingsSheet })),
+    el('div', 'level', levelName.el, el('div', 'pips', ...pips)),
+  );
+  drawPause();
+  attachInput(canvas, S / dpr, director, (x, y) => {
+    if (sheet) { closeSheet(); return; }
+    const hit = director.tap(x, y);
+    if (hit?.kind === 'place') void placeSheet(hit.lat, hit.lon);
+    else if (hit?.kind === 'cell') cellSheet(hit.actor);
+  });
+  try { store = await Store.open(); } catch (e) { console.error(e); toast('הדפדפן לא מאפשר שמירה כרגע. אפשר לשחק, אבל העולם לא יישמר.'); }
+  void navigator.storage?.persist?.();
+  requestAnimationFrame((t) => { last = t; frame(t); });
+  const list = store ? await store.worlds() : [];
+  const lastId = prefs.get('world');
+  const order = [...list].sort((a, b) => Number(b.id === lastId) - Number(a.id === lastId));
+  let open = false;
+  for (const m of order) {
+    try { await openWorld(m); open = true; break; } catch (e) { console.error(e); toast(`לא הצלחתי לפתוח את "${m.name}". הוא לא נמחק.`); }
+  }
+  (window as unknown as { __booted: boolean }).__booted = true;
+  $('boot').remove();
+  if (!open) await createWorld(randomSeed());
+  const seen = prefs.get('version');
+  if (seen && seen !== BUILD) toast(`עודכן לגרסה ${VERSION}. העולם ממשיך מאותו רגע.`);
+  prefs.set('version', BUILD);
+  setInterval(() => void saveNow(), 30000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (!updating) void saveNow(); } else void checkUpdate(false); });
+  addEventListener('pagehide', () => { if (!updating) void saveNow(); });
+  await startWorker();
+  void checkUpdate(false);
+  setInterval(() => void checkUpdate(false), 15 * 60000);
+}
+
+// a small handle for the automatic tests
+Object.assign(window, { lw: { get director() { return director; }, get tick() { return tick; }, get state() { return state; }, stats, saveNow, icon } });
+main().catch((e) => { console.error(e); window.dispatchEvent(new Event('error')); });

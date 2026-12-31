@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a0716">
+<meta name="description" content="כוכב לכת שלם שחי לבד בתוך הטלפון">
+<title>עולם חי</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<style>
+#boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0a0716;color:#f6c888;font:600 17px system-ui,sans-serif;text-align:center;z-index:9;padding:24px}
+#boot button{display:none;font:inherit;color:#0a0716;background:#f6c888;border:0;padding:12px 20px}
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="העולם"></canvas>
+<div id="ui"></div>
+<div id="boot"><div id="bootText">העולם מתעורר…</div><button id="bootFix">תיקון (העולמות נשמרים)</button></div>
+<script>
+// Safety net: works even if the app itself fails to start.
+(function(){var f=document.getElementById('bootFix'),t=document.getElementById('bootText');
+function help(m){if(window.__booted)return;t.textContent=m;f.style.display='block'}
+setTimeout(function(){help('זה לוקח יותר מהרגיל. אפשר לחכות עוד קצת, או ללחוץ על תיקון.')},25000);
+window.addEventListener('error',function(){setTimeout(function(){help('משהו השתבש בטעינה. תיקון ינקה רק קבצים ישנים, לא עולמות.')},1500)});
+f.onclick=async function(){try{var r=await navigator.serviceWorker.getRegistrations(),h=new URL('./',location.href).href;for(var i=0;i<r.length;i++)if(r[i].scope.indexOf(h)===0)await r[i].unregister();
+var k=await caches.keys();for(var j=0;j<k.length;j++)if(k[j].indexOf('lw-')===0)await caches.delete(k[j])}catch(e){}location.replace('./?fresh='+Date.now())}})();
+</script>
+<script type="module" src="/src/app/main.ts"></script>
+</body>
+</html>
