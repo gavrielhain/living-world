@@ -5,14 +5,14 @@ const { execSync } = require('child_process');
 const fs = require('fs'), http = require('http'), path = require('path');
 const work = path.resolve(process.argv[2]), port = Number(process.argv[3] || 4180);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-let live = 'A', broken = '';
+let live = 'A', broken = '', slow = 0; // slow: a weak phone, every worker arrives this many ms late
 const server = http.createServer((q, r) => {
   let p = decodeURIComponent(q.url.split('?')[0]).replace(/^\/living-world\//, '/');
   if (p.endsWith('/')) p += 'index.html';
   const f = path.join(work, live, p);
   if (!f.startsWith(work) || !fs.existsSync(f) || (broken && p.includes(broken))) { r.writeHead(404); return r.end(); }
-  r.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream', 'cache-control': 'max-age=600' });
-  fs.createReadStream(f).pipe(r);
+  r.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' });
+  setTimeout(() => fs.createReadStream(f).pipe(r), p.includes('worker') ? slow : 0);
 });
 let bad = 0;
 const ok = (c, what) => { console.log((c ? 'PASS ' : 'FAIL ') + what); if (!c) bad++; };
@@ -30,7 +30,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const info = (v) => JSON.parse(fs.readFileSync(path.join(work, v, 'pack.json'), 'utf8'));
   await c.exposeFunction('lwShell', async (text) => {
     const m = JSON.parse(text); shell.said.push(m.cmd);
-    const back = async (why) => { if (!shell.trial) return; shell.trial = false; live = 'A'; shell.reverted = why; setTimeout(() => p.reload().catch(() => {}), 50); };
+    const back = async (why) => { if (!shell.trial) return; shell.trial = false; live = 'A'; shell.offer = false; shell.reverted = why; setTimeout(() => p.reload().catch(() => {}), 50); };
     if (m.cmd === 'hello') return { api: 1, app: '0.0.test', insets: { top: 30, bottom: 10, keys: 0 }, trial: shell.trial, reverted: shell.reverted };
     if (m.cmd === 'check') { if (shell.offline) return { error: 'offline' }; const n = info('B'); return live === 'A' && shell.offer ? { world: { ...n, size: 1e6, bad: false } } : {}; }
     if (m.cmd === 'updateWorld') { if (shell.damaged) return { error: 'the file is damaged' }; live = 'B'; shell.trial = true; setTimeout(() => p.reload().catch(() => {}), 50); return {}; }
@@ -111,16 +111,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.screenshot({ path: path.join(work, 'update.png') });
     await press('עדכן עכשיו'); await sleep(1500);
     ok(await hasText('העדכון לא הושלם'), 'a damaged download is refused and the app keeps running');
-    shell.damaged = false; broken = 'sim.worker';
+    shell.damaged = false;     slow = 13000;
     const main = fs.readdirSync(path.join(work, 'B/assets')).find((n) => /^index.*js$/.test(n)); broken = main;
     await press('הגדרות'); await press('בדוק עדכונים');
     await reloaded(() => press('עדכן עכשיו'));
     await p.waitForFunction(() => window.lw?.state && window.__booted && !document.querySelector('.veil'), null, { timeout: 60000 });
     ok(live === 'A', 'a version that does not start is taken back');
-    await sleep(1800);
-    ok(await hasText('חזרנו לקודמת'), 'and the player is told');
+    await sleep(2200);
+    ok(await hasText('חזרנו לקודמת'), 'and the player is told, also on a slow phone');
     same(was, await look(), 'after the broken update the world is intact');
-    broken = '';
+    await sleep(1500); // let the quiet check pass, so that it does not open its card under our finger
+    broken = ''; slow = 0; shell.offer = true;
     await press('הגדרות'); await press('בדוק עדכונים');
     await p.locator('button[aria-label="עדכן עכשיו"]').waitFor({ timeout: 10000 });
     was = await look();

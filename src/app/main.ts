@@ -493,6 +493,7 @@ function goBack(): void {
   if (director.goal > 0.5) { director.zoomTo(Math.ceil(director.goal - 1.001)); return; }
   void saveNow().catch(() => {}).then(() => say('leave'));
 }
+let wentBack = false; // a new version failed and the shell took it back
 async function meetShell(): Promise<void> {
   if (!inApp) return;
   on('insets', (m) => setInsets(m.insets));
@@ -502,7 +503,7 @@ async function meetShell(): Promise<void> {
   const h = await hello();
   shell = h.app;
   setInsets(h.insets);
-  if (h.reverted) setTimeout(() => toast('הגרסה החדשה לא הצליחה לעלות, אז חזרנו לקודמת. העולם לא נפגע.', undefined, 9000), 1500);
+  wentBack = !!h.reverted;
 }
 
 // ---- tapping the world
@@ -657,6 +658,8 @@ async function main(): Promise<void> {
     document.addEventListener('visibilitychange', () => { if (document.hidden) void saveNow(); });
     addEventListener('pagehide', () => void saveNow());
   }
+  // only now, with the world on the screen: loading can take longer than a notice lives
+  if (wentBack) setTimeout(() => toast('הגרסה החדשה לא הצליחה לעלות, אז חזרנו לקודמת. העולם לא נפגע.', undefined, 12000), 800);
   started();
   setTimeout(() => void checkUpdate(false), 2500);
 }
