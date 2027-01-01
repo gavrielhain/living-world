@@ -1,6 +1,5 @@
 import { buildGrid, latOf, lonOf, type Grid } from './grid';
-import { Crew, CREW_TICKS, newCrew, type CrewState } from './crew';
-import { AGE_YEARS, Life, type LifeState } from './life';
+import { AGE_YEARS, Biota, type BiotaState } from './biota';
 import { Rng } from './rng';
 import { buildTerrain, heightAt, type Terrain } from './terrain';
 
@@ -24,12 +23,11 @@ export interface WorldState {
   temp: Float32Array;
   ice: Float32Array;
   wet: Float32Array;
-  life: LifeState;
-  crew: CrewState;
+  bio: BiotaState;
   coarse: boolean; // long steps ran; seasons must settle before days continue
 }
 /** A world as it is before life is added (also what version 0.1 saved). */
-export type BareState = Omit<WorldState, 'life' | 'crew' | 'coarse'> & Partial<Pick<WorldState, 'life' | 'crew' | 'coarse'>>;
+export type BareState = Omit<WorldState, 'bio' | 'coarse'> & Partial<Pick<WorldState, 'bio' | 'coarse'>>;
 
 let sharedGrid: Grid | undefined;
 export const grid = (): Grid => (sharedGrid ??= buildGrid());
@@ -44,8 +42,7 @@ export class World {
   private readonly next: Float32Array;
 
   readonly state: WorldState;
-  readonly life: Life;
-  readonly crew: Crew;
+  readonly bio: Biota;
 
   constructor(state: BareState, readonly terrain: Terrain, progress?: (p: number) => void) {
     this.state = state as WorldState;
@@ -78,19 +75,17 @@ export class World {
       }
       this.upwind[i] = pick;
     }
-    state.crew ??= newCrew();
     state.coarse ??= false;
-    if (!state.life) {
+    if (!state.bio) {
       // let the climate settle before the first cell wakes up
       const settle = 5 * DAYS_PER_YEAR;
       if (!state.tick) for (let d = 0; d < settle; d++) {
         this.climate(d % DAYS_PER_YEAR, 1);
         if (d % 100 === 0) progress?.(d / settle);
       }
-      this.life = Life.begin(this);
-      state.life = this.life.s;
-    } else this.life = new Life(this, state.life);
-    this.crew = new Crew(this, this.life, state.crew);
+      this.bio = Biota.begin(this);
+      state.bio = this.bio.s;
+    } else this.bio = new Biota(this, state.bio);
   }
 
   static create(seed: string, progress?: (p: number) => void): World {
@@ -114,28 +109,16 @@ export class World {
     const s = this.state;
     if (s.coarse) this.settle();
     const end = s.tick + ticks;
-    let step = Math.floor(s.tick / CREW_TICKS) + 1;
-    const busy = (): boolean => s.crew.cell >= 0 || s.crew.kept.length > 0;
-    for (; step * CREW_TICKS <= end; step++) {
-      const at = step * CREW_TICKS;
-      s.tick = at;
-      if (busy()) this.crew.step();
-      if (at % CLIMATE_TICKS) continue;
-      this.climate((at / TICKS_PER_DAY) % DAYS_PER_YEAR, CLIMATE_TICKS / TICKS_PER_DAY);
-      this.life.day();
-      this.crew.tide();
-    }
+    for (let step = Math.floor(s.tick / CLIMATE_TICKS) + 1; step * CLIMATE_TICKS <= end; step++) this.climate(((step * CLIMATE_TICKS) / TICKS_PER_DAY) % DAYS_PER_YEAR, CLIMATE_TICKS / TICKS_PER_DAY);
     s.tick = end;
   }
 
   /** One long step. Seasons pass as four broad strokes; populations settle in between. */
   age(years = AGE_YEARS): void {
     const s = this.state;
-    if (s.crew.cell >= 0 || s.crew.kept.length) this.crew.outlive();
     s.tick += Math.round(years * DAYS_PER_YEAR) * TICKS_PER_DAY;
-    const n = (s.life.beats = (s.life.beats ?? 0) + 1);
-    this.climate((n * 91) % DAYS_PER_YEAR, 30);
-    this.life.age(years);
+    this.climate((s.bio.beats * 90) % 360, 30);
+    this.bio.age(years);
     s.coarse = true;
   }
   /** Two quiet years that bring the seasons back in step with the calendar. */
@@ -147,7 +130,7 @@ export class World {
   }
   /** Long step that suits a journey of this many years: fine enough to matter, few enough to finish. */
   static stride(years: number): number {
-    return years <= 300_000_000 ? AGE_YEARS : Math.min(500_000, Math.ceil(years / 3000));
+    return Math.min(AGE_YEARS, Math.max(50_000, years / 40));
   }
 
   /** Sunlight reaching a latitude on a day of the year, 0..~1.2, averaged over the day. */
@@ -158,17 +141,29 @@ export class World {
     return Math.max(0, h * Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.sin(h));
   }
 
+  private readonly suns = new Map<number, Float32Array>();
+  /** Sunlight on every cell for one day; long journeys ask for the same few days again and again. */
+  private sunOn(day: number): Float32Array {
+    let s = this.suns.get(day);
+    if (!s) {
+      s = Float32Array.from(this.lat, (a) => World.sunlight(a, day));
+      if (this.suns.size > 80) this.suns.clear();
+      this.suns.set(day, s);
+    }
+    return s;
+  }
   private climate(dayOfYear: number, days: number): void {
     const { temp, ice, wet, air } = this.state;
     const { n, near } = this.g;
     const next = this.next;
     const mix = 1 - Math.exp(-0.11 * days);
+    const sun = this.sunOn(dayOfYear);
     for (let i = 0; i < n; i++) {
       let sum = 0, cnt = 0;
       for (let k = 0; k < 6; k++) { const q = near[i * 6 + k]!; if (q >= 0) { sum += temp[q]!; cnt++; } }
       const e = this.elev[i]!;
       const land = e > 0;
-      const light = World.sunlight(this.lat[i]!, dayOfYear) * (1 - 0.34 * ice[i]!);
+      const light = sun[i]! * (1 - 0.34 * ice[i]!);
       const goal = -40 + 70 * light + air.warmth + 10 * air.haze - Math.max(0, e) * 0.0058 + (land ? 0 : 2);
       const speed = 1 - Math.exp(-days / (land ? 18 : 95));
       next[i] = temp[i]! + (goal - temp[i]!) * speed + (sum / cnt - temp[i]!) * Math.min(mix, 0.9 - speed); // capped, or long steps would overshoot
@@ -192,7 +187,7 @@ export class World {
   climateMap(w = 256, h = 128): Uint8Array {
     const { temp, ice, wet } = this.state;
     const link = this.mapLinks(w, h);
-    const glow = this.life.glow();
+    const glow = this.bio.glow();
     const out = new Uint8Array(w * h * 4);
     for (let i = 0; i < w * h; i++) {
       let t = 0, m = 0, c = 0, v = 0;
