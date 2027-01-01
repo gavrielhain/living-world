@@ -86,7 +86,18 @@ function fish({ s, k, act, t, w, L }: Ctx): void {
     s.membrane([[b[0] + m * 0.16, y], [b[0] - m * 0.1, y + 1], [b[0] - m * 0.34, y]], [[b[0] - Math.cos(a) * m * 0.7, y + Math.sin(a) * m], [b[0] - Math.cos(a) * m * 1.05, y + Math.sin(a) * m * 0.86], [b[0] - Math.cos(a) * m * 1.15, y + Math.sin(a) * m * 0.45]], fin(k, 5));
     s.bake({ dim: near ? 0 : 1.2, shadow: near ? 1 : 0 });
   };
+  // fins that learned to hold: a thin arm under the head, and a hand with real fingers
+  const grip = (near: boolean): void => {
+    const b = at(0.2), len = L * (0.13 + v('arms') * 0.028), busy = act === 'eat' || act === 'fight', sway = Math.sin(w * (busy ? 1 : 0.5) + (near ? 0 : 1.2)), from: V = [b[0] - (near ? 0 : L * 0.05), b[1] + R0(0.2) * 0.62], a = (busy ? 0.35 : 0.95) + sway * 0.2;
+    const elbow: V = [from[0] - len * 0.25, from[1] + len * 0.62], palm: V = [elbow[0] + Math.cos(a) * len * 0.85, elbow[1] + Math.sin(a) * len * (busy ? -0.1 : 0.45)], d = Math.max(1.1, L * 0.022);
+    s.tube(curve([from, elbow, palm], 8), [d * 1.25, d, d * 0.8], { ramp: k.body, base: k.tone + 0.4 });
+    if (v('hands')) for (const q of [-0.7, 0, 0.7]) s.line(palm, [palm[0] + Math.cos(q + (busy ? 0 : 0.5)) * L * 0.055, palm[1] + Math.sin(q + (busy ? 0 : 0.5)) * L * 0.055], k.accent, 5);
+    else s.blob(palm, d * 1.2, d * 1.1, { ramp: k.accent, base: 4.4 });
+    s.bake({ dim: near ? 0 : 1.2, shadow: near ? 1 : 0 });
+  };
+  const held = v('hands') > 0 || v('arms') > 1;
   if (v('fins') > 0) pect(false);
+  if (held) grip(false);
   const tips: V[] = [], base: V[] = [];
   for (let i = 0; i <= 8; i++) {
     const q = i / 4 - 1, e = Math.abs(q), m = long * (fork > 0.55 ? 0.34 + 0.8 * e * e : fork > 0.28 ? 1 - 0.28 * e * e : 0.75 + 0.35 * Math.cos(q * 5)) * (0.94 + 0.06 * Math.sin(i * 2.2));
@@ -115,7 +126,7 @@ function fish({ s, k, act, t, w, L }: Ctx): void {
     s.bake({ shadow: 0.9 });
   }
   if (v('spikes')) for (let i = 4; i < 14; i += 3 - Math.min(1, v('spikes') - 1)) { const p = body[i]!, r = R0(i / n); s.line([p[0], p[1] - r], [p[0] - L * 0.05, p[1] - r - L * 0.05 * v('spikes')], 'ice', 5.6); if (kind === 3) s.line([p[0], p[1] + r * 0.7], [p[0] - L * 0.03, p[1] + r + L * 0.03 * v('spikes')], 'ice', 4.6); }
-  if (v('fins') > 0) pect(true);
+  if (held) grip(true); if (v('fins') > 0) pect(true);
   const g1 = at(0.2), hr = R0(0.2);
   for (let i = -3; i <= 3; i++) s.pixel([g1[0] - (1 - (i * i) / 12) * 2, g1[1] + (i / 3.4) * hr * 0.66], k.body, 1.5);
   const open = act === 'eat' ? Math.abs(Math.sin(w)) : act === 'fight' ? 0.8 : 0.1, my = body[0]![1] + prof[0]! * (0.25 + k.r(15) * 0.3), ml = L * (0.045 + v('jaws') * 0.02), mx = body[0]![0] + prof[0]! * 0.94;

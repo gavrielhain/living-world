@@ -51,6 +51,8 @@ const SAYS: [Trait, number, Adj[]][] = [
   ['burrow', 1, p('חפרן/חפרנים')], ['hide', 2, p('חמקמק/חמקמקים נסתר/נסתרים')], ['voice', 1, p('קולני/קולניים')], ['legs', 4, p('רב־רגליים/רבי־רגליים')], ['arms', 3, p('רב־זרועות/רבי־זרועות')], ['fins', 3, p('ארוך־סנפיר/ארוכי־סנפיר')], ['muscle', 4, p('חסון/חסונים')], ['stem', 3, p('גבוה/גבוהים תמיר/תמירים')], ['leaf', 3, p('רחב־עלה/רחבי־עלה')], ['hunt', 4, p('רעבתן/רעבתנים אכזר/אכזרים')], ['graze', 3, p('לועס/לועסים')],
   ['filter', 3, p('מסנן/מסננים')], ['tail', 3, p('זריז/זריזים ארוך־זנב/ארוכי־זנב')], ['wall', 3, p('עב־קרום/עבי־קרום')], ['store', 3, p('חסכן/חסכנים שמנמן/שמנמנים')], ['spore', 2, p('נרדם/נרדמים')], ['range', 3, p('עמיד/עמידים')], ['haste', 3, p('חפוז/חפוזים')], ['repair', 3, p('שזוף/שזופים')], ['skin', 2, p('עורי/עוריים')], ['float', 2, p('צף/צפים')],
 ];
+/** What is left in the genes of a plant from its swimming forefathers, and nobody can see. */
+const ANIMAL = new Set<Trait>(['speech', 'tools', 'wings', 'jaws', 'eyes', 'brain', 'herd', 'burrow', 'hide', 'voice', 'legs', 'arms', 'fins', 'muscle', 'tail', 'fur', 'haste', 'filter']);
 const SIZE: [number, Adj[]][] = [[10, p('ענק/ענקים אדיר/אדירים')], [0, p('זעיר/זעירים גמדי/גמדיים')]];
 const PATTERN: Adj[][] = [[], p('מפוספס/מפוספסים'), p('מנומר/מנומרים מנוקד/מנוקדים'), p('משובץ/משובצים'), p('מעוטר/מעוטרים'), p('מוכתם/מוכתמים')];
 const PLACE: Record<string, string[]> = {
@@ -67,7 +69,7 @@ export function nameSpecies(g: Genome, id: number, root: number, home: string, u
   if (plan === 'cell') { const ways: [string, number][] = [['light', v('light') * 1.2], ['hunt', v('hunt') * 1.1], ['gas', v('gas')], ['soup', v('soup')], ['dead', v('scav')]]; pool = CELLS[ways.sort((a, b) => b[1] - a[1])[0]![0]]!; } else pool = NOUNS[plan];
   const noun = pool[Math.floor(hash2(root, 7, 3) * pool.length)]!;
   const adj: Adj[] = [];
-  for (const [k, n, list] of SAYS) if (v(k) >= n) adj.push(...list);
+  for (const [k, n, list] of SAYS) if (v(k) >= n && !(v('root') > 0 && ANIMAL.has(k))) adj.push(...list);
   adj.push(...HUE[R[mainHue(g, id, root)] - 1]!, ...PATTERN[v('pattern')]!);
   for (const [n, list] of SIZE) if (n ? v('size') >= n : v('size') === 0) adj.push(...list);
   const at = Math.floor(hash2(id, 3, 9) * adj.length);

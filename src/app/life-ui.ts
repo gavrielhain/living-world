@@ -102,14 +102,17 @@ export function genomeTable(genome: Genome, before: Genome | undefined, width: n
 const SIZES = ['אלפית המילימטר', 'שלוש אלפיות המילימטר', 'מאית המילימטר', 'פחות מעשירית המילימטר', 'חצי מילימטר', 'שלושה מילימטרים', 'סנטימטר וחצי', 'שישה סנטימטרים', 'עשרים וחמישה סנטימטרים', 'מטר', 'חמישה מטרים', 'עשרים מטרים'];
 /** Wings and thin legs carry less, so the same step on the ladder of sizes is shorter there. */
 const SIZES_OF: Partial<Record<string, string[]>> = {
+  // a cluster is as long as the cells in it, side by side
+  ball: ['מאית המילימטר', 'שלוש מאיות המילימטר', 'עשירית המילימטר', 'שליש מילימטר', 'שני מילימטרים', 'סנטימטר'],
   bug: ['שלושה מילימטרים', 'סנטימטר', 'שלושה סנטימטרים', 'שישה סנטימטרים', 'עשרה סנטימטרים', 'עשרים סנטימטרים', 'ארבעים סנטימטרים', 'מטר'],
   flyer: ['סנטימטר', 'שלושה סנטימטרים', 'שבעה סנטימטרים', 'חמישה עשר סנטימטרים', 'שלושים סנטימטרים', 'חצי מטר', 'מטר', 'שני מטרים'],
   beast: ['סנטימטר', 'ארבעה סנטימטרים', 'שמונה סנטימטרים', 'עשרים סנטימטרים', 'ארבעים סנטימטרים', 'מטר', 'שלושה מטרים', 'שישה מטרים'],
   folk: ['סנטימטר', 'ארבעה סנטימטרים', 'עשרה סנטימטרים', 'שלושים סנטימטרים', 'שבעים סנטימטרים', 'מטר', 'מטר וחצי', 'שני מטרים'],
 };
-export const sizeText = (g: Genome): string => { const n = g[T.size]!; return (n >= 4 ? SIZES_OF[planOf(g)]?.[n - 4] : undefined) ?? SIZES[n]!; };
+export const sizeText = (g: Genome): string => { const n = g[T.size]!; const p = planOf(g); return (p === 'ball' ? SIZES_OF.ball![n] : n >= 4 ? SIZES_OF[p]?.[n - 4] : undefined) ?? SIZES[n]!; };
 export function dietText(g: Genome): string {
-  const ways: [number, string][] = [[v(g, 'light'), 'אור'], [v(g, 'hunt'), 'בשר של אחרים'], [v(g, 'graze'), 'צמחים ומרבדים'], [v(g, 'filter'), 'פירורים שהזרם מביא'], [v(g, 'gas'), 'גז שיוצא מהסלע'], [v(g, 'soup'), 'חומרים שמומסים במים'], [v(g, 'scav'), 'שיירים של מתים']];
+  const plant = v(g, 'root') > 0 && v(g, 'light') > 0;
+  const ways: [number, string][] = [[v(g, 'light'), 'אור'], [plant ? 0 : v(g, 'hunt'), 'בשר של אחרים'], [plant ? 0 : v(g, 'graze'), 'צמחים ומרבדים'], [v(g, 'filter'), 'פירורים שהזרם מביא'], [v(g, 'gas'), 'גז שיוצא מהסלע'], [v(g, 'soup'), 'חומרים שמומסים במים'], [v(g, 'scav'), plant ? 'מה שנרקב באדמה' : 'שיירים של מתים']];
   const top = Math.max(...ways.map((q) => q[0])), list = ways.filter((q) => q[0] > 0 && q[0] >= top - 1).sort((a, b) => b[0] - a[0]).slice(0, 3).map((q) => q[1]);
   return list.length ? `אוכל ${list.length === 1 ? list[0] : `${list.slice(0, -1).join(', ')} ו${list.at(-1)}`}.` : 'אוכל מה שיש.';
 }

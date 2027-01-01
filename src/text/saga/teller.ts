@@ -36,7 +36,7 @@ export interface Saga {
 }
 export const newSaga = (): Saga => ({ n: 0, used: [], shapes: [], lines: [], told: {} });
 /** What the lines about these genes describe makes no sense for a body that is rooted in the ground. */
-const MOVERS = new Set<Trait>(['axis', 'tail', 'muscle', 'fins', 'legs', 'wings', 'hunt', 'graze', 'herd', 'hide', 'hands', 'jaws']);
+const MOVERS = new Set<Trait>(['axis', 'tail', 'muscle', 'fins', 'legs', 'wings', 'hunt', 'graze', 'herd', 'hide', 'hands', 'jaws', 'arms', 'smell', 'eyes', 'ears', 'voice', 'nerves', 'brain', 'memory', 'care', 'speech', 'tools', 'blood', 'fur', 'burrow', 'gut', 'filter', 'display']);
 const KEEP_USED = 620, YEAR = 525600;
 const h = (s: string): number => { let q = 2166136261; for (let i = 0; i < s.length; i++) q = Math.imul(q ^ s.charCodeAt(i), 16777619); return q >>> 0; };
 const lv = (k: Kin | undefined, t: Trait): number => k?.genome[T[t]] ?? 0;
@@ -229,7 +229,7 @@ export class Teller {
       if (old && old.id !== hero.id) paras.push([this.say(this.pool(OPEN, 'rival'), { ...s, ...who(old, 'x'), atx: '' }, new Set([...f, 'rival'])), ].filter((q) => q && !q.includes('undefined')).join(' '));
       paras.push(this.say(TURN_FALL[key], { ...s, whenFall, atFall: fall!.at ? atPlace(this.seed, fall!.at) : undefined, lost: lostShare }));
       const reason = this.reason(hero, at);
-      paras.push(`${this.say(SURVIVE, { ...s, reason, Reason: /^היה להם/.test(reason) ? reason : `הם ${reason}` })} ${this.say(AFTER_FALL, s)}`);
+      paras.push(`${this.say(SURVIVE, { ...s, reason, Reason: /^היה להם/.test(reason) ? reason : `הם ${reason}` }, new Set(key === 'iceUp' ? ['ice'] : key === 'dying' ? [] : ['dust']))} ${this.say(AFTER_FALL, s)}`);
       if (g.gain) paras.push(`${sentence(cap(this.say(['בעולם הריק הם השתנו: {gain}', 'ומהם יצא מי שכבר לא דמה להם: {gain}', 'בלי מתחרים אפשר לנסות דברים, וזה מה שהצליח: {gain}'], s)))} ${sentence(cap(g.win))}`);
     } else if (plot === 'dynasty') {
       title = this.say(TITLE.dynasty, s);

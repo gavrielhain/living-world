@@ -6,7 +6,7 @@ import type { Ages, CellMap, FromSim, KinCard, PlaceNumbers, Roster, Shot, SkipR
 import type { People } from '../sim/folk';
 import { worldNumber, type Kin, type Spot as SimSpot } from '../sim/report';
 import { DAYS_PER_YEAR, TICKS_PER_DAY, TICKS_PER_SECOND_X1, TILT, type WorldState } from '../sim/world';
-import type { Terrain } from '../sim/terrain';
+import { heightAt, type Terrain } from '../sim/terrain';
 import { groupDigits, partOfDay, sinceText, yearsAgo } from '../text/hebrew';
 import { N, count, years } from '../text/grammar';
 import { FIRST_TITLE } from '../text/saga/firsts';
@@ -283,7 +283,11 @@ async function skip(ys: number, until?: string): Promise<void> {
 /** The side of the planet where most has changed. Maps are 256 x 128: temperature, rain, ice, life and its colour. */
 function changedSide(a: Uint8Array, b: Uint8Array): number {
   const by = new Float32Array(32);
-  for (let y = 24; y < 104; y++) for (let x = 0; x < 256; x++) { const i = (y * 256 + x) * 4, p = a[i + 3]!, q = b[i + 3]!; by[x >> 3]! += Math.abs((p >> 3) - (q >> 3)) / 31 + ((p & 7) !== (q & 7) ? 0.5 : 0) + Math.abs(a[i + 2]! - b[i + 2]!) / 255; }
+  for (let y = 24; y < 104; y++) for (let x = 0; x < 256; x++) {
+    const i = (y * 256 + x) * 4, p = a[i + 3]!, q = b[i + 3]!, land = terrainNow && heightAt(terrainNow, (0.5 - (y + 0.5) / 128) * Math.PI, ((x + 0.5) / 256 - 0.5) * Math.PI * 2) > 0;
+    // ice coming or going is what an eye sees first; on land the colour of the forests; the open sea hardly changes
+    by[x >> 3]! += (Math.abs(a[i + 2]! - b[i + 2]!) / 255) * 2 + (land ? 0.35 : 0) + (Math.abs((p >> 3) - (q >> 3)) / 31 + ((p & 7) !== (q & 7) ? 0.4 : 0)) * (land ? 1 : 0.3);
+  }
   let best = 0, top = -1;
   for (let k = 0; k < 32; k++) { let s = 0; for (let d = -7; d <= 7; d++) s += by[(k + d + 32) % 32]! * Math.cos((d / 8) * 1.57); if (s > top) { top = s; best = k; } }
   return ((best + 0.5) / 32 - 0.5) * Math.PI * 2;
