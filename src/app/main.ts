@@ -10,7 +10,7 @@ import type { Terrain } from '../sim/terrain';
 import { groupDigits, partOfDay, sinceText, yearsAgo } from '../text/hebrew';
 import { N, count, years } from '../text/grammar';
 import { FIRST_TITLE } from '../text/saga/firsts';
-import { newSaga, type Saga } from '../text/saga/teller';
+import { hereOf, newSaga, type Saga } from '../text/saga/teller';
 import { placeTitle } from '../text/saga/words';
 import { nickname } from '../text/names';
 import { KIND_TITLE, describePlace, newPlaceMemory, type PlaceFacts, type PlaceKind, type PlaceMemory } from '../text/places';
@@ -641,7 +641,7 @@ async function placeSheet(lat: number, lon: number): Promise<void> {
   const kids: Node[] = [];
   // an empty place is described as a landscape, a living one through those who live in it
   if (!p.kinds) kids.push(text(describePlace(sp.cell, f, places), 'body', W2));
-  else { const line = narrator?.teller.scene(sp, p.list.map((q) => ({ one: q.kin.one, many: q.kin.many })), new Set([f.night ? 'night' : 'day'])); if (line) kids.push(text(line, 'body', W2)); }
+  else { const line = narrator?.teller.scene(sp, p.list.map((q) => hereOf({ ...q.kin, main: '' })), new Set([f.night ? 'night' : 'day'])); if (line) kids.push(text(line, 'body', W2)); }
   kids.push(el('div', 'facts', fact('thermo', `${sea ? 'המים' : 'טמפרטורה'}: ${Math.round(sp.temp)}°`), fact(sea ? 'depth' : 'peak', `${sea ? 'עומק' : 'גובה'}: ${groupDigits(Math.round(Math.abs(sp.elev) / 10) * 10)} מטר`), sp.ice > 0.02 ? fact('snow', `קרח: ${Math.round(sp.ice * 100)}%`) : null), el('div', 'rule'));
   for (const v of p.villages) kids.push(button({ icon: 'news', label: `הכפר ${v.name}`, hot: true, onTap: () => void folkSheet(v.species) }));
   if (!p.kinds) kids.push(text('כאן עוד אין איש.', 'body', W2));
@@ -695,7 +695,7 @@ function frame(now: number): void {
       owed = 0;
     }
   } else if (carry > 0.5) { carry = 0; flushTicks(); }
-  if (narrator && !skipping && !sheet && !toastBox?.isConnected && !document.querySelector('.veil')) { const c = narrator.next(still ? 0 : dt, director.view.z > 2.7, director.sky); if (c) speak(c); }
+  if (narrator && !skipping && !sheet && !toastBox?.isConnected && !document.querySelector('.veil')) { const c = narrator.next(still ? 0 : dt, director.view.z > 2.7, { ...director.sky, near: director.view.z > 3.6 }); if (c) speak(c); }
   director.halted = still;
   const sunLon = sunDirection(tick, 0, TILT).lon;
   director.update(dt, now2.years && !still ? dt * 0.12 : Math.min(dt * 0.9, (move / TICKS_PER_DAY) * Math.PI * 2), sunLon);

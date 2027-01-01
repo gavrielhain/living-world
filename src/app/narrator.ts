@@ -2,7 +2,7 @@ import type { Note } from '../life/stage';
 import type { Happening, Kin } from '../sim/report';
 import type { PeopleNews, PlaceReport, SkipReport } from '../sim/sim.worker';
 import { span } from '../text/grammar';
-import { Teller, type Saga } from '../text/saga/teller';
+import { hereOf, Teller, type Saga } from '../text/saga/teller';
 import { atPlace } from '../text/saga/words';
 import type { Entry } from './save';
 
@@ -73,7 +73,7 @@ export class Narrator {
     void where;
   }
   /** Something to say right now, or null. Called every frame. */
-  next(dt: number, close: boolean, sky: { night: boolean; rain: boolean }): Caption | null {
+  next(dt: number, close: boolean, sky: { night: boolean; rain: boolean; near?: boolean }): Caption | null {
     this.clock += dt;
     this.wait -= dt;
     if (this.urgent.length && this.wait < 8) return this.say(this.urgent.shift()!);
@@ -100,8 +100,8 @@ export class Narrator {
       if (text) { this.lately = [...this.lately.slice(-4), top.n.what]; const a = top.n.what === 'death' ? undefined : top.n.a.id; return this.say({ text, species: top.n.a.k.id, ...(a ? { agent: a } : {}) }); }
     }
     this.arrived = false;
-    const fl = new Set([sky.night ? 'night' : 'day', ...(sky.rain ? ['rain'] : [])]);
-    const text = this.teller.scene(p.spot, p.list.slice(0, 9).map((r) => ({ one: r.name, many: r.many })), fl);
+    const fl = new Set([sky.night ? 'night' : 'day', ...(sky.rain ? ['rain'] : []), ...(sky.near ? ['near'] : [])]);
+    const text = this.teller.scene(p.spot, p.list.slice(0, 9).map((r) => hereOf({ one: r.name, many: r.many, genome: r.genome, main: r.main })), fl);
     if (!text) { this.wait = 7; return null; }
     return this.say({ text });
   }

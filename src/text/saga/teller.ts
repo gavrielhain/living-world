@@ -1,7 +1,7 @@
 import type { Happening, Kin, Spot } from '../../sim/report';
 import { hash2 } from '../../sim/rng';
 import type { PeopleNews, SkipReport } from '../../sim/sim.worker';
-import { T, type Trait } from '../../sim/traits';
+import { planOf, T, type Genome, type Trait } from '../../sim/traits';
 import type { Note } from '../../life/stage';
 import { N, count, span as spanText, word, years } from '../grammar';
 import { yearsAgo } from '../hebrew';
@@ -10,7 +10,7 @@ import { AFTER_FALL, ANSWER, CHALLENGE, COST, DYNASTY, FAMILY, FAMILY_END, FAMIL
 import { FIRST_STORY, FIRST_TITLE } from './firsts';
 import { DEED, MOURN, MOURN_ALONE, OVER, SKILL, STOLEN, THING } from './folk-lines';
 import { PLAN_WORD } from './names';
-import { EMPTY, KEPT, MOMENT, NEWS, QUIET_TIE, SCENE } from './news-lines';
+import { EMPTY, KEPT, MOMENT, NEWS, QUIET_TIE, SCENE, SCENE_NEAR } from './news-lines';
 import { atPlace, fill, fromPlace, placeTitle, the, who, type Slots } from './words';
 
 /**
@@ -19,6 +19,12 @@ import { atPlace, fill, fromPlace, placeTitle, the, who, type Slots } from './wo
  * and old acquaintances are remembered after billions of years.
  */
 export interface Line { id: number; many: string; from: string; tick: number; told: number; mine?: boolean }
+/** Who lives in the place we look at, as far as its description cares. */
+export interface Here { one: string; many: string; moves: boolean; rooted: boolean; herd: boolean; main: string }
+export const hereOf = (q: { one: string; many: string; genome: Genome; main: string }): Here => {
+  const v = (k: Trait): number => q.genome[T[k]]!, plan = planOf(q.genome), rooted = v('root') > 0 || plan === 'film' || plan === 'sponge';
+  return { one: q.one, many: q.many, rooted, moves: !rooted && (v('muscle') > 0 || (plan === 'cell' && v('tail') > 0)), herd: v('herd') > 1, main: q.main };
+};
 export interface Saga {
   n: number;
   used: number[]; // hashes of the last sentences
@@ -370,14 +376,21 @@ export class Teller {
     const flags = new Set<string>();
     if (a) { flags.add(a.temper); if (b) { const q = a.feel[b.id] ?? 0; if (q > 0.45) flags.add('close'); if (q < -0.1) flags.add('cold'); if (a.mate === b.id) flags.add('mate'); } }
     if (b) flags.add('b');
+    // the last time these two quarrelled, as far back as the village remembers
+    const old = b ? [...p.deeds].reverse().find((q) => q.kind === 'quarrel' && q.tick < d.tick && q.over && ((q.a === d.a && q.b === d.b) || (q.a === d.b && q.b === d.a))) : undefined;
+    if (old && (d.kind !== 'quarrel' || old.over !== d.over)) flags.add('before');
+    if (d.over && d.kind !== 'theft' && d.kind !== 'caught') flags.add(d.over);
     flags.add(p.wet ? 'wet' : 'dry'); if (p.older) flags.add('again'); if (p.skills.fire) flags.add('lit'); if (d.over) flags.add(['food', 'fish', 'debt'].includes(d.over) ? 'thing' : 'favor'); else if (d.kind === 'court') flags.add('thing');
     const hearth = p.wet ? (p.skills.fire ? 'האור' : 'האבן הגדולה') : p.skills.fire ? 'האש' : 'האבן הגדולה', said = (t: string | undefined): string | undefined => t?.replace(/ל\{hearth\}/g, `ל${hearth.slice(1)}`).replace(/\{hearth\}/g, hearth);
     if (c && a && c.temper === a.temper) flags.add('temper');
-    const s: Slots = { A: a?.name, B: b?.name, C: c?.name, v: v?.name, v2: v2?.name, p: p.name, hearth, hut: p.wet ? 'מערה' : 'בקתה', over: said(d.over ? OVER[d.over] : undefined), thing: said(pick(THING[d.over ?? (d.kind === 'court' ? 'fish' : '')])), stolen: d.over ? STOLEN[d.over] : undefined, gap: d.gap ? spanText(d.gap) : undefined, hunter: hunter?.one, age: a ? word(Math.max(1, Math.round((a.died >= 0 ? a.died - a.born : d.tick - a.born) / YEAR)), a.sex) : undefined, ...(n.kin ? who(n.kin) : {}) };
+    const s: Slots = { A: a?.name, B: b?.name, C: c?.name, v: v?.name, v2: v2?.name, p: p.name, hearth, hut: p.wet ? 'מערה' : 'בקתה', over: said(d.over ? OVER[d.over] : undefined), ...(flags.has('before') ? { last: said(OVER[old!.over!]), ago: spanText(Math.max(1440, d.tick - old!.tick)) } : {}), thing: said(pick(THING[d.over ?? (d.kind === 'court' ? 'fish' : '')])), stolen: d.over ? STOLEN[d.over] : undefined, gap: d.gap ? spanText(d.gap) : undefined, hunter: hunter?.one, age: a ? word(Math.max(1, Math.round((a.died >= 0 ? a.died - a.born : d.tick - a.born) / YEAR)), a.sex) : undefined, ...(n.kin ? who(n.kin) : {}) };
     if (d.kind === 'died' || d.kind === 'taken') s.mourn = (b ? gender(this.say(MOURN, s)) : '') || this.say(MOURN_ALONE, s);
     const pool = d.kind === 'skill' ? SKILL[d.skill!] : d.kind === 'grief' ? undefined : DEED[d.kind];
     if (d.kind === 'taken' && !hunter) s.hunter = 'משהו גדול';
-    if (d.w < 0.6 && this.worn(pool, 120)) return null;
+    // small things of one kind are not told one after another
+    const k = `f${d.kind}`, late = this.s.shapes;
+    if (d.w < 0.7 && (this.worn(pool, 120) || late.slice(d.kind === 'quarrel' ? -4 : -2).includes(k))) return null;
+    late.push(k); if (late.length > 30) late.shift();
     const text = gender(this.say(pool, s, flags));
     return text ? { text: cap(text) } : null;
   }
@@ -401,13 +414,14 @@ export class Teller {
     return deed ? `${nick}, שאנחנו מלווים, ${deed}.` : '';
   }
   /** One look at the place itself. */
-  scene(at: Spot, here: { one: string; many: string }[], flags: Set<string>): string {
+  scene(at: Spot, here: Here[], flags: Set<string>): string {
     if (!here.length) { const pool = EMPTY[at.env] ?? (at.elev > 0 ? EMPTY.land : EMPTY.sea); return this.worn(pool, 40) ? '' : this.say(pool, {}); }
     const a = here[Math.floor(hash2(this.s.n, 3, this.seed & 0xffff) * here.length)]!, b = here.find((q) => q !== a);
     if (here.length >= 5) flags.add('many');
-    const pool = SCENE[at.env === 'slope' ? 'deep' : at.env] ?? SCENE.deep!;
+    const book = flags.has('near') ? SCENE_NEAR : SCENE, pool = book[at.env === 'slope' ? 'deep' : at.env] ?? book.deep!;
     if (this.worn(pool, 60)) return b && !this.worn(QUIET_TIE.slice(2), 90) ? this.say(QUIET_TIE.slice(2), { s1: the(a.many), s2: the(b.many) }) : '';
-    return this.say(pool, { s1: the(a.many), o1: a.one, ...(b ? { s2: the(b.many), o2: b.one } : {}), kinds: String(here.length) }, flags);
+    const pick = (ok: (q: Here) => boolean, name: string): Slots => Object.fromEntries(here.filter(ok).slice(0, 4).sort((x, y) => hash2(h(x.many) & 0xffff, this.s.n, 7) - hash2(h(y.many) & 0xffff, this.s.n, 7)).slice(0, 2).map((q, i) => [name.length > 1 ? (i ? `${name}2` : name) : `${name}${i + 1}`, the(q.many)]));
+    return this.say(pool, { s1: the(a.many), ...(b ? { s2: the(b.many) } : {}), ...pick((q) => q.moves, 'm'), ...pick((q) => q.rooted, 'g'), ...pick((q) => q.moves && q.herd, 'h'), ...pick((q) => q.main === 'gas', 'gas'), ...pick((q) => q.main === 'light' && !q.rooted, 'sun'), kinds: String(here.length) }, flags);
   }
 }
 export const cap = (t: string): string => t;
