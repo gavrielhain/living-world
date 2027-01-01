@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { Bitmap } from '../src/art/bitmap';
 import { R } from '../src/art/palette';
 import { ACT_FRAMES, boxOf, drawCreature, lookOf, type Act } from '../src/art/life/creature';
-import { genomeOf, planOf, valid, type Genome, type Trait } from '../src/sim/traits';
+import { genomeOf, mutate, planOf, valid, type Genome, type Trait } from '../src/sim/traits';
 
 export function png(b: Bitmap, scale: number, file: string): void {
   const px = b.toRGBA(), W = b.w * scale, H = b.h * scale, raw = Buffer.alloc((W * 3 + 1) * H);
@@ -34,8 +34,9 @@ const sheet = (cells: { g: Genome; id: number; act?: Act; f?: number }[], cols: 
   cells.forEach((c, i) => { const act = c.act ?? 'move', d = drawCreature(lookOf(c.g, c.id), act, (c.f ?? 1) / ACT_FRAMES[act], 1, 0, L), o = Math.round((box - d.w) / 2); const cut = new Bitmap(box, box); cut.blit(d, o, o); b.blit(cut, (i % cols) * box, Math.floor(i / cols) * box); });
   return b;
 };
+/** Variation around a sample: what a few million years do to a family. */
+const vary = (n: string, i: number): Genome => { let g = gen(n, { hue: (i * 5) % 12, pattern: i % 6, tone: 1 + (i % 2) }), z = i * 97 + 5; const roll = (): number => { z = (z * 1103515245 + 12345) & 0x7fffffff; return z / 0x7fffffff; }; const plan = planOf(g); for (let k = 0; k < 14; k++) { const m = mutate(g, roll); if (m && planOf(m.genome) === plan) g = m.genome; } return g; };
 const gen = (n: string, extra = {}): Genome => { const g = genomeOf({ ...SAMPLES[n]!, ...extra }); if (!valid(g)) console.log('invalid', n); return g; };
 if (mode === 'plans') png(sheet(Object.keys(SAMPLES).map((n, i) => ({ g: gen(n, { hue: (i * 5) % 12, pattern: i % 6, tone: 1 + (i % 2) }), id: 100 + i })), Number(rest[1] ?? 7), Number(rest[0] ?? 48)), Number(sc), out!);
-if (mode === 'many') png(sheet(Array.from({ length: Number(rest[2] ?? 24) }, (_, i) => ({ g: gen(rest[0]!, { hue: (i * 5) % 12, pattern: i % 6, tone: 1 + (i % 2) }), id: 7 + i * 13 })), 6, Number(rest[1] ?? 48)), Number(sc), out!);
+if (mode === 'many') png(sheet(Array.from({ length: Number(rest[2] ?? 24) }, (_, i) => ({ g: vary(rest[0]!, i), id: 7 + i * 13 })), 6, Number(rest[1] ?? 48)), Number(sc), out!);
 if (mode === 'acts') png(sheet((['idle', 'move', 'eat', 'fight', 'fear', 'sleep', 'die'] as Act[]).flatMap((act) => Array.from({ length: 8 }, (_, f) => ({ g: gen(rest[0]!, { hue: 1, pattern: 1, tone: 2 }), id: Number(rest[2] ?? 11), act, f: f % ACT_FRAMES[act] }))), 8, Number(rest[1] ?? 40)), Number(sc), out!);
-void planOf;

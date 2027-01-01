@@ -2,7 +2,7 @@ import type { Bitmap } from '../bitmap';
 import type { RampName } from '../palette';
 import { T, planOf, type Genome, type Plan, type Trait } from '../../sim/traits';
 import { hash2, noise2 } from '../../sim/rng';
-import { Sculpt, along, clamp, curve, smooth, wavy, type Skin, type V } from './sculpt';
+import { Sculpt, along, clamp, curve, wavy, type Skin, type V } from './sculpt';
 import * as plants from './plants';
 import * as land from './land';
 
@@ -27,7 +27,7 @@ export interface Look {
 }
 export function lookOf(g: Genome, id: number, root = id): Look {
   const [body, belly, accent] = HUES[g[T.hue]! % 12]!;
-  return { plan: planOf(g), id, g, body, belly, accent, tone: 3.1 + g[T.tone]! * 0.32, v: (k) => g[T[k]]!, r: (k) => hash2(k < 20 ? root : id, k, 911) };
+  return { plan: planOf(g), id, g, body, belly, accent, tone: 3.1 + g[T.tone]! * 0.32, v: (k) => g[T[k]]!, r: (k) => (k < 20 ? hash2(root, k, 911) * 0.8 + hash2(id, k, 912) * 0.2 : hash2(id, k, 911)) };
 }
 /** Skin of the whole animal: countershading, its own pattern, and a little life in every patch. */
 export function hide(k: Look, o: Partial<Skin> = {}): Skin {
@@ -73,66 +73,61 @@ type Draw = (c: Ctx) => void;
 
 const wag = (act: Act): number => (act === 'move' ? 1 : act === 'fear' || act === 'fight' ? 1.35 : act === 'sleep' ? 0.12 : act === 'die' ? 0.05 : 0.38);
 
+/** Five ways to be a fish: arrow, disc, eel, balloon, and the long-finned glider of open water. */
 function fish({ s, k, act, t, w, L }: Ctx): void {
-  const v = k.v, amp = wag(act) * L * 0.05 * (v('plates') > 2 ? 0.6 : 1), deep = L * (0.2 + k.r(1) * 0.11 - v('fins') * 0.008 + v('plates') * 0.012 + v('shell') * 0.01);
-  const eel = k.r(2) > 0.84 ? 0.62 : 1, gone = act === 'die' ? t : 0;
-  const body: V[] = [];
-  for (let i = 0; i <= 16; i++) { const q = i / 16; body.push([L * (0.46 - 0.86 * q), Math.sin(w - q * 4.4) * amp * (0.15 + q * q * 1.5) - Math.sin(q * 3) * L * 0.015]); }
-  const nose = 0.3 + k.r(5) * 0.3, prof = [nose, 0.74 + k.r(6) * 0.16, 1, 0.86, 0.56, 0.3, 0.17].map((q) => q * deep * eel);
-  const tail = body[16]!, before = body[14]!, tx = tail[0] - before[0], ty = tail[1] - before[1], tl = Math.hypot(tx, ty) || 1, ux = tx / tl, uy = ty / tl;
-  const spread = L * (0.13 + k.r(7) * 0.09) * (0.8 + v('fins') * 0.13), long = L * (0.16 + k.r(8) * 0.1);
-  const fork = k.r(9), lag = Math.sin(w - 5.2) * amp * 0.9;
-  // far fins first
+  const v = k.v, kind = Math.min(4, Math.floor(((k.r(1) - 0.1) / 0.8) * 5)), plated = v('plates') > 1;
+  const deep = L * ([0.15, 0.31, 0.075, 0.27, 0.13][kind]! + k.r(2) * 0.05 + (plated ? 0.03 : 0)), front = L * [0.46, 0.32, 0.5, 0.34, 0.48][kind]!, whole = L * [0.82, 0.54, 1, 0.58, 0.84][kind]!;
+  const amp = wag(act) * L * [0.045, 0.03, 0.1, 0.022, 0.05][kind]!, bow = [4.2, 3, 8.4, 2.4, 3.8][kind]!;
+  const body: V[] = [], n = 18;
+  for (let i = 0; i <= n; i++) { const q = i / n; body.push([front - whole * q, Math.sin(w - q * bow) * amp * (kind === 2 ? 0.35 + q * 0.9 : 0.12 + q * q * 1.6)]); }
+  const nose = [0.34, 0.24, 0.6, 0.62, 0.3][kind]! + k.r(5) * 0.16, prof = [[nose, 0.82, 1, 0.9, 0.62, 0.34, 0.17], [nose, 0.78, 1, 0.98, 0.72, 0.36, 0.16], [nose * 1.3, 1, 1, 0.96, 0.86, 0.66, 0.22], [nose, 0.94, 1, 0.97, 0.76, 0.38, 0.16], [nose, 0.74, 1, 0.92, 0.62, 0.3, 0.11]][kind]!.map((q) => q * deep);
+  const at = (q: number): V => body[Math.round(clamp(q, 0, 1) * n)]!, R0 = (q: number): number => along(prof, q);
+  const tail = body[n]!, before = body[n - 2]!, tl = Math.hypot(tail[0] - before[0], tail[1] - before[1]) || 1, ux = (tail[0] - before[0]) / tl, uy = (tail[1] - before[1]) / tl, f = 0.8 + v('fins') * 0.13, flare = act === 'fear' || act === 'court' || act === 'fight' ? 1.25 : 1;
+  const spread = L * (kind === 2 ? 0.05 : 0.14 + k.r(7) * 0.08) * f, long = L * (kind === 2 ? 0.06 : 0.14 + k.r(8) * 0.09), fork = kind === 4 ? 0.9 : k.r(9), lag = Math.sin(w - bow - 1) * amp * 0.9;
   const pect = (near: boolean): void => {
-    const b = body[5]!, flap = Math.sin(w * (act === 'idle' ? 1 : 0.5) + (near ? 0 : 1)) * 0.35, a = 0.9 + flap, n = L * (0.13 + v('fins') * 0.03 + k.r(10) * 0.05), y = b[1] + deep * eel * 0.42;
-    s.membrane([[b[0] + n * 0.16, y], [b[0] - n * 0.1, y + 1], [b[0] - n * 0.34, y]], [[b[0] - Math.cos(a) * n * 0.7, y + Math.sin(a) * n], [b[0] - Math.cos(a) * n * 1.05, y + Math.sin(a) * n * 0.86], [b[0] - Math.cos(a) * n * 1.15, y + Math.sin(a) * n * 0.45]], fin(k, 5));
+    const b = at(0.27), flap = Math.sin(w * (act === 'idle' ? 1 : 0.5) + (near ? 0 : 1)) * 0.35, a = (kind === 4 ? 0.5 : 0.9) + flap, m = L * (0.12 + v('fins') * 0.03 + k.r(10) * 0.05 + (kind === 4 ? 0.1 : 0)), y = b[1] + R0(0.27) * 0.42;
+    s.membrane([[b[0] + m * 0.16, y], [b[0] - m * 0.1, y + 1], [b[0] - m * 0.34, y]], [[b[0] - Math.cos(a) * m * 0.7, y + Math.sin(a) * m], [b[0] - Math.cos(a) * m * 1.05, y + Math.sin(a) * m * 0.86], [b[0] - Math.cos(a) * m * 1.15, y + Math.sin(a) * m * 0.45]], fin(k, 5));
     s.bake({ dim: near ? 0 : 1.2, shadow: near ? 1 : 0 });
   };
   if (v('fins') > 0) pect(false);
-  // tail
   const tips: V[] = [], base: V[] = [];
   for (let i = 0; i <= 8; i++) {
-    const q = i / 4 - 1, e = Math.abs(q), reach = long * (fork > 0.62 ? 0.42 + 0.72 * e * e : fork > 0.3 ? 1 - 0.28 * e * e : 0.75 + 0.35 * Math.cos(q * 5)) * (0.9 + 0.1 * Math.sin(i * 2.2));
-    base.push([tail[0] - uy * q * deep * 0.2 - ux * 1.5, tail[1] + ux * q * deep * 0.2 - uy * 1.5]);
-    tips.push([tail[0] + ux * reach - uy * q * spread, tail[1] + uy * reach + ux * -q * -spread + lag * 0.4]);
+    const q = i / 4 - 1, e = Math.abs(q), m = long * (fork > 0.55 ? 0.34 + 0.8 * e * e : fork > 0.28 ? 1 - 0.28 * e * e : 0.75 + 0.35 * Math.cos(q * 5)) * (0.94 + 0.06 * Math.sin(i * 2.2));
+    base.push([tail[0] - uy * q * deep * 0.18 - ux * 1.5, tail[1] + ux * q * deep * 0.18 - uy * 1.5]);
+    tips.push([tail[0] + ux * m - uy * q * spread, tail[1] + uy * m + ux * q * spread + lag * 0.4]);
   }
   s.membrane(base, tips, fin(k, 9));
-  // back fin, tall or long or a row of spines
-  const sail = L * (0.07 + k.r(11) * 0.09 + v('display') * 0.03), from = 4, to = 11 + Math.round(k.r(12) * 2);
-  const db: V[] = [], dt: V[] = [];
-  for (let i = from; i <= to; i++) {
-    const q = (i - from) / (to - from), p = body[i]!, r = along(prof, i / 16);
-    const hgt = sail * (k.r(13) > 0.5 ? Math.sin(Math.min(1, q * 1.7 + 0.25) * 2.2) : 1 - q * 0.55) * (act === 'fear' || act === 'court' || act === 'fight' ? 1.25 : 1) * (v('spikes') && i % 2 ? 0.62 : 1);
-    db.push([p[0], p[1] - r + 1.2]); dt.push([p[0] - hgt * 0.62 + Math.sin(w - i * 0.5) * 0.5, p[1] - r - hgt]);
+  // back and belly fins follow the line of the body
+  const edge = (from: number, to: number, high: number, side: 1 | -1, lean: number, rays: number, shape: number): void => {
+    const b: V[] = [], e: V[] = [], m = 9;
+    for (let i = 0; i <= m; i++) { const q = i / m, u = from + (to - from) * q, p = at(u), r = R0(u), hh = high * flare * (shape > 0.5 ? Math.sin(Math.min(1, q * 1.6 + 0.22) * 2.2) : 1 - q * 0.6) * (v('spikes') && i % 2 ? 0.66 : 1); b.push([p[0], p[1] + side * (r - 1.2)]); e.push([p[0] - hh * lean + Math.sin(w - i * 0.5) * 0.5, p[1] + side * (r + hh)]); }
+    s.membrane(b, e, fin(k, rays, v('display') > 1 && side < 0 ? k.belly : k.accent));
+  };
+  const sail = L * (0.06 + k.r(11) * 0.07 + v('display') * 0.03);
+  if (v('fins') > 0 || v('spikes')) {
+    if (kind === 1) { edge(0.36, 0.86, sail * 1.9, -1, 1.3, 9, 0); edge(0.42, 0.86, sail * 1.7, 1, 1.3, 8, 0); } else if (kind === 2) { edge(0.18, 0.98, sail * 0.55, -1, 0.3, 22, 1); edge(0.42, 0.98, sail * 0.45, 1, 0.3, 16, 1); } else if (kind === 4) { edge(0.3, 0.5, sail * 1.7, -1, 1, 4, 0); edge(0.74, 0.84, sail * 0.5, -1, 1, 3, 0); edge(0.66, 0.8, sail * 0.6, 1, 1, 3, 0); } else { edge(0.24, 0.7, sail * (kind === 3 ? 0.7 : 1.1), -1, 0.62, 8, k.r(13)); if (v('fins') > 1) edge(0.58, 0.78, sail * 0.8, 1, 0.9, 4, 0); }
   }
-  if (v('fins') > 0 || v('spikes')) s.membrane(db, dt, fin(k, v('spikes') ? 5 : 8, v('display') > 1 ? k.belly : k.accent));
-  const a1 = body[10]!, a2 = body[13]!, ar = along(prof, 11 / 16);
-  if (v('fins') > 1) s.membrane([[a1[0], a1[1] + ar * 0.8], [a2[0], a2[1] + ar * 0.5]], [[a1[0] - L * 0.05, a1[1] + ar + L * 0.08], [a2[0] - L * 0.06, a2[1] + ar + L * 0.02]], fin(k, 4));
   s.bake({ shadow: 0 });
-  // the body as one piece
   const skin = hide(k);
-  s.tube(body, (q) => Math.max(0.8, along(prof, q)), skin);
-  if (v('jaws') > 1) s.blob([L * 0.42, deep * eel * 0.3], L * (0.06 + v('jaws') * 0.012), deep * 0.3, skin, 0.25);
+  s.tube(body, (q) => Math.max(0.8, R0(q)), skin);
+  if (v('jaws') > 1) s.blob([at(0.06)[0], at(0.06)[1] + R0(0.06) * 0.6], L * (0.07 + v('jaws') * 0.012), R0(0.1) * 0.5, skin, -0.2);
   s.bake();
-  // armour plates over the head and along the back
-  if (v('plates') || v('shell')) {
-    const n = v('plates') + v('shell') * 2, hard: Skin = { ramp: k.r(14) > 0.5 ? 'stone' : 'ochre', base: k.tone + 0.3, gloss: 0.5, line: 1, paint: (u, vv) => ({ add: (u * 4) % 1 < 0.16 ? -1.3 : vv < -0.5 ? 0.5 : 0 }) };
-    for (let i = 0; i < Math.min(9, 2 + n); i++) { const p = body[2 + i]!, r = along(prof, (2 + i) / 16); s.blob([p[0], p[1] - r * 0.34], L * 0.05, r * 0.72, hard, 0.1, 30 - i); }
-    s.bake({ shadow: 0.6 });
+  if (plated || v('shell')) {
+    const m = 2 + v('plates') + v('shell') * 2, hard: Skin = { ramp: k.r(14) > 0.5 ? 'stone' : 'ochre', base: k.tone + 0.3, gloss: 0.6, line: 1, paint: (u, vv) => ({ add: u < 0.1 ? 0.8 : vv < -0.5 ? 0.4 : hash2(Math.round(u * 9), Math.round(vv * 6), 3) > 0.8 ? -0.5 : 0 }) };
+    for (let i = m; i >= 0; i--) { const q = 0.06 + i * 0.075, p = at(q), r = R0(q); s.blob([p[0], p[1] - r * 0.14], L * 0.052, r * 0.92, hard, 0.06, 30 - i * 2); }
+    s.bake({ shadow: 0.9 });
   }
-  if (v('spikes')) for (let i = 4; i < 13; i += 3 - Math.min(1, v('spikes') - 1)) { const p = body[i]!, r = along(prof, i / 16); s.line([p[0], p[1] - r], [p[0] - L * 0.05, p[1] - r - L * 0.06 * v('spikes') - sail * 0.5], 'ice', 5.6); }
+  if (v('spikes')) for (let i = 4; i < 14; i += 3 - Math.min(1, v('spikes') - 1)) { const p = body[i]!, r = R0(i / n); s.line([p[0], p[1] - r], [p[0] - L * 0.05, p[1] - r - L * 0.05 * v('spikes')], 'ice', 5.6); if (kind === 3) s.line([p[0], p[1] + r * 0.7], [p[0] - L * 0.03, p[1] + r + L * 0.03 * v('spikes')], 'ice', 4.6); }
   if (v('fins') > 0) pect(true);
-  // head: gill, mouth, eye, whiskers
-  const g1 = body[3]!, hr = along(prof, 3 / 16);
+  const g1 = at(0.2), hr = R0(0.2);
   for (let i = -3; i <= 3; i++) s.pixel([g1[0] - (1 - (i * i) / 12) * 2, g1[1] + (i / 3.4) * hr * 0.66], k.body, 1.5);
-  const open = act === 'eat' ? Math.abs(Math.sin(w)) : act === 'fight' ? 0.8 : 0.1, my = body[0]![1] + deep * eel * (0.14 + k.r(15) * 0.16), ml = L * (0.05 + v('jaws') * 0.02), mx = body[0]![0] + deep * eel * nose * 0.72;
+  const open = act === 'eat' ? Math.abs(Math.sin(w)) : act === 'fight' ? 0.8 : 0.1, my = body[0]![1] + prof[0]! * (0.25 + k.r(15) * 0.3), ml = L * (0.045 + v('jaws') * 0.02), mx = body[0]![0] + prof[0]! * 0.94;
   for (let j = 0; j <= Math.round(open * L * 0.05); j++) s.line([mx - ml * (1 - j * 0.12), my + j * 0.4], [mx, my + j], 'abyss', j ? 0.8 : 0.4);
   if (v('jaws') > 2 && L > 30) for (let q = 0; q < 4; q++) s.pixel([mx - q * ml * 0.28, my + 1 + open], 'ice', 6.6);
-  const e = Math.max(k.v('eyes') ? 1.2 : 0, eyeSize(k, L) * 1.15), ga = gaze(act, t);
-  if (e) s.eye([body[2]![0] + L * 0.015, body[2]![1] - deep * eel * 0.24], Math.min(e, deep * eel * 0.5), iris(k), ga.look, ga.lid, k.body);
+  const e = v('eyes') ? Math.max(1.2, eyeSize(k, L) * 1.1) : 0, ga = gaze(act, t), ey = at(0.1), er = R0(0.1);
+  if (e) s.eye([ey[0], ey[1] - er * 0.26], clamp(e, 1, Math.max(1.2, er * 0.56)), iris(k), ga.look, ga.lid, k.body);
   if (v('arms') || v('smell') > 2) for (let i = 0; i < 1 + v('arms'); i++) { const a = 0.6 + i * 0.35 + Math.sin(w + i) * 0.2; s.line([mx - ml, my + 1], [mx - ml + Math.cos(a) * L * 0.1, my + 1 + Math.sin(a) * L * 0.13], k.accent, 4); }
-  if (v('glow')) { const p = body[1]!; s.line([p[0], p[1] - hr * 0.8], [p[0] + L * 0.1, p[1] - hr - L * 0.1], k.body, 2.4); s.blob([p[0] + L * 0.11, p[1] - hr - L * 0.1], Math.max(1.3, L * 0.025), Math.max(1.3, L * 0.025), { ramp: 'mint', glow: 2.4, line: -1 }); s.bake({ shadow: 0 }); for (let i = 5; i < 13; i += 2) s.pixel([body[i]![0], body[i]![1] + along(prof, i / 16) * 0.5], 'mint', 6.6, 0.3); }
-  void gone; void smooth;
+  if (v('glow')) { const p = at(0.05), r = R0(0.05); s.line([p[0], p[1] - r * 0.8], [p[0] + L * 0.1, p[1] - r - L * 0.1], k.body, 2.4); s.blob([p[0] + L * 0.11, p[1] - r - L * 0.1], Math.max(1.3, L * 0.025), Math.max(1.3, L * 0.025), { ramp: 'mint', glow: 2.4, line: -1 }); s.bake({ shadow: 0 }); for (let i = 5; i < 15; i += 2) s.pixel([body[i]![0], body[i]![1] + R0(i / n) * 0.5], 'mint', 6.6, 0.3); }
 }
 
 function squid({ s, k, act, t, w, L }: Ctx): void {
@@ -248,44 +243,79 @@ function jelly({ s, k, act, t, w, L }: Ctx): void {
   if (v('eyes')) { const ga = gaze(act, t); for (const q of [-0.3, 0.3]) s.eye([q * wide, top + tall * 0.18], clamp(eyeSize(k, L) * 0.8, 1, 3), iris(k), ga.look, ga.lid, k.body); }
 }
 
-function bug({ s, k, act, t, w, L }: Ctx): void {
-  const v = k.v, legs = Math.max(3, 2 + v('legs')), segs = 4 + v('segments') * 2, ground = L * 0.24, hi = L * (0.1 + k.r(1) * 0.05 + v('plates') * 0.008), run = act === 'move' || act === 'fear' ? 1 : 0.06;
-  const low = -L * (0.02 + v('legs') * 0.022) + Math.sin(w * 2) * run * L * 0.008, len = L * (0.3 + k.r(2) * 0.12), long = k.r(3), fly = v('wings') >= 2;
-  const hard: Skin = hide(k, { base: k.tone + 0.15, gloss: 1, from: 0.5 }), plain = hard.paint!;
-  const air = fly && act !== 'sleep' && act !== 'eat' && act !== 'die', oy = air ? -L * 0.06 + Math.sin(w) * 1.5 : 0;
-  const leg = (i: number, near: boolean): void => {
-    const q = i / (legs - 1 || 1), x = len * (0.5 - q * 0.95), ph = w * 1 + i * 2.1 + (near ? 0 : Math.PI), lift = Math.max(0, Math.sin(ph)) * run * L * 0.05, fwd = Math.cos(ph) * run * L * 0.06, out = (0.5 - q) * L * 0.16;
-    const hip: V = [x, low + hi * 0.5 + oy], toe: V = air ? [x - L * 0.1, low + hi + L * 0.13 + oy] : [x + out + fwd, ground - lift], knee: V = [x + out * 0.6 + fwd * 0.4, low - L * (0.02 + v('legs') * 0.012) + oy];
-    s.tube([hip, knee, toe], [L * 0.02, L * 0.018, 0.6], { ramp: k.body, base: k.tone + (near ? 0.3 : -0.9), line: near ? 1 : 0.6 });
+/** Jointed bodies. The genes decide which: shield crawler, shrimp, crab, beetle, hunter with a sting, many-legs, or wings. */
+function bug(c: Ctx): void {
+  const { s, k, act, w, L } = c, v = k.v, air = v('lungs') > 0 || v('skin') > 1, fly = v('wings') >= 2, claws = v('arms') > 0 || v('jaws') > 1 || v('hands') > 0;
+  const hard: Skin = hide(k, { base: k.tone + 0.15, gloss: 1, from: 0.55 }), coat = hard.paint!, run = act === 'move' || act === 'fear' ? 1 : 0.05, ground = L * 0.3, down = act === 'sleep' || act === 'die';
+  const kind = fly ? 'wing' : claws && v('legs') >= 2 && !air && k.r(1) > 0.35 ? 'crab' : v('poison') > 1 && v('legs') ? 'sting' : v('segments') >= 3 ? 'many' : air ? 'beetle' : v('legs') >= 2 && k.r(1) > 0.5 ? 'shrimp' : 'shield';
+  const ga = gaze(act, c.t), es = clamp(eyeSize(k, L) * 1.15, 1.1, L * 0.075);
+  /** A leg with a knee that rises above its hip, as jointed things have. */
+  const leg = (hip: V, out: number, ph: number, near: boolean, high = 0.07, thick = 0.024): void => {
+    const lift = Math.max(0, Math.sin(ph)) * run * L * 0.05, fwd = Math.cos(ph) * run * L * 0.045, foot: V = [hip[0] + out * L + fwd, ground - lift], knee: V = [hip[0] + out * L * 0.62 + fwd * 0.5, Math.min(hip[1] - L * high * (down ? 0.2 : 1), ground - L * 0.05)];
+    s.tube([hip, knee], [L * thick * 1.15, L * thick], { ramp: k.body, base: k.tone + (near ? 0.3 : -0.8), line: 1 }); s.tube([knee, foot], [L * thick * 0.95, Math.max(0.6, L * thick * 0.4)], { ramp: near ? k.accent : k.body, base: k.tone + (near ? 0.2 : -0.9), line: 1 });
   };
-  if (v('legs')) { for (let i = 0; i < legs; i++) leg(i, false); s.bake({ shadow: 0 }); }
-  const wing = (near: boolean): void => {
-    const beat = air ? Math.sin(w * 1 + (near ? 0 : 0.5)) : -0.5, a = air ? -1.35 + beat * 0.75 : -0.12, n = L * (0.34 + v('wings') * 0.05), x = len * 0.14, y = low - hi * 0.6 + oy;
-    for (const z of [0, 1]) { const b = a + z * 0.42, m = n * (1 - z * 0.25), dir: V = [-Math.cos(b) * 0.96, Math.sin(b)]; s.membrane([[x - z * 3, y], [x - z * 3 - L * 0.05, y + 1]], [[x + dir[0] * m, y + dir[1] * m - L * 0.03], [x + dir[0] * m * 0.9 - L * 0.07, y + dir[1] * m * 0.86 + L * 0.05]], { ramp: 'ice', base: 4.4, line: 2.4, paint: (u, vv) => ({ add: (vv * 5) % 1 < 0.18 || u < 0.2 ? -1.4 : vv > 0.8 && v('pattern') ? 0.4 : 0.3, ...(vv > 0.72 && v('pattern') ? { ramp: k.accent } : {}) }) }); }
-    s.bake({ dim: near ? 0 : 1, shadow: 0 });
-  };
-  if (fly) wing(false);
-  // segments overlap from tail to head like roof tiles
-  for (let i = 0; i < segs; i++) {
-    const q = i / (segs - 1), x = -len * 0.62 + q * len * 1.05, r = hi * (0.55 + Math.sin(0.5 + q * 2.1) * 0.5) * (1 + long * 0.1), y = low + Math.sin(w * 2 - q * 3) * run * 0.6 + oy - (act === 'sleep' ? Math.sin(q * 3) * hi * 0.3 : 0);
-    s.tube([[x - len * 0.1, y], [x + len * 0.11, y]], (u) => r * (0.86 + 0.2 * Math.sin(u * 2.4)), { ...hard, paint: (u, vv, px, py) => { const a = plain(q, vv, px, py) ?? {}; return { ...a, add: (a.add ?? 0) + (u < 0.14 ? -1.2 : u > 0.8 ? 0.45 : 0) }; } }, i * 3);
+  const feelers = (p: V, m: number, up: number): void => { for (const q of [0, 1]) { const a = up - q * 0.35 + Math.sin(w + q * 2) * 0.14, e = curve([p, [p[0] + Math.cos(a) * m * 0.6, p[1] - Math.sin(a) * m], [p[0] + Math.cos(a) * m * 1.5, p[1] - Math.sin(a) * m * 0.85]], 9); for (let i = 1; i < e.length; i++) s.line(e[i - 1]!, e[i]!, k.accent, 4.6 - q * 1.4); } };
+  const claw = (p: V, a: number, m: number, near: boolean): void => { const snap = act === 'fight' || act === 'eat' ? 0.25 + Math.abs(Math.sin(w)) * 0.5 : 0.28, sk = { ...hard, base: k.tone + (near ? 0.4 : -0.5) }; s.blob([p[0] + Math.cos(a) * m * 0.5, p[1] - Math.sin(a) * m * 0.5], m * 0.72, m * 0.52, sk, -a, 2); for (const q of [1, -1]) { const b = a + q * snap; s.tube([[p[0] + Math.cos(a) * m * 0.8, p[1] - Math.sin(a) * m * 0.8], [p[0] + Math.cos(b) * m * 1.5, p[1] - Math.sin(b) * m * 1.5], [p[0] + Math.cos(a + q * snap * 0.35) * m * 1.95, p[1] - Math.sin(a + q * snap * 0.35) * m * 1.95]], [m * 0.3, m * 0.24, 0.6], { ...sk, ramp: k.accent }); } };
+  const spikes = (p: V, a: number): void => { if (v('spikes')) s.tube([p, [p[0] + Math.cos(a) * L * 0.035 * (1 + v('spikes')), p[1] - Math.sin(a) * L * 0.035 * (1 + v('spikes'))]], [L * 0.022, 0.55], { ramp: 'ochre', base: 4.8 }); };
+
+  if (kind === 'crab') {
+    const bw = L * (0.24 + k.r(2) * 0.05), bh = L * (0.13 + k.r(3) * 0.04 + v('plates') * 0.008), y = ground - bh * 1.15 - (down ? -L * 0.05 : L * 0.03) + Math.sin(w * 2) * run * L * 0.008;
+    for (let i = 0; i < 3; i++) for (const d of [-1, 1]) leg([d * bw * (0.5 + i * 0.1), y + bh * 0.45], d * (0.2 + i * 0.05), w + i * 2.1 + (d > 0 ? 0 : 3.1), i < 2, 0.09 - i * 0.02, 0.026);
+    s.bake({ shadow: 0 });
+    for (const d of [-1, 1]) { const up = act === 'fight' || act === 'fear' || act === 'court' ? 1 : 0.35 + 0.1 * Math.sin(w + d), e: V = [d * bw * 1.35, y - L * 0.02 - up * L * 0.07], big = (d > 0) === (k.r(4) > 0.5) ? 1.3 : 0.9; s.tube([[d * bw * 0.7, y + bh * 0.1], e], [L * 0.032, L * 0.028], hard); claw(e, d > 0 ? 1.1 : Math.PI - 1.1, L * 0.085 * big * (1 + v('jaws') * 0.05), true); }
+    s.bake({ shadow: 0.4 });
+    s.blob([0, y], bw, bh, { ...hard, paint: (u, vv, px, py) => { const a = coat(u, vv, px, py) ?? {}, q = Math.abs(u - 0.5); return { ...a, add: (a.add ?? 0) + (vv > 0.35 && vv < 0.48 ? -1 : Math.abs(q - 0.2 - vv * 0.08) < 0.018 ? -0.8 : 0) }; } }); s.bake({ shadow: 0.8 });
+    for (let i = -2; i <= 2; i++) spikes([i * bw * 0.36, y - bh * 0.86], Math.PI / 2 - i * 0.25); s.bake({ shadow: 0 });
+    for (const d of [-1, 1]) { const p: V = [d * bw * 0.26 + bw * 0.12, y - bh - L * 0.035]; s.line([p[0], y - bh * 0.7], p, k.body, 3.4); if (v('eyes')) s.eye(p, Math.max(1.2, es * 0.75), iris(k), ga.look, ga.lid, k.body); }
+    s.line([-bw * 0.12 + bw * 0.12, y + bh * 0.25], [bw * 0.28, y + bh * 0.25], 'abyss', 0.6 + (act === 'eat' ? Math.sin(w * 2) : 0));
+    return;
   }
-  // tail fan or sting
-  if (v('poison') > 1) { const p = curve([[-len * 0.6, low + oy], [-len * 0.95, low - L * 0.06 + oy], [-len * 0.95, low - L * 0.24 + oy], [-len * 0.62, low - L * 0.3 + oy + (act === 'fight' ? Math.sin(w) * 4 : 0)]], 12); s.tube(p, (u) => L * 0.035 * (1 - u * 0.55), { ...hard, paint: (u) => ({ add: (u * 6) % 1 < 0.2 ? -1.2 : 0, ...(u > 0.86 ? { ramp: 'coral' as RampName } : {}) }) }, -4); } else if (!fly && !v('lungs')) { for (const q of [-0.4, 0, 0.4]) s.membrane([[-len * 0.66, low - 1], [-len * 0.66, low + 1]], [[-len * 0.66 - L * 0.11, low + (q - 0.16) * L * 0.18], [-len * 0.66 - L * 0.11, low + (q + 0.16) * L * 0.18]], fin(k, 3)); }
-  const hx = len * 0.56, hy = low - hi * 0.06 + oy, hr = hi * (0.72 + k.r(5) * 0.22);
-  s.blob([hx, hy], hr * 1.06, hr * 0.94, { ...hard, base: k.tone + 0.3 }, 0, segs * 3 + 2);
-  s.bake();
-  if (v('spikes')) for (let i = 1; i < segs; i += 1) { const x = -len * 0.62 + (i / (segs - 1)) * len * 1.05; s.tube([[x, low - hi * 0.8 + oy], [x - L * 0.03, low - hi * 0.9 - L * 0.035 * v('spikes') - 1 + oy]], [L * 0.022, 0.55], { ramp: 'ochre', base: 4.8 }); }
-  if (v('shell')) { s.blob([-len * 0.06, low - hi * 0.35 + oy], len * 0.6, hi * (1 + v('shell') * 0.12), { ramp: 'ochre', base: k.tone + 0.3, gloss: 1, paint: (u, vv) => ({ add: Math.abs(((u * 4 + (vv > 0 ? 0.5 : 0)) % 1) - 0.5) > 0.42 ? -1.1 : 0.1 }) }); }
-  s.bake({ shadow: 0.7 });
-  if (v('legs')) { for (let i = 0; i < legs; i++) leg(i, true); s.bake({ shadow: 0.5 }); }
-  if (fly) wing(true);
-  // claws, feelers, jaws, eyes
-  if (v('jaws') > 1 || v('arms') || v('hands')) { const snap = act === 'fight' || act === 'eat' ? Math.abs(Math.sin(w)) : 0.2, n = L * (0.05 + v('jaws') * 0.012), cx = hx + hr + L * 0.06, cy = hy + hr * 0.7; s.tube([[hx + hr * 0.3, hy + hr * 0.6], [hx + hr + L * 0.02, hy + hr * 1.1], [cx, cy]], [L * 0.025, L * 0.022, L * 0.022], hard); s.blob([cx + n * 0.3, cy], n, n * 0.72, hard); s.tube([[cx + n * 0.8, cy - n * 0.3], [cx + n * 1.9, cy - n * (0.3 + snap * 0.7)]], [n * 0.36, 0.6], hard); s.tube([[cx + n * 0.8, cy + n * 0.3], [cx + n * 1.9, cy + n * (0.1 + snap * 0.5)]], [n * 0.36, 0.6], hard); s.bake({ shadow: 0.5 }); }
-  for (const q of [0, 1]) { const a = 0.75 - q * 0.35 + Math.sin(w + q * 2) * 0.14, n = L * (0.14 + v('smell') * 0.03); const p = curve([[hx + hr * 0.5, hy - hr * 0.6], [hx + hr * 0.5 + Math.cos(a) * n * 0.7, hy - hr * 0.6 - Math.sin(a) * n], [hx + hr * 0.5 + Math.cos(a) * n * 1.4, hy - hr * 0.6 - Math.sin(a) * n * 0.9]], 8); for (let i = 1; i < p.length; i++) s.line(p[i - 1]!, p[i]!, k.accent, 4.4 - q); }
-  const ga = gaze(act, t);
-  if (v('eyes')) s.eye([hx + hr * 0.34, hy - hr * 0.3], clamp(eyeSize(k, L) * 1.1, 1, hr * 0.62), iris(k), ga.look, ga.lid, k.body);
-  void t;
+  if (kind === 'shield') { // a low roof of plates with a wide head shield
+    const len = L * 0.8, y = ground - L * 0.1, n = 7 + v('segments') * 2, high = L * (0.13 + k.r(2) * 0.08 + v('plates') * 0.01);
+    for (let i = 0; i < 9; i++) { const x = -len * 0.42 + i * len * 0.095; s.tube([[x, y], [x + L * 0.03, y + L * 0.05], [x + L * 0.01 + Math.cos(w - i * 0.8) * L * 0.035 * run, ground - Math.max(0, Math.sin(w - i * 0.8)) * run * L * 0.03]], [L * 0.022, L * 0.018, 0.6], { ramp: i % 2 ? k.accent : k.body, base: k.tone + (i % 2 ? 0.3 : -0.8) }); } s.bake({ shadow: 0 });
+    for (let i = 0; i < n; i++) { const q = i / (n - 1), x = -len * 0.5 + q * len * 0.62, r = high * (0.42 + 0.58 * Math.sin(0.35 + q * 1.5)); s.blob([x, y - r * 0.3], len * 0.075, r * 0.78, { ...hard, paint: (u, vv, px, py) => { const a = coat(q, vv, px, py) ?? {}; return { ...a, add: (a.add ?? 0) + (u < 0.42 ? -1.9 : u > 0.8 ? 0.8 : 0) }; } }, 0.25, i * 3); spikes([x - L * 0.02, y - r * 0.9], 2.1); }
+    s.tube([[-len * 0.5, y - high * 0.1], [-len * 0.68, y + L * 0.01]], [high * 0.22, 0.6], hard, -3);
+    const hx = len * 0.22; s.blob([hx, y - high * 0.26], L * 0.15, high * 0.9, { ...hard, base: k.tone + 0.3, paint: (u, vv, px, py) => { const a = coat(u, vv, px, py) ?? {}; return { ...a, add: (a.add ?? 0) + (Math.abs(vv - 0.42) < 0.08 ? -1.3 : vv > 0.5 ? 0.6 : 0) }; } }, 0.12, n * 3 + 2); s.bake({ soft: 0 });
+    s.tube(curve([[hx + L * 0.1, y + L * 0.02], [hx - L * 0.06, y + L * 0.05], [hx - L * 0.24, y + L * 0.055]], 8), [L * 0.018, L * 0.02, 0.6], { ramp: 'ochre', base: k.tone + 0.8 }); s.bake({ shadow: 0 });
+    feelers([hx + L * 0.14, y - L * 0.02], L * (0.12 + v('smell') * 0.03), 0.5); if (v('eyes')) s.eye([hx + L * 0.05, y - high * 0.46], Math.max(1.3, es), iris(k), ga.look, ga.lid, k.accent);
+    return;
+  }
+  if (kind === 'shrimp') {
+    const arch = L * (0.1 + k.r(2) * 0.05), n = 9, m: V[] = []; for (let i = 0; i <= n; i++) { const q = i / n, kick = act === 'fear' ? Math.max(0, Math.sin(w)) * 1.2 : 0; m.push([L * (0.24 - q * 0.56 + kick * q * q * 0.2), -Math.sin(q * 2.5 + 0.3) * arch + q * q * L * (0.17 + kick * 0.16) + Math.sin(w - q * 3) * L * 0.008]); }
+    for (let i = 2; i < 8; i++) { const p = m[i]!; s.tube([[p[0], p[1] + L * 0.03], [p[0] + L * 0.02 + Math.sin(w * 2 - i) * L * 0.03, p[1] + L * (0.15 - i * 0.008)]], [L * 0.018, 0.6], { ramp: k.accent, base: k.tone + 0.4 }); } s.bake({ shadow: 0 });
+    const e = m[n]!; for (const q of [-0.6, 0, 0.6]) s.membrane([[e[0], e[1] - 1], [e[0], e[1] + 1]], [[e[0] - L * 0.12, e[1] + (q - 0.22) * L * 0.16], [e[0] - L * 0.12, e[1] + (q + 0.22) * L * 0.16]], fin(k, 3));
+    s.tube(m, (q) => L * (0.075 - q * 0.045) * (1 + v('plates') * 0.04), { ...hard, paint: (u, vv, px, py) => { const a = coat(u, vv, px, py) ?? {}; return { ...a, add: (a.add ?? 0) + (u > 0.28 && (u * 11) % 1 < 0.22 ? -1.2 : 0) }; } }); s.tube([m[0]!, [L * 0.4, m[0]![1] - L * 0.04]], [L * 0.05, 0.6], hard); s.bake();
+    if (claws) { claw([L * 0.34, m[0]![1] + L * 0.1], 0.15, L * 0.055, true); s.tube([[m[1]![0], m[1]![1] + L * 0.05], [L * 0.27, m[0]![1] + L * 0.13], [L * 0.34, m[0]![1] + L * 0.1]], [L * 0.022, L * 0.018], hard); s.bake({ shadow: 0.4 }); }
+    feelers([L * 0.3, m[0]![1] - L * 0.02], L * (0.2 + v('smell') * 0.05), 0.9); if (v('eyes')) s.eye([L * 0.26, m[0]![1] - L * 0.035], es, iris(k), ga.look, ga.lid, k.body);
+    return;
+  }
+  // land bodies: head, chest, belly
+  const hover = fly && !down && act !== 'eat', bob = hover ? Math.sin(w) * L * 0.02 - L * 0.08 : Math.sin(w * 2) * run * L * 0.008, y = ground - L * (down ? 0.07 : 0.15 + v('legs') * 0.012) + bob, slim = kind === 'wing' ? k.r(2) : 0.5, many = kind === 'many';
+  const chest: V = [L * 0.08, y], hd: V = [L * (many ? 0.36 : 0.23), y - L * 0.02], hr = L * (0.06 + k.r(3) * 0.025 + v('brain') * 0.004);
+  const legAt = (i: number, near: boolean): void => { if (hover) { s.tube([[chest[0] - i * L * 0.05, y + L * 0.05], [chest[0] - i * L * 0.07 - L * 0.03, y + L * 0.12], [chest[0] - i * L * 0.08, y + L * 0.17]], [L * 0.016, L * 0.012, 0.55], { ramp: k.body, base: k.tone + (near ? 0 : -1) }); return; } leg([chest[0] + L * (0.05 - i * 0.05), y + L * 0.03], [0.17, 0.02, -0.17][i]!, w + i * 2.1 + (near ? 0 : Math.PI), near, 0.06 + v('legs') * 0.006, 0.019); };
+  const wing = (near: boolean): void => {
+    const big = k.r(4) > 0.5, beat = hover ? Math.sin(w + (near ? 0 : 0.4)) : -0.4, m = L * (0.3 + v('wings') * 0.04);
+    for (const z of [0, 1]) { const a = hover ? 1.15 + beat * 0.75 + z * 0.55 : 2.75 + z * 0.12, r = m * (1 - z * 0.2), fat = big ? 0.55 : 0.24, b: V = [chest[0] + L * 0.02 - z * L * 0.05, y - L * 0.05], e: V[] = [], o: V[] = []; for (let i = 0; i <= 8; i++) { const q = i / 8, aa = a + (q - 0.5) * fat * 2, rr = r * (0.72 + 0.28 * Math.sin(q * 3.1)); o.push([b[0] + (q - 0.5) * 2, b[1]]); e.push([b[0] + Math.cos(aa) * rr, b[1] - Math.sin(aa) * rr]); }
+      s.membrane(o, e, { ramp: big ? k.accent : 'ice', base: big ? 4 : 4.6, line: big ? 1.2 : 2.6, paint: (u, vv) => (big ? (vv > 0.84 ? { ramp: k.body, add: -1.6 } : Math.hypot(u - 0.5, (vv - 0.62) * 1.3) < 0.13 ? { ramp: k.belly, add: 1.6 } : Math.hypot(u - 0.5, (vv - 0.62) * 1.3) < 0.2 ? { ramp: k.body, add: -1.8 } : { add: (u * 6) % 1 < 0.16 ? -0.9 : 0.3 }) : { add: (u * 5) % 1 < 0.2 || (vv * 6 + u) % 1 < 0.14 ? -1.5 : 0.4, ...(vv > 0.86 ? { ramp: k.accent } : {}) }) }); }
+    s.bake({ dim: near ? 0 : 1.1, shadow: near ? 0.4 : 0 });
+  };
+  if (many) { for (const near of [false, true]) { const n = 10 + v('legs') * 2; for (let i = 0; i < n; i++) { const x = L * 0.3 - (i / n) * L * 0.78; s.tube([[x, y + L * 0.03 - Math.sin(w - i * 0.5) * L * 0.015], [x + L * 0.02 + Math.cos(w * 2 - i * 0.9) * L * 0.02, ground - Math.max(0, Math.sin(w * 2 - i * 0.9)) * L * 0.03 - 1]], [L * 0.014, 0.6], { ramp: near ? k.accent : k.body, base: k.tone + (near ? 0.3 : -1) }); } s.bake({ shadow: 0 }); if (!near) { const m: V[] = []; for (let i = 0; i <= 16; i++) m.push([L * 0.36 - (i / 16) * L * 0.84, y - Math.sin(w - i * 0.55) * L * 0.016]); s.tube(m, (q) => L * 0.052 * (q > 0.9 ? 1 - (q - 0.9) * 6 : 1), { ...hard, paint: (u, vv, px, py) => { const a = coat(u, vv, px, py) ?? {}; return { ...a, add: (a.add ?? 0) + ((u * 15) % 1 < 0.22 ? -1.5 : (u * 15) % 1 > 0.8 ? 0.6 : 0) }; } }); s.bake(); } } } else {
+    if (kind === 'wing') wing(false);
+    for (let i = 2; i >= 0; i--) legAt(i, false); if (kind === 'sting') leg([chest[0] - L * 0.1, y + L * 0.03], -0.26, w + 5, false, 0.07, 0.02); s.bake({ shadow: 0 });
+    const long = kind === 'wing' ? 0.2 + (1 - slim) * 0.18 : 0.24, belly: V = [chest[0] - L * (0.06 + long * 0.62), y + (kind === 'wing' ? -L * 0.01 : -L * 0.015)], br = L * (kind === 'wing' ? 0.035 + slim * 0.06 : 0.1 + k.r(5) * 0.05);
+    const ring = (u: number): number => ((u * 6) % 1 < 0.2 ? -1.2 : 0.1);
+    s.tube([[chest[0] - L * 0.05, y], belly, [belly[0] - L * long * 0.55, belly[1] + L * 0.02 * Math.sin(w)]], (q) => br * (0.5 + 0.55 * Math.sin(0.3 + q * 2.5)), { ...hard, paint: (u, vv, px, py) => { const a = coat(u, vv, px, py) ?? {}; return { ...a, add: (a.add ?? 0) + ring(u) }; } });
+    s.blob(chest, L * 0.095, L * 0.075, hard, 0, 4); s.bake();
+    if ((kind === 'beetle' && v('plates') > 1) || v('shell')) { s.blob([belly[0] + L * 0.03, belly[1] - L * 0.02], L * 0.2, br * 1.15, { ...hard, ramp: k.accent, gloss: 1.2, paint: (u, vv) => ({ add: Math.abs(vv - 0.1) < 0.05 ? -1.4 : (Math.floor(u * 7) + Math.floor(vv * 3 + 9)) % 3 === 0 && k.v('pattern') ? -0.7 : 0.2 }) }); s.bake({ shadow: 0.7 }); }
+    for (let i = 0; i < 4; i++) spikes([belly[0] + (i - 1.5) * L * 0.09, belly[1] - br * 0.9], 1.8 + i * 0.12); s.bake({ shadow: 0 });
+    if (kind === 'sting') { const e: V = [belly[0] - L * long * 0.5, belly[1]], hit = act === 'fight' ? Math.sin(w) * L * 0.06 : 0, p = curve([e, [e[0] - L * 0.13, e[1] - L * 0.08], [e[0] - L * 0.11, e[1] - L * 0.25], [e[0] + L * 0.05 + hit, e[1] - L * 0.3]], 14); s.tube(p, (u) => L * 0.036 * (1 - u * 0.4), { ...hard, paint: (u) => ({ add: (u * 6) % 1 < 0.22 ? -1.4 : 0.1 }) }); const q = p[p.length - 1]!; s.blob(q, L * 0.036, L * 0.03, { ramp: 'coral', base: 4.5, gloss: 1 }, 0, 3); s.tube([q, [q[0] + L * 0.07, q[1] + L * 0.05]], [L * 0.016, 0.5], { ramp: 'coral', base: 3.4 }); s.bake({ shadow: 0.3 }); }
+    for (let i = 2; i >= 0; i--) legAt(i, true); if (kind === 'sting') leg([chest[0] - L * 0.1, y + L * 0.03], -0.24, w + 2, true, 0.08, 0.02); s.bake({ shadow: 0.5 });
+  }
+  s.blob(hd, hr * 1.08, hr, { ...hard, base: k.tone + 0.3 }); s.bake({ shadow: 0.5 });
+  if (claws) for (const near of [false, true]) { const p: V = [hd[0] + L * 0.13, hd[1] + L * (near ? 0.06 : 0.03)]; s.tube([[chest[0] + L * 0.05, y + L * 0.03], [hd[0] + L * 0.05, hd[1] + L * 0.11], p], [L * 0.022, L * 0.018], { ...hard, base: k.tone - (near ? 0 : 1) }); claw(p, 0.25, L * 0.05, near); s.bake({ dim: near ? 0 : 0.8, shadow: near ? 0.5 : 0 }); }
+  feelers([hd[0] + hr * 0.5, hd[1] - hr * 0.7], L * (0.1 + v('smell') * 0.03), 1); if (v('jaws') && !claws) { const o = act === 'eat' || act === 'fight' ? Math.abs(Math.sin(w)) : 0.3; for (const q of [-1, 1]) s.tube([[hd[0] + hr * 0.7, hd[1] + hr * 0.5], [hd[0] + hr * 1.6, hd[1] + hr * (0.6 + q * o * 0.5)]], [hr * 0.22, 0.6], { ramp: 'ochre', base: 4.6 }); s.bake({ shadow: 0 }); }
+  if (v('eyes')) s.eye([hd[0] + hr * 0.2, hd[1] - hr * 0.2], clamp(es * (kind === 'wing' ? 1.1 : 0.85), 1.1, hr * 0.8), iris(k), ga.look, ga.lid, k.accent);
+  if (kind === 'wing') wing(true);
 }
 
 const PLANS: Record<Plan, Draw> = {

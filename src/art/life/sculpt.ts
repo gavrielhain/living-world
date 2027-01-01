@@ -58,12 +58,11 @@ export const along = (k: number[], s: number): number => {
 export class Sculpt {
   readonly out: Bitmap;
   private g: Group;
-  private readonly pool: Group;
   /** Turn and mirror of the whole creature, applied to every point before it is drawn. */
   private c = 1; private s = 0; private flip = 1; private ox = 0; private oy = 0;
   constructor(readonly w: number, readonly h: number) {
     this.out = new Bitmap(w, h);
-    this.g = this.pool = new Group(w * h);
+    this.g = new Group(w * h);
     this.ox = w / 2; this.oy = h / 2;
   }
   pose(tilt: number, flip: number, ox = this.w / 2, oy = this.h / 2): void {
@@ -88,7 +87,7 @@ export class Sculpt {
   tube(path: V[], radius: number[] | ((s: number) => number), skin: Skin, lift = 0): void {
     const k = this.slot(skin), n = path.length - 1, pts = path.map((p) => this.at(p));
     const rad = typeof radius === 'function' ? radius : (s: number): number => along(radius, s);
-    const flat = 1 - (skin.flat ?? 0);
+    const flat = 1 - (skin.flat ?? 0), way = (path[n]![0] < path[0]![0] ? -1 : 1) * -this.flip;
     for (let i = 0; i < n; i++) {
       const a = pts[i]!, b = pts[i + 1]!, ra = rad(i / n), rb = rad((i + 1) / n), r = Math.max(ra, rb, 0.55);
       const dx = b[0] - a[0], dy = b[1] - a[1], len2 = dx * dx + dy * dy || 1e-6, len = Math.sqrt(len2);
@@ -101,7 +100,7 @@ export class Sculpt {
         if (d > R0) continue;
         const e = d / R0, z = Math.sqrt(1 - e * e);
         // side of the curve: -1 back, 1 belly, whatever way it is mirrored
-        const side = ((px * dy - py * dx) / len) * -this.flip;
+        const side = ((px * dy - py * dx) / len) * way;
         this.dot(x, y, lift + z * R0 * flat, (qx / R0) * flat, (qy / R0) * flat, (i + t) / n, clamp(side / R0, -1, 1), k);
       }
     }
@@ -164,7 +163,7 @@ export class Sculpt {
       const nz = Math.sqrt(Math.max(0.04, 1 - nx * nx - ny * ny)), skin = g.skins[g.skin[i]!]!;
       const lit = nx * LX + ny * LY + nz * LZ, u = g.u[i]!, v = g.v[i]!;
       let ramp = skin.ramp, shade = (skin.base ?? 3.5) + (lit - 0.36) * 2.9;
-      if (skin.belly && v > (skin.from ?? 0.25)) { ramp = skin.belly; shade += 0.9; }
+      if (skin.belly && v + (((x * 5 + y * 3) % 7) - 3) * 0.022 > (skin.from ?? 0.25)) { ramp = skin.belly; shade += 0.9; }
       const p = skin.paint?.(u, v, x, y);
       if (p) { if (p.ramp) ramp = p.ramp; shade += p.add ?? 0; }
       if ((skin.gloss ?? 0) > 0 && lit > 0.93) shade += 1.5 * skin.gloss!;

@@ -44,6 +44,8 @@ export function bodyOf(g: Genome): Body {
   const surface = Math.pow(0.805 + 0.035 * jobs + (v('leaf') + v('pipes')) * 0.005, size);
   let extra = 0;
   for (let i = 0; i < COUNT; i++) extra += COSTS[i]! * g[i]!;
+  // different jobs need enough hands to fill them
+  if (size < 5) extra += jobs * 0.05 * (5 - size);
   // doing everything is dearer than doing one thing well
   const ways = [v('gas') / 5, v('soup') / 5, v('light') / 5, v('hunt') / 5, v('graze') / 4, v('filter') / 4, v('scav') / 4];
   const sum = ways.reduce((a, b) => a + b, 0), most = Math.max(...ways);

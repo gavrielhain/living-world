@@ -140,7 +140,7 @@ export class Biota {
   private readonly rng: Rng;
   private made = 0; // oxygen made in the last step
   private lit = 0;
-  private brew = 1.5; // the young planet cooks less and less soup
+  private brew = 3.3; // the young planet cooks less and less soup
   events: LifeEvent[] = [];
 
   constructor(private readonly w: World, readonly s: BiotaState) {
@@ -374,10 +374,28 @@ export class Biota {
         if (r > 0.35 + b.drift * 0.3) continue;
         let q = near[c * 6 + ((rng.next() * 6) | 0)]!;
         if (q < 0) continue;
-        if (r < 0.0006 * b.drift) { for (let z = 0; z < 7; z++) { const o = near[q * 6 + ((rng.next() * 6) | 0)]!; if (o >= 0) q = o; } }
         if (this.suit(b, q) < 0.08) continue;
         const part = Math.min(0.12, M * 0.03 * (0.5 + b.drift));
         if (this.put(q, i, Math.max(part, TINY * 1.5))) mass[at + k] = M - part * 0.5;
+      }
+    }
+  }
+
+  /** Out of countless drifters a few ride a current to the far side of the sea, and now and then one lands well. */
+  private voyages(): void {
+    const { count, ids, mass } = this.s, rng = this.rng;
+    for (let z = 0; z < 10; z++) {
+      let c = -1;
+      for (let q = 0; q < 10 && c < 0; q++) { const o = (rng.next() * this.n) | 0; if (count[o]) c = o; }
+      if (c < 0) { const sp = this.s.species[(rng.next() * this.s.species.length) | 0]; if (!sp) return; c = this.seenN[sp.slot] ? this.seen[sp.slot * 6]! : sp.cell; if (!count[c]) continue; }
+      const k = (rng.next() * count[c]!) | 0, at = c * SLOTS + k, i = ids[at]!, b = this.bodies[i]!;
+      if (mass[at]! < 0.05 || rng.next() > b.drift * (b.size < 5 ? 1 : 0.5)) continue;
+      let q = c;
+      for (let y = 0; y < 44; y++) {
+        const o = this.near[q * 6 + ((rng.next() * 6) | 0)]!;
+        if (o >= 0) q = o;
+        if (y % 4 !== 3 || this.suit(b, q) < 0.15 || this.amount(q, i) > 0) continue;
+        if (this.ledger(b, q, -1).net > 0.04) { this.put(q, i, 0.05); break; }
       }
     }
   }
@@ -457,9 +475,11 @@ export class Biota {
       const edge = A.net - B.net;
       // would it live next door, where its parent cannot?
       let door = -1, doorNet = 0;
-      for (let q = 0; q < 6; q++) {
-        const o = this.near[c * 6 + q]!;
-        if (o < 0 || this.amount(o, slot) > 0 || this.suit(body, o) < 0.1 || this.suit(body, o) < this.suit(old, o) * 1.25) continue;
+      // the small are also carried along by currents and winds, and come ashore far from home
+      for (let q = 0; q < (body.fixed && body.size > 4 ? 6 : 9); q++) {
+        let o = this.near[c * 6 + Math.min(5, q)]!;
+        if (q > 5) { o = c; for (let y = 0; y < 9; y++) { const x = this.near[o * 6 + ((rng.next() * 6) | 0)]!; if (x >= 0) o = x; } }
+        if (o < 0 || o === c || this.amount(o, slot) > 0 || this.suit(body, o) < 0.1 || this.suit(body, o) < this.suit(old, o) * 1.25) continue;
         const net = this.ledger(body, o, -1).net;
         if (net > 0.03 && net > doorNet) { doorNet = net; door = o; }
       }
@@ -543,7 +563,7 @@ export class Biota {
     this.sky(years);
     const calm = Math.min(1, 0.45 + years / AGE_YEARS * 0.55);
     this.grow(1.7 * calm);
-    if (calm > 0.95 || rng.next() < calm) this.spread();
+    if (calm > 0.95 || rng.next() < calm) { this.spread(); this.voyages(); }
     this.evolve(years);
     this.tally();
     for (let k = s.species.length - 1; k >= 0; k--) {
@@ -567,7 +587,7 @@ export class Biota {
   /** Air, fire and stone: what the living do to the sky, and what the planet does to the living. */
   private sky(years: number): void {
     const s = this.s, air = this.w.state.air, rng = this.rng, my = years / 1e6;
-    this.brew = 1.6 / (1 + this.w.state.tick / 525600 / 7e8);
+    this.brew = 0.45 + 2.9 / (1 + Math.pow(this.w.state.tick / 525600 / 4.5e8, 2));
     s.shock = Math.max(0, s.shock - my / 2.2);
     if (rng.chance(1 - Math.exp(-my / 55)) && this.w.terrain.volcanoes.length) {
       const q = rng.pick(this.w.terrain.volcanoes);

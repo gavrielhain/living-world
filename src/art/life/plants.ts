@@ -107,7 +107,7 @@ export function moss(c: Ctx): void {
   if (v('flower')) for (let i = 0; i < 3; i++) flowerAt(c, [(i - 1) * L * 0.22, y - L * (0.26 + 0.06 * (i % 2))], L * 0.055, i);
 }
 export function fern(c: Ctx): void {
-  const { s, k, w, L } = c, v = k.v, y = L * GROUND, g = green(k), seed = k.id, kind = Math.floor(k.r(1) * 3), n = 5 + v('leaf') * 2, tall = L * (0.5 + v('stem') * 0.1);
+  const { s, k, w, L } = c, v = k.v, y = L * GROUND, g = green(k), kind = Math.floor(k.r(1) * 3), n = 5 + v('leaf') * 2, tall = L * (0.5 + v('stem') * 0.1);
   const frond = (i: number): void => {
     const q = (i / (n - 1) - 0.5) * 2, h = tall * (1 - Math.abs(q) * 0.35), m = curve([[0, y], [q * L * 0.14, y - h * 0.6], [q * L * 0.34 + sway(w + i * 0.4, 0, 1) * L * 0.025, y - h * (1 - Math.abs(q) * 0.25)], [q * L * 0.48 + sway(w + i * 0.4, 0, 1) * L * 0.045, y - h * (0.86 - Math.abs(q) * 0.3)]], 12);
     if (kind === 0) for (let j = 3; j <= 12; j++) for (const d of [-1, 1]) { const a = m[j]!, b = m[j - 1]!, l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, nx = -(a[1] - b[1]) / l, ny = (a[0] - b[0]) / l, len = L * 0.1 * Math.sin(0.35 + (j / 12) * 2.6); s.tube([a, [a[0] + nx * d * len + (a[0] - b[0]) * 0.8, a[1] + ny * d * len + (a[1] - b[1]) * 0.8 + len * 0.15]], [L * 0.017, 0.6], { ramp: g, base: k.tone + (i % 2 ? -0.3 : 0.7) + d * -0.25, line: 1.5 }); }

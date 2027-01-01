@@ -105,7 +105,7 @@ export interface Change { gene: Trait; from: number; to: number }
 
 const make = (o: Partial<Record<Trait, number>>): Genome => NAMES.map((n) => o[n] ?? 0);
 /** The first cell: born in hot rock, lives on vent gas, sips the soup, barely swims. */
-export const FIRST: Genome = make({ size: 1, wall: 1, heat: 5, range: 1, gas: 3, soup: 1, tail: 1, haste: 1, press: 1, hue: 1, tone: 1 });
+export const FIRST: Genome = make({ size: 1, wall: 1, heat: 4, range: 1, gas: 3, soup: 2, tail: 1, haste: 1, press: 1, hue: 1, tone: 1 });
 export const genomeOf = make;
 
 /** The largest body these genes can hold together and feed. */
