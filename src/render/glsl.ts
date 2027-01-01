@@ -247,9 +247,9 @@ void main() {
       float r = rays(w, uTime) * uSun * (1.0 - smoothstep(0.05, kind > 2.5 ? 1.5 : 0.8, w.y / uH + 0.12 * vn(vec2((w.x + w.y * 0.42) * 0.05, 2.0)))) * (0.35 + 0.65 * t.a);
       s += r * 1.5;
     }
-    if (!water && !air) s -= (1.0 - uSun) * (kind > 4.5 ? 2.1 : 1.25) * (1.0 - min(1.0, t.b * 1.6)) * (day ? 1.0 : 0.0);
-    if (day && !water && !air && t.b < 0.1 && (ramp == 6.0 || ramp == 11.0) && smoothstep(0.55, 0.1, uSun) * 0.95 > b + 0.12) { ramp = b < 0.34 ? 9.0 : 1.0; s = max(s - 0.3, 1.1); } // moonlight takes the gold out of the sand
-    float warm = t.b * fl + halo * (water ? t.a : 0.18);
+    if (!water && !air) s -= (1.0 - uSun) * (kind > 4.5 ? 2.1 : 1.25) * (1.0 - min(1.0, t.b * 1.6 + (kind > 4.5 ? halo * 1.1 : 0.0))) * (day ? 1.0 : 0.0);
+    if (day && !water && !air && t.b < 0.1 && halo < 0.12 + b * 0.3 && (ramp == 6.0 || ramp == 11.0) && smoothstep(0.55, 0.1, uSun) * 0.95 > b + 0.12) { ramp = b < 0.34 ? 9.0 : 1.0; s = max(s - 0.3, 1.1); } // moonlight takes the gold out of the sand
+    float warm = t.b * fl + halo * (water ? t.a : kind > 4.5 && !air ? 0.62 : 0.18);
     if (warm > 0.02) {
       if (water) { // violet, then rose, then fire
         s += warm * 2.1;

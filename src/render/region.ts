@@ -173,18 +173,22 @@ export class RegionView {
         this.lights.set([cx + dx, cy + (v.y - ly) - v.r * 1.5, (this.scene.kind === 'field' ? 64 + v.r * 10 : this.scene.kind === 'pore' ? 60 + v.r * 9 : 100 + v.r * 7) * (li === 2 ? 1 : 0.8), v.power * k], n++ * 4);
       }
     };
-    if (this.scene.env === 'deep') {
-      if (this.scene.kind === 'field') add(2, 0.9);
-      // no sun and no fire: the cells themselves are the lamps
+    const lamps = (least: number, k: number): void => {
       const [lx, ly] = this.layerCam(2, cam);
       for (const e of extras) {
-        if (e.batch !== 2 || n >= 16 || !e.lamp) continue;
+        if (e.batch !== 2 || n >= 16 || !e.lamp || e.lamp < least) continue;
         let dx = e.x - lx;
         if (this.scene.kind !== 'hero') dx -= Math.round(dx / this.scene.w) * this.scene.w;
         if (Math.abs(dx) > hw / cam.scale + 60 || Math.abs(e.y - ly) > hh / cam.scale + 60) continue;
-        this.lights.set([cx + dx, cy + e.y - ly, e.lamp * (this.scene.kind === 'hero' ? 2.4 : 1), 0.95], n++ * 4);
+        this.lights.set([cx + dx, cy + e.y - ly, e.lamp * (this.scene.kind === 'hero' ? 2.4 : this.air ? 1.35 : 1), k * (least && e.lamp < 60 ? 0.6 : 1)], n++ * 4);
       }
+    };
+    if (this.scene.env === 'deep') {
+      if (this.scene.kind === 'field') add(2, 0.9);
+      // no sun and no fire: the cells themselves are the lamps
+      lamps(0, 0.95);
     } else if (this.scene.kind === 'field') {
+      if (sun < 0.6) lamps(40, 0.95 * clamp((0.6 - sun) * 2.2, 0, 1)); // fires, lit doorways and glowing bodies, once the sun is down
       add(2, 0.95);
       add(1, 0.6);
     } else {

@@ -548,6 +548,7 @@ export class Stage {
     if (k.mode === 'fly' && A.medium === 'air') { // whoever stops to rest comes down first
       const rest = a.haste <= 0 && a.act !== 'fight' && a.act !== 'fear' && a.why !== 'mate', to = rest ? this.perch(a) : a.y;
       a.air = !rest || Math.abs(to - a.y) > 3;
+      if (rest && this.square) for (const f of this.built) if (f.what === 'hearth') { const d = wrap(a.x - f.x, A.w); if (Math.abs(d) < 34 && !a.roost) a.x = (a.x + (d < 0 ? -1 : 1) * 46 * dt + A.w) % A.w; } // nobody lands on a fire
       if (rest) { a.ty = to; if (a.air) { a.vy += (clamp((to - a.y) * 1.6, -40, 62) - a.vy) * (1 - Math.exp(-dt * 3)); a.y += a.vy * dt; a.x = (a.x + a.vx * dt + A.w) % A.w; a.vx *= Math.exp(-dt * 1.6); a.tilt += (clamp(a.vy / 90, -0.5, 0.5) - a.tilt) * (1 - Math.exp(-dt * 4)); } else { a.y = to; a.vx = a.vy = a.tilt = 0; } return; }
     }
     const dx = wrap(a.tx - a.x, A.w), dy = a.ty - a.y, far = Math.hypot(dx, dy), stop = a.why === 'chase' ? 0 : 6;

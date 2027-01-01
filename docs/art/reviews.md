@@ -64,3 +64,37 @@ Numbers were given only after the last round of each part. Motion is judged from
 ## Interface
 Frames, 19 icons, typeface. The level name was lost on bright rock: it now has a plate. **8**
 Round 2: icons on every card, real switches, portraits in water, a round map of where each strain lives (stripes on the land and a torn rim fixed). **9**
+
+# Version 0.4.0: bodies that evolve, land, reef, villages
+
+Looked at in sheets of `tools/creatures.ts` and in the app itself at the phone's size. Rounds between were judged by eye and only the last look is scored.
+Order of scores: shape / colour / readability / animation / charm.
+
+## Honest score of what was there before (0.3.1)
+One body plan, and a new strain was the same cell in another colour: **variety 2**. Three sea places, no land: **4**. The planet looked the same in every age: **5**. All three were rebuilt, not polished.
+
+## Bodies (sheet `bodies.png`, one real world in `species-of-one-world.png`)
+| Body | What was wrong on the way | Last score |
+|---|---|---|
+| Fish | all were one fish; now arrow, disc, eel, balloon, glider; hands were in the genes and not on the body | 9/9/9/9/9 |
+| Cells that stay together | nine figures for simple clusters were good, but in late worlds a third of all species were the same green ball. Redrawn: float with lines, barrel, top, quilt, tower of rings, bunch of bladders, hollow globe | 9/9/9/8/9 |
+| Fliers | one bird in many colours. Redrawn with separate neck, bill, tail, wing and legs, skin wings and feather wings; the legs hung loose under the body, the head did not bend to eat | 9/9/9/9/9 |
+| Trees, ferns, moss, weeds | pillows at first; now layered crowns, palms, firs, hanging trees, umbrellas | 9/9/9/8/9 |
+| Squid, snails, worms, jellies | the squid that came ashore swam in the air; it got a body of its own | 8/9/9/9/9 |
+| Crabs and insects | legs too thin to read when small | 8/9/8/9/9 |
+| Beasts, walkers, folk | feet slid; steps are now planted on the ground | 8/9/9/9/9 |
+| Sponges, fans, polyps | pipes too even | 8/9/9/8/8 |
+
+## Places
+| Place | What was wrong on the way | Last score |
+|---|---|---|
+| Reef | empty middle, fish through stones; neighbours now graze, hunt, school, court, sleep | 9/9/9/9/9 |
+| Forest | one green; now a mix of whoever lives there | 9/9/8/9/9 |
+| Shore | | 9/9/9/9/9 |
+| Desert | cliffs like wallpaper, then layers and dunes | 9/9/9/8/9 |
+| Snow land | | 8/9/9/8/9 |
+| Plain | beautiful sky, quiet when few live there | 8/9/8/8/8 |
+| Villages | birds slept in the air and landed on the fire; the fire did not light anything at night. Now it does (`village-day-night.png`) | 9/10/9/9/10 |
+| Planet through the ages | the first two thirds are clearly different; 2, 3 and 3.8 billion years are alike from space, because continents do not move | 9/9/9/9/9, variety of late ages 7 |
+
+Below the bar and still open: the variety of late ages from space. Moving continents would solve it; it is an idea that needs the owner's word.

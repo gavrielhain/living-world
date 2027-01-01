@@ -50,8 +50,22 @@ At least 4-8 frames for idle, move, eat, divide, sleep, fight, fear, die. Every 
 | Inside the rock | violet caves, blue windows, gold seams, small warm lamps |
 | Night | everything slides to abyss; only heat keeps its colour |
 | Ice | pale plates, dark leads, long blue shadows |
+| Reef | teal light from above, heavy golden and violet stone, the brightest colours belong to the living |
+| Forest | deep greens in layers, violet hills far behind, light on the crowns |
+| Plain | wide sky, low horizon, one lonely landmark |
+| Desert | layered red cliffs, hard noon light, violet shadows |
+| Snow land | blue ice peaks, patches of dark ground, the living stand out warm |
+| Shore | wet stones, glitter on the sea, mist of hills across the water |
+| Night on land | everything slides to violet; fires, doorways and glowing bodies light what is round them |
+| Village | the houses are in the style of the people; the fire is the brightest thing in the picture |
 
 New environments get a row here before they are drawn.
+
+## Bodies from genes (`src/art/life/`)
+- A body plan is chosen by the genes (`planOf` in `src/sim/traits.ts`); every plan has several figures, and each species settles on one of them by its own number. Two species must differ in figure, never only in colour.
+- Parts are sculpted as tubes, blobs and membranes in one height field and lit together (`Sculpt`). `bake()` separates what lies behind from what lies in front.
+- A part that the genome does not have is never drawn, and one that it has is always visible (fins, hands, shells, spikes, eyes, horns, wings).
+- The colour people read in a name is the colour on the body.
 
 ## Review loop
 Render a sheet (`node tools/sheet.cjs`), look at it enlarged, score shape, colour, readability, animation and charm from 1 to 10, write down what is wrong, fix, repeat. At least 5 rounds, nothing below 8. Record the rounds in `docs/art/reviews.md`.

@@ -7,17 +7,17 @@ Download page: https://github.com/gavrielhain/living-world/releases/tag/latest
 The APK itself: https://github.com/gavrielhain/living-world/releases/latest/download/LivingWorld.apk
 
 ## Exact next step
-1. The APK is published (0.3.0.15). World version 0.3.1 followed it (2027-01-01): a polish round of stage 1, graphics, interface and writing, no native change. It is the "second version" that must arrive inside the installed app.
-2. Ask the owner: is the app installed, did the update to 0.3.1 arrive inside it, and is the world intact? Only then is stage 0 done.
-3. Ask how smooth it is on the phone, and whether the art style is approved.
-4. Do not start stage 2 until they write "המשך".
+1. World version 0.4.0 (real evolution, purposeful life, new graphics and stories) answers the owner's request "I tested the app, and it isn't good enough" (kept below, "The owner's request after the first test"). It arrives as an update inside the app, no new APK.
+2. The owner then wrote "תמשיך עם כל השלבים עד הסוף". Read as: do not stop between the parts, and go on through stages 3-6 in order, each with its review loops and its "Done when" list. So after 0.4.0 is live: stage 3 (animals and minds).
+3. For stage 3, already here: senses, brains, learning and memory as genes with effects, land, plants, families by kin, reasons for every movement, following a creature. Missing: individual memory (what, who, where, emotion, confidence), personality, thoughts in the animal's own words ("חם. רעב. צל גדול."), a whole life from birth to death that can be read, parents that raise young visibly.
+4. Ask the owner when they write: did 0.4.0 arrive inside the app, how smooth is it, how long does a skip of 100 million years take on the phone.
 
 ## Who we build for, and how to talk
 - The owner does not write code and has only a phone (Samsung Galaxy A35, Android 16, Chrome). Never ask them to run commands.
 - Speak simple, short, gender-neutral Hebrew. Code and comments in English. All text inside the world in Hebrew, correct RTL.
 - They see results only through the APK and the updates inside it. Push to `main` after every working step (they approved this).
-- One stage at a time. After a stage: report, then stop until they write "המשך".
-- Be honest: never say something works or looks good without checking it.
+- After each stage: a short report. They asked to go on through all the stages without waiting.
+- Be honest: never say something works or looks good without checking it. Polish is not what matters to them: the world must evolve, move with a purpose, and look and tell differently each time.
 
 ## Decisions and why
 | Decision | Why |
@@ -28,99 +28,110 @@ The APK itself: https://github.com/gavrielhain/living-world/releases/latest/down
 | TypeScript + Vite + PixiJS (WebGL) | Static site, small, fast on the phone, no server |
 | Everything is drawn as (ramp, shade, warm light, depth) into a small texture; a last GRADE pass turns it into palette colours | Every pixel on screen is a palette colour by construction. Light, day/night and glow move without blur |
 | One art pixel = a whole number of screen pixels (4 on the A35, ~270x585 art px) | Crisp, never mixed pixel sizes |
-| Art is painted by code in a background worker, seeded | Tiny download, endless variety, and creatures can be shaped by genes |
+| Art is painted by code in a background worker, seeded | Tiny download, endless variety, and creatures are shaped by genes |
 | Own pixel typeface (`src/text/font.ts`) | Text belongs to the same pixel grid |
-| 1 tick = 1 world minute, x1 = 12 ticks/s, climate moves in fixed 360-tick steps | Same seed and same time give the same world, whatever the frame rate |
+| 1 tick = 1 world minute, x1 = 12 ticks/s, climate moves in fixed 360-tick steps, evolution in fixed steps of 500,000 years (and fine steps when slow) | Same seed and same time give the same world, whatever the frame rate |
+| 68 traits in `src/sim/traits.ts`, each with levels, a price and needs; what it gives depends on the place | The owner's rule. Nothing is scripted: no event is on a schedule |
+| A species is numbers on 4002 cells; near by, up to ~60 of them become actors with the same genes, food and enemies | Planet and close view agree |
+| Room for 320 species at once | Skip speed on the phone. The richest worlds come close to it |
 | A small Kotlin shell (`android/`) around the TypeScript world, in a WebView | Owner's decision, replaces the PWA. There is no browser, service worker or GitHub Pages any more |
 | The page always lives at `https://appassets.androidplatform.net/` | Saved worlds belong to this address. Changing it, or the id `app.livingworld`, would lose every world |
 | World updates are a zip with a SHA-256, on the GitHub release "latest"; the shell downloads, checks, switches, and keeps the new one only after the page says `started` | Almost every update needs no new APK. A version that fails to start within 60 seconds, crashes or misses a file is taken back by itself |
 | versionCode = run number of `publish.yml`; `SHELL` = fingerprint of the native part | A new APK is offered only when the native part changed |
 | One signing key, in the repository with its passwords (`android/signing/`) | Owner accepted the risk. Losing it means no update could ever be installed over the app |
 | Saves: IndexedDB, 3 rolling + 3 pre-update backups, terrain stored separately | Damaged save falls back to the one before it; nothing is deleted except on a confirmed request |
+| Old worlds (formats 1 and 2) go on with the new rules: `src/sim/adopt.ts` turns every old strain into a species with the nearest genes | Owner: existing worlds may continue, a new one is recommended |
 | Build id is a fingerprint of app files only | Changing notes or tests never shows "יש עדכון" |
 | No API keys, accounts, paid services or AI calls at run time | Owner's rule |
 
 ## Code map
-- `src/sim/` grid (4002 linked cells), terrain, climate `world.ts`, seeded `rng.ts`, `sim.worker.ts`
-- `src/art/` palette, bitmap, cell body and animations, relief sculpting, vent field, pore and close-up, particles, `paint.worker.ts`
-- `src/render/` shaders `glsl.ts`, `gpu.ts`, planet, region layers, sprite atlas
-- `src/app/` `main.ts` (shell and UI), `director.ts` (zoom levels 0-5, camera, transitions), `actors.ts` (cells on stage), input, painter, save, store, updates
-- `src/text/` typeface, Hebrew helpers, place descriptions
-- `src/ui/` pixel frames, buttons, icons, css
-- `src/app/native.ts` the line to the shell, `updates.ts` updates; `android/app/src/main/java/app/livingworld/`: `MainActivity.kt` (WebView, back, insets, haptics, files, installer), `Packs.kt` (versions of the world, trial and return), `Net.kt` (downloads from our release only)
-- `tools/pack.mjs` makes the package, `world.json` and `app.json`; `tools/apk-test.mjs` tests the real APK on a virtual phone (runs in the workflow, screenshots in its `shots` artifact); `tools/e2e.cjs` is the quick page test with a stand-in shell
-- `tools/sheet.cjs` renders art sheets from `lab.html`; `tools/phone.cjs` drives the app at the phone's size; both need `npx vite` running
-- `tools/stories.mjs` writes the samples in `docs/writing/stage1-narrator.md` from real simulations
-- `tests/` world, saves (`tests/saves/` holds a real save of every format ever published: never delete or regenerate one)
-- `.github/workflows/publish.yml` tests, builds the APK and the world package, tests them on a virtual phone, and on `main` publishes them to the release "latest". Never rename or recreate it: its run number is the versionCode
-
-- `src/sim/genes.ts` the genome; `life.ts` every strain as numbers; `crew.ts` the cells of the watched place; `report.ts` facts for the story and the cards
-- `src/text/grammar.ts` Hebrew grammar; `names.ts`; `src/text/story/` the storyteller (facts come from `report.ts`, memory is in the save); `links.ts` the lines that join an event to an older one, chosen by `tie()` in `teller.ts`, whose truth is checked in `tests/story.test.ts`
-- `src/app/narrator.ts` chooses what to tell; `life-ui.ts` cards of cells, strains, chronicle; `src/art/envs.ts` sand (shoal: `prism`, `columns`, `paintStones`) and deep lava (`pillar`, `roof`, `ruins`; close up `sheetAt`, `paintClay`)
-- Swaying threads: planted while painting (`rootTuft`, `plant`), drawn from sprites in `particles.ts` by `region.ts`. `Clear` in `pore.ts` skips empty water while painting, and must never change a pixel: it was checked against the full painting
+**The world** `src/sim/`: `grid` (4002 linked cells), `terrain`, `world.ts` (climate, air, ice, disasters, `advance` for days and `age` for millions of years), `traits.ts` (the genome, `mutate`, `planOf` = which body), `body.ts` (what a genome is worth in a place: food, price, heat, speed, defence), `biota.ts` (species, food web, splitting, spreading, extinction), `folk.ts` (peoples, villages, persons, secrets, inventions), `journey.ts` (a skip: runs it, notes firsts, falls and followed families), `report.ts` (facts for cards and stories), `sim.worker.ts`, `rng.ts`.
+**Life up close** `src/life/`: `arena.ts` (the ground and water of a place), `stage.ts` (every actor chooses what to do and why, steering, hunts, schools, nests, villages), `micro.ts` (the same for cells among grains), `cast.ts` (sprites, shadows, lamps).
+**Art** `src/art/`: `palette`, `relief`, `envs` (shoal, deep), `vent-field`, `pore`, `habitats.ts` (reef, forest, plain, desert, tundra, shore), `life/` (`sculpt.ts` the clay, `creature.ts` swimmers and the entry `drawCreature`, `land.ts` beasts, fliers, folk, `plants.ts` clusters and everything rooted, `village.ts`, `hue.ts` leaf colours), `cell.ts` the single cell, `particles`, `paint.worker.ts`.
+**Drawing** `src/render/`: shaders `glsl.ts`, `gpu.ts`, planet, region layers, sprite atlas.
+**App** `src/app/`: `main.ts` (shell, skip, speed, firsts), `director.ts` (zoom levels 0-5, camera), `narrator.ts` (what to tell and when), `life-ui.ts` and `folk-ui.ts` (cards), `painter`, `save`, `store`, `native.ts` the line to the shell, `updates.ts`.
+**Words** `src/text/`: `grammar.ts`, `places.ts`, and `saga/`: `teller.ts` (the storyteller; its memory is in the save), `era-lines` (chapters after a skip), `news-lines` (what happens here and now), `folk-lines` (villages), `firsts` (every first), `traits` (what a trait did for its owner), `why` (why it does what it does), `names`, `words` (`fill`: melts the article after ב, ל, כ; new slots that hold a definite phrase go into `DEF`).
+**Shell** `android/app/src/main/java/app/livingworld/`: `MainActivity.kt`, `Packs.kt` (versions, trial and return), `Net.kt` (downloads from our release only).
+**Tools** `tools/`: `ages.ts` (many worlds without graphics, one JSON line each: the table in `docs/progress/results.md`), `stories.ts` (writing samples: modes era, news, folk), `creatures.ts` (sheets of bodies: plans, many, acts, world), `sheet.cjs` (places from `lab.html`) and `phone.cjs` (drives the app at the phone's size), both need `npx vite`; `e2e.cjs` (page test with a stand-in shell), `apk-test.mjs` (the real APK on a virtual phone), `pack.mjs`. The `.ts` tools run after `npx rolldown tools/X.ts --file X.mjs --platform node`.
+**Tests** `tests/` (`tests/saves/` holds a real save of every format ever published: never delete or regenerate one).
+**Workflow** `.github/workflows/publish.yml`: tests, builds, tests on a virtual phone, and on `main` publishes to the release "latest". Never rename or recreate it: its run number is the versionCode.
 
 ## Rules that must not be broken
-- An update or repair never deletes or breaks a world. Changing the save shape means: raise `FORMAT`, add a step to `MIGRATIONS`, add a new fixture, keep all old ones.
+- An update or repair never deletes or breaks a world. Changing the save shape means: raise `FORMAT`, add a step to `MIGRATIONS`, add a new fixture, keep all old ones. (Adding an optional field needs nothing.)
 - A new native command: raise `API` in `android/app/build.gradle.kts` and `NEEDS` in `src/changelog.ts` together, so an old shell is never given a world it cannot run.
-- New release: add an entry on top of `RELEASES` in `src/changelog.ts` (Hebrew, shown in the app) and the same version in `package.json`.
-- All art follows `docs/art-guide.md`. Nothing below 8/10 is accepted; at least 5 review rounds for every body plan and environment.
-- Writing: batches of ~200, then read 100 generated texts, fix causes, repeat.
+- New release: add an entry on top of `RELEASES` in `src/changelog.ts` (Hebrew, shown in the app) and the same version in `package.json` and `package-lock.json`.
+- After any change to the rules of life (`traits`, `body`, `biota`, `world`, `folk`): run `tools/ages.ts` on 50 seeds again and renew `docs/progress/results.md`.
+- All art follows `docs/art-guide.md`. Nothing below 8/10 is accepted; at least 5 review rounds for every body plan and environment. Two species must never be the same figure in another colour.
+- Writing: batches of ~200, then read 100 generated texts, fix causes, repeat. Every sentence states a fact of the simulation.
+- Every movement on stage has a reason in `why.ts`.
 
 ## Status
 
-**Stage 0, foundation: built as an Android app, waiting for the owner.**
+**Stage 0, foundation: the APK runs on the owner's Galaxy A35** (their screenshot, 0.3.x). Not confirmed by them: an update arriving inside the app. The art style was not accepted as it was; 0.4.0 redraws it.
 
-| Done when | State |
-|---|---|
-| Works at phone size | 412x915 and 412x780, real touch, all 6 zoom levels, in the page. The APK on a virtual Android 16 phone, 1080x2400 with a camera hole |
-| Seeds give different planets | In tests |
-| The APK installs and opens, the world is kept after closing | Passed on the virtual phone (`tools/apk-test.mjs`, all checks). NOT yet on the owner's A35 |
-| A second version arrives inside the app, no new APK, nothing lost | Passed on the virtual phone, also with a damaged and a broken version, and with old saves of both formats. NOT yet on the owner's A35 |
-| Owner approved the art style | Waiting |
+**Stage 1, first cells: replaced by the real evolution below.**
 
-**Stage 1, first cells: built, being finished.**
+**Stage 2, evolution: built, waiting for the owner.**
 
-| Done when | State |
-|---|---|
-| Populations live without exploding or dying out in most seeds | In tests (`life`, `eras-1..3`) |
-| Natural selection is measurable | In tests |
-| Zoom levels agree | Individuals against numbers over about 20 seeds: mean 1.02, range 0.88-1.23 (`watch`) |
-| 50 narrator texts in a row feel alive | Read 100 near cells and about 250 world texts in the last round; samples in `docs/writing/` |
+| Target (50 worlds, no script) | Asked | Result |
+|---|---|---|
+| Several cell species within 300 million years | 95% | 100% |
+| Many-celled life | 80% | 100% |
+| Animals with senses | 60% | 98% |
+| Life on land (animals; plants) | 40% | 64%; 90% |
+| Speech, some villages | 15% | 84% |
+| Species alive | dozens to hundreds | 176-314 at the end |
+| No ruler for ever | yes | 32-71 different leaders in each world |
+| 100 million years in under 20 s on the phone | yes | 2.3-3 s on the build machine; about 17 s is only an estimate for the phone |
 
-Stages 2-6: not started.
+Tables, species over time and honest notes: `docs/progress/results.md`. Why nothing evolved before: `docs/progress/before.md`. Pictures of one world at 0, 0.5, 1, 2, 3 and 3.8 billion years: `docs/progress/world-*.png`.
+
+Stage 3: parts exist (see "Exact next step"). Stage 4: first version of villages, persons, secrets, quarrels, love. Stages 5-6: not started, except first inventions.
 
 ### Progress in numbers
 | | Now | Project total |
 |---|---|---|
-| Body plans | 1 (the cell, shaped by its genome) | 12 |
-| Body parts and variants | cell parts only | 250 |
-| Environments | 3 (vents, lit sand, cold lava plain), each from far, close and closest, plus ice ceilings, planet and map | 15 |
-| Text pieces | about 1,540 for the story and 169 place descriptions | 6,000 |
-| Story structures | 27 for news, 8 for moments | 400 |
-| Dialogues, rumours, papers, legends, secrets | 0 | see vision |
+| Body plans | 18, each with 3-10 figures | 12 |
+| Traits | 68 | 60 |
+| Body parts and variants | not counted yet; count them in stage 3 | 250 |
+| Environments | 9: vents, lit sand, lava plain, reef, forest, plain, desert, snow land, shore; planet and map | 15 |
+| Text pieces | about 1,740 for stories and 169 place descriptions | 6,000 |
+| Story structures | 5 kinds of chapters with changing parts, and about 40 kinds of news and village events | 400 |
+| Dialogues, rumours, papers, legends | 0 | see vision |
+| Kinds of secrets | 1 (a theft, kept until it comes out) | 80 |
 
-Art scores and rounds: `docs/art/reviews.md`. Writing: `docs/writing/stage1-narrator.md` (50 texts in a row, world news, chapters after a skip; made by `tools/stories.mjs`), `stage1-compare.md` (20 generated beside 20 written freely). The storyteller now ties two events together (who overthrew whom and when, what the mountain left behind, whom we saw born). Own score 9; the free writing is still sharper in about a third of the pairs.
+Art scores and rounds: `docs/art/reviews.md`. Writing samples: `docs/writing/eras-12.md`, `eras-7.md`, `news.md`, `villages.md`, and 20 beside 20 in `compare.md`. Own score for the writing 8.5; the weakness is that all chapters share a skeleton.
 
 ### How it is checked
-- `npm test` (29 tests; run in groups, in parallel), `npm run build`.
-- `node tools/e2e.cjs <dir>`: 29 checks of the page with a stand-in shell, including a slow phone. Put a build of the published version in `<dir>/A` to test the real update from it.
+- `npx vitest run save text world`, `evolution stage story`, `long` (about 2 minutes), `npm run build`.
+- `node tools/e2e.cjs <dir>`: 29 checks of the page with a stand-in shell. Build with `LW_BUILD=e2e-B LW_SEQ=2 npx vite build --outDir <dir>/B`, and put a build of a published version in `<dir>/A`.
 - `cd android && gradle testDebugUnitTest`: 9 tests of installing, trial and return of versions.
-- `tools/apk-test.mjs`, in the workflow: the real APK on a virtual phone. Nothing is published to `main`'s release unless it passes.
+- `tools/apk-test.mjs`, in the workflow. Nothing is published unless it passes.
 
 ### Known problems and limits
-- The virtual phone downloads updates from a local stand-in server. The real release page was checked by hand (addresses, sizes, hashes, signature), not yet from inside the app.
-- Never run on a real Galaxy A35. Smoothness is unknown; ask the owner.
-- Skipping 100 million years took about 3 s on the build machine, not measured on the phone (target: under 20 s).
+- Speed on the real phone is not measured: frames per second and the time of a skip are unknown.
+- From space, a world of 2, 3 and 3.8 billion years looks alike: continents do not move.
+- Speech is much more common (84%) than asked (15%), mostly under the sea.
+- A quiet place in a young or poor world can look empty (plain, deep).
 - Uninstalling the app, or "clear data" in Android's settings, deletes the worlds; the backup button saves a file.
 - The signing key is public, by the owner's decision: install the APK only from our release page.
-- `package.json` version must be kept equal to the newest entry in `RELEASES`.
 - Local Android builds: SDK at `$ANDROID_HOME`, Gradle 9.9.4 (not the 8.x on the machine), `android/local.properties` with `sdk.dir`.
-
 
 ## רעיונות (not approved, do not build without asking)
 - A close, huge moon in the young sky
 - Continents that drift over hundreds of millions of years
 - A lighter weight of the typeface for long stories
+
+## The owner's request after the first test (2027-01-01, comes before the stages)
+Three problems: everything moves randomly; nothing evolves, even after long skips; graphics and story are weak. "Stop adding anything else and fix these, in this order."
+1. Find out why, first: 10 seeds without graphics, told in simple Hebrew. (Done: `docs/progress/before.md`)
+2. Real evolution that can be seen: every trait with a price and a benefit that depend on light, heat, food, oxygen, predators, crowding; pressure to change; many roads (cell, light or hunting, complex cell, colony, body, senses, shells, fins, jaws, land, limbs, lungs, wings, brains, society, speech, tools, villages, civilizations), nothing on a schedule; the targets of the table above over 50 seeds; skipping really runs evolution; a pop-up with a portrait for every big first, before and after pictures, a growing tree of life, a timeline to tap, buttons to the newest, strangest and most advanced; "קצב אבולוציה" (רגיל / מהיר / פראי); "דלג לאירוע הבא", "קח אותי למקום הכי מעניין"; if civilization is reached its first version works: names, relationships, settlements, stories.
+3. Life that moves with a purpose: a reason for every movement, seen by tapping; movement fits the body, smooth, never shaking or sliding; the world moves with logic too (currents, tides, day and night, seasons, growth, weather).
+4. Graphics: the full review loop, redraw everything below 8; every step of evolution visible in the body, a new species never the same cell in another colour; depth, living light and mood in every place; a planet that changes with the eras; first one amazing reef with at least 8 species, sent as a picture, then everything at that level.
+5. The story: what really happened, who, why, whom it defeated, what was lost; after every skip an era told as a story with characters, a struggle, a turning point and an ending that invites; a few family lines followed over billions of years, with reminders of where they came from; no empty sentences that fit any world.
+6. Prove it: table of 50 seeds, species over time, where the target was missed; pictures in `docs/progress/` at the start and after 0.5, 1, 2, 3, 3.8 billion years, looked at; play it: open, skip 5 times, tap 10 creatures, read 30 texts, fix what is boring, ugly or confusing; existing worlds may continue, a new one is recommended.
+Report in short simple Hebrew: why nothing evolved, what changed, results, 3 things to try. Never say it works unless numbers and pictures prove it.
+Later they wrote: "תמשיך עם כל השלבים עד הסוף".
 
 ## The full vision (the owner's own words)
 
