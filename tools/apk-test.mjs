@@ -93,7 +93,10 @@ try {
   const first = await look();
   sh('input keyevent KEYCODE_HOME'); await sleep(4000);
   let was = await look().catch(() => first);
-  sh(`am kill ${APP}`); await sleep(1500);
+  // Android ignores this command until the app has fully gone to the background, which can take a while on a slow machine
+  const asked = Date.now();
+  do { sh(`am kill ${APP}`); await sleep(1500); } while (sh(`pidof ${APP}`) && Date.now() - asked < 30000);
+  console.log('closed after', Date.now() - asked, 'ms');
   ok(!sh(`pidof ${APP}`), 'the phone closed the app in the background');
   start(); await ready();
   let now = await look(); same(was, now, 'the world is kept after closing'); ok(now.goal === 3, 'at the same place');
