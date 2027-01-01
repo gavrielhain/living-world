@@ -52,3 +52,28 @@ it('real histories are told without repeating a sentence or a structure', () => 
     for (const x of texts) { expect(x).not.toMatch(/[{}#|]|undefined|NaN/); expect(x.length).toBeGreaterThan(8); }
   }
 }, 60000);
+
+it('joins events only when the older one really happened, and never overtakes the dead', () => {
+  let joined = 0, told = 0;
+  for (const seed of ['גחלת', 'e5']) {
+    const w = World.create(seed), r = new Reporter(w), t = new Teller(newStoryMemory(), 9);
+    const gone = new Set<number>(), when: Record<string, number[]> = {};
+    for (let i = 0; i < 1500; i++) {
+      w.age();
+      for (const e of r.drain()) {
+        t.note(e);
+        if (e.kind === 'rule') expect(!!e.vacant).toBe(gone.has(e.other!.id));
+        for (const q of e.ties ?? []) {
+          expect(q.gap).toBeGreaterThanOrEqual(0);
+          const from = ({ ash: 'eruption', after: 'crash', thaw: 'iceDown', room: 'extinct', back: 'iceDown', ice: 'iceUp' } as Record<string, string>)[q.key];
+          if (from) expect(when[from]).toContain(e.tick - q.gap);
+          if (e.kind === 'rise' && q.key === 'king') expect(gone.has(e.other!.id)).toBe(false);
+        }
+        (when[e.kind] ??= []).push(e.tick);
+        if (e.kind === 'extinct') gone.add(e.strain!.id);
+        if (e.weight >= 0.5 && t.tell(e)) { told++; if (t.mem.shapes.at(-1)!.includes('J')) joined++; }
+      }
+    }
+  }
+  expect(joined / told).toBeGreaterThan(0.35);
+}, 60000);

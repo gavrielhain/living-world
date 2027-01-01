@@ -6,6 +6,7 @@ import { nickname } from '../names';
 import { ASIDE, FACT, LEAD, QUESTION, SCALE, SENSE, TURN } from './ages';
 import { ERA_CLOSE, ERA_KEPT, ERA_KEPT_LINE, ERA_LINK, ERA_OPEN, ERA_QUIET, ERA_SAME, ERA_TALLY, ERA_TITLE, ERA_WAS } from './eras';
 import { WHY } from './genes';
+import { LINK, LINK_PAST, TIE, VACANT, VACANT_PAST, allLinkLines } from './links';
 import { FACT_MORE, LEAD_MORE, PAST, QUESTION_MORE, SCALE_MORE, SENSE_MORE, TURN_MORE } from './more';
 import { ENDINGS, MOMENT as M0, MOMENT_TURN as T0, type MomentKind } from './moments';
 import { FACT_VOICES, LEAD_VOICES, MOMENT_MORE, MOMENT_TURN_MORE, SCALE_VOICES, SENSE_VOICES } from './voices';
@@ -33,7 +34,11 @@ export interface Tale {
   heir?: string; // a living family that came out of the one that died
   nth?: number; // how many times this has happened by now
   led?: boolean; // they once led the whole sea
+  vacant?: boolean; // the old leaders were already gone
+  ties?: Tie[]; // older events that this one grew out of
 }
+/** A true connection to something that already happened. */
+export interface Tie { key: string; gap: number; x?: string; tags?: string[] }
 export interface Moment {
   kind: MomentKind;
   id: number;
@@ -46,8 +51,20 @@ export interface Moment {
   total: number;
   kinds: number;
   rich: number; // food per head, about 1 is enough
+  tick?: number; // now
+  kid?: number; // the newborn, when this is about its mother
+  tie?: { key: string; gap: number };
 }
-export interface StoryMemory { n: number; told: number[][]; shapes: string[]; used: Record<string, number> }
+/** What the storyteller remembers about the sea, so that a new event can meet an old one. All ticks. */
+export interface Past {
+  last: Record<string, { t: number; x?: string; id?: number }>; // the last event of each kind
+  rise: Record<string, number>; rule: Record<string, number>; // by strain
+  fell: Record<string, { t: number; x: string; by: number }>; // who took the first place from whom
+  top?: { id: number; x: string; t: number };
+  seen: Record<string, { t: number; n: number; s: string }>; // places we stood in
+}
+const newPast = (): Past => ({ last: {}, rise: {}, rule: {}, fell: {}, seen: {} });
+export interface StoryMemory { n: number; told: number[][]; shapes: string[]; used: Record<string, number>; past?: Past }
 export const newStoryMemory = (): StoryMemory => ({ n: 0, told: [], shapes: [], used: {} });
 /** No sentence returns within this many texts, and no structure within that many. */
 export const SENTENCE_GAP = 200;
@@ -177,6 +194,7 @@ export class Teller {
     if (y < 3e7) tags.add('early');
     if (y > 3e8) tags.add('late');
     if (['rise', 'bloom', 'spread', 'rule'].includes(e.kind)) tags.add('grow');
+    if (['crash', 'eruption', 'iceUp'].includes(e.kind)) tags.add('danger');
     if (e.total > 1500) tags.add('many');
     if (e.total < 60) tags.add('few');
     const fill: Fill = { since: since(e.since), crowd: crowd(e.total), n: fraction(e.value) };
@@ -205,6 +223,65 @@ export class Teller {
     const key = e.kind === 'rule' ? `#rule/${id}` : `#${e.kind}`;
     e.nth = u[key] = (u[key] ?? 0) + 1;
     if (e.kind === 'extinct' && u[`#rule/${id}`]) { e.led = true; delete u[`#rule/${id}`]; }
+    e.ties = this.tie(e);
+  }
+  /** Finds what this event really grew out of, then remembers it. The windows come from how long each thing acts in the simulation. */
+  private tie(e: Tale): Tie[] {
+    const P = (this.mem.past ??= newPast()), MY = 525600 * 1e6, out: Tie[] = [];
+    const id = String(e.strain?.id ?? ''), o = String(e.other?.id ?? '');
+    const add = (key: string, t: number | undefined, most: number, x?: string, tags: string[] = [], least = 0): void => {
+      if (t === undefined) return;
+      const gap = e.tick - t;
+      if (gap >= least * MY && gap <= most * MY) out.push({ key, gap, ...(x ? { x } : {}), tags });
+    };
+    const L = P.last, k = e.kind;
+    if (k === 'crash') { add('ash', L.eruption?.t, 3.5); add('ice', L.iceUp?.t, 5); }
+    if (k === 'bloom') { add('ash', L.eruption?.t, 0.3); add('after', L.crash?.t, 12); add('thaw', L.iceDown?.t, 4); add('king', P.rule[id], 3); }
+    if (k === 'rise') {
+      add('room', L.extinct?.t, 1.5, L.extinct?.x); add('ash', L.eruption?.t, 2, undefined, [], 0.1); add('ice', L.iceUp?.t, 2);
+      if (P.top && o === String(P.top.id)) add('king', P.top.t, 400, undefined, [], 0.3); else add('fallen', P.fell[o]?.t, 30);
+    }
+    if (k === 'rule') {
+      e.vacant = !!this.mem.used[`#gone/${o}`];
+      add('quick', P.rise[id], 400, undefined, e.vacant ? ['ogone'] : []);
+      if (!e.vacant) add('reign', P.rule[o], 400);
+      if (P.fell[id] && String(P.fell[id]!.by) === o) add('revenge', P.fell[id]!.t, 100);
+      const began = P.rule[o] ?? 0;
+      if (!e.vacant && L.eruption && began < L.eruption.t) add('ash', L.eruption.t, 3); if (!e.vacant && L.iceUp && began < L.iceUp.t) add('ice', L.iceUp.t, 4);
+    }
+    if (k === 'extinct') {
+      const f = P.fell[id];
+      add('life', P.rise[id], 900); add('two', L.extinct?.t, 1.5, L.extinct?.x); add('ash', L.eruption?.t, 2.5); add('ice', L.iceUp?.t, 3);
+      if (f) add('fell', f.t, 400, f.x, this.mem.used[`#gone/${f.by}`] ? ['xgone'] : []);
+    }
+    if (k === 'eruption') { add('prev', L.eruption?.t, 400); add('king', P.top?.t, 400, P.top?.x, [], 3); }
+    if (k === 'iceUp') { add('ash', L.eruption?.t, 3); if ((L.iceDown?.t ?? -1) > (L.iceUp?.t ?? -1)) add('back', L.iceDown?.t, 60); else add('more', L.iceUp?.t, 20); }
+    if (k === 'iceDown') add('ice', L.iceUp?.t, 90);
+    if (k === 'cold') add('ice', L.iceUp?.t, 8);
+    if (k === 'shallow' && e.strain && e.strain.genome[G.repair]! > 0) { const g = L['gene/repair']; add('gene', g?.t, 200, g?.x, g?.id === e.strain.id ? ['self'] : []); }
+    if (k === 'spread') add('prev', L.spread?.t, 900);
+    if (k === 'firstGene') { if (L.firstGene?.x !== e.strain?.name) add('two', L.firstGene?.t, 2, L.firstGene?.x); add('long', L.firstGene?.t, 900, undefined, [], 10); }
+    // remember
+    L[k] = { t: e.tick, ...(e.strain ? { x: e.strain.name, id: e.strain.id } : {}) };
+    if (k === 'firstGene' && e.gene) L[`gene/${e.gene}`] ??= L[k]!;
+    if (k === 'rise') P.rise[id] = e.tick;
+    if (k === 'rule' && e.strain) { P.rule[id] = e.tick; delete P.fell[id]; P.top = { id: e.strain.id, x: e.strain.name, t: e.tick }; if (e.other) { P.fell[o] = { t: e.tick, x: e.strain.name, by: e.strain.id }; delete P.rule[o]; } }
+    if (k === 'extinct') { if (P.fell[id] || P.rule[id] !== undefined || e.value > 0.35) this.mem.used[`#gone/${id}`] = 1; if (P.top && String(P.top.id) === id) delete P.top; delete P.rise[id]; delete P.rule[id]; delete P.fell[id]; }
+    return out;
+  }
+  /** One sentence that holds both events. */
+  private joined(from: typeof LINK, e: Tale, tags: Set<string>, fill: Fill, said: number[]): { line: string; x: string } | null {
+    const pools = from[e.kind] ?? {};
+    const ties = (e.ties ?? []).filter((t) => pools[t.key]).map((t) => ({ t, r: (this.mem.used[`#tie/${e.kind}/${t.key}`] ?? -50) + this.roll() * 8 })).sort((a, b) => a.r - b.r);
+    for (const { t } of ties) {
+      const y = t.gap / 525600, own = new Set([...tags, ...(t.tags ?? [])]);
+      own.add(y < 5e4 ? 'same' : y < 1.6e6 ? 'fast' : y > 8e6 ? 'slow' : 'some');
+      const f: Fill = { ...fill, gap: y < 5e4 ? '' : years(y) };
+      if (t.x) f.x = t.x;
+      const line = this.pick(`${from === LINK ? 'j' : 'jp'}/${e.kind}/${t.key}`, pools[t.key]!, own, f, said, 45);
+      if (line) { this.mem.used[`#tie/${e.kind}/${t.key}`] = this.mem.n; return { line, x: t.x ?? '' }; }
+    }
+    return null;
   }
   /** One event, told. */
   tell(e: Tale): string {
@@ -213,23 +290,27 @@ export class Teller {
     const plain = fill.own ? { ...fill, crowd: fill.own } : fill; // in a fact about a family, the crowd is that family; elsewhere it is the whole world
     const why = this.whyPool(e);
     const k = e.kind;
-    for (const shape of this.order(SHAPES, k)) {
+    // when something older explains it, the two are usually told together
+    const plans = this.order(SHAPES, k), both = e.ties?.length && this.roll() < 0.78 ? this.order(JOINED, k) : [];
+    for (const shape of [...both, ...plans]) {
       const said: number[] = [];
+      let old = '';
       const parts: string[] = [];
       let about = ''; // whom "הם" would mean now
       let ok = true;
       for (const s of shape) {
         let line: string | null = null;
-        if (s === 'F') line = this.pick(`f/${k}`, facts(k), tags, plain, said, 24);
+        if (s === 'F') line = this.pick(e.vacant ? 'f/vacant' : `f/${k}`, e.vacant ? VACANT : facts(k), tags, plain, said, 24);
+        else if (s === 'J') { const j = this.joined(LINK, e, tags, plain, said); if (j) { line = j.line; old = j.x; } }
         else if (s === 'W') line = why && e.strain ? this.pick(`w/${why.id}`, why.pool, tags, fill, said) : null;
         else if (s === 'L') line = this.pick('l', LEADS, tags, fill, said, 30);
         else if (s === 'S') line = this.pick('s', parts.length ? SCALES : SCALES.filter((q) => !/סך|סופרים|כל זה|זה לקח/.test(q)), tags, fill, said, 30);
-        else if (s === 'N') line = this.pick('n', SENSES, tags, fill, said, 30);
+        else if (s === 'N') line = this.pick('n', parts.length ? SENSES : SENSES.filter((q) => !q.includes('כל זה')), tags, fill, said, 30);
         else if (s === 'T') line = this.pick('t', byKind(TURNS, k), tags, fill, said);
         else if (s === 'Q') line = this.pick('q', byKind(QUESTIONS, k), tags, fill, said);
         else if (s === 'A') line = e.strain && about === 's' ? this.pick('a', ASIDE, tags, fill, said) : null;
         if (!line) { ok = false; break; }
-        if (s === 'F') { const a = e.strain ? line.lastIndexOf(e.strain.name) : -1, b = e.other ? line.lastIndexOf(e.other.name) : -1; about = a < 0 ? '' : a > b ? 's' : 'o'; }
+        if (s === 'F' || s === 'J') { const a = e.strain ? line.lastIndexOf(e.strain.name) : -1, b = Math.max(e.other ? line.lastIndexOf(e.other.name) : -1, old ? line.lastIndexOf(old) : -1); about = a < 0 ? '' : a > b ? 's' : 'o'; }
         if (s === 'W' && about !== 's') line = `${['מה שעזר ל{s}:', 'היתרון של {s}:', 'מה יש ל{s}?', 'ובמה {s} שונים?'][Math.floor(this.roll() * 4)]!.replace('{s}', e.strain!.name)} ${line}`;
         if (s === 'W') about = 's';
         parts.push(line);
@@ -239,7 +320,7 @@ export class Teller {
     // everything was said lately: the bare fact, which always differs in its numbers
     // (a text of one sentence has that sentence's own pattern as its structure)
     const said: number[] = [];
-    const line = this.pick(`f/${k}`, facts(k), tags, plain, said, 1);
+    const line = this.pick(e.vacant ? 'f/vacant' : `f/${k}`, e.vacant ? VACANT : facts(k), tags, plain, said, 1);
     if (!line || this.mem.shapes.includes(`${k}:=${this.lastKey}`)) return ''; // better silent than repeating
     return this.finish(`${k}:=${this.lastKey}`, said, [line]);
   }
@@ -279,6 +360,14 @@ export class Teller {
     fill.whose = calls[Math.floor(this.roll() * calls.length)]!;
     fill.who = short && this.roll() < 0.3 ? `תא של ${short}` : fill.whose;
     this.placeFill(fill, m.place);
+    const tie = m.tie ?? this.visit(m, tags, fill), pool = tie ? TIE[`${k}/${tie.key}`] : undefined;
+    if (tie) fill.gap = tie.gap < 45 ? '' : since(tie.gap);
+    for (const shape of this.order(pool && this.roll() < 0.9 ? ['J', 'JT'] : [], k)) {
+      const said: number[] = [], line = this.pick(`k/${k}/${tie!.key}`, pool!, tags, fill, said, 30);
+      if (!line) break;
+      const turn = shape === 'JT' && line.length < 72 ? this.pick(`mt/${k}`, MOMENT_TURN[k] ?? [], tags, fill, said, 20) : null;
+      return this.finish(`${k}:${shape}`, said, turn ? [line, turn] : [line]);
+    }
     for (const shape of this.order(k === 'empty' ? ['F', 'FF'] : k === 'quiet' ? ['F', 'FT', 'FF', 'NF', 'FN', 'NFT', 'FFT', 'FNT'] : ['F', 'FT', 'LF', 'LFT', 'NF', 'FTT', 'FN', 'LFN'], k)) {
       const said: number[] = [];
       const parts: string[] = [];
@@ -293,6 +382,22 @@ export class Teller {
       if (parts.length === shape.length) return this.finish(`${k}:${shape}`, said, parts);
     }
     return '';
+  }
+
+  /** Have we stood here before? Then arriving is a return. */
+  private visit(m: Moment, tags: Set<string>, fill: Fill): { key: string; gap: number } | undefined {
+    if (m.kind !== 'first' && m.kind !== 'empty' || m.place.cell < 0 || m.tick === undefined) return undefined;
+    const P = (this.mem.past ??= newPast()), id = String(m.place.cell), was = P.seen[id];
+    P.seen[id] = { t: m.tick, n: m.total, s: m.strain?.name ?? '' };
+    const all = Object.entries(P.seen);
+    if (all.length > 60) delete P.seen[all.sort((a, b) => a[1].t - b[1].t)[0]![0]];
+    if (!was || m.tick - was.t < 600) return undefined;
+    const gap = m.tick - was.t;
+    fill.was = crowd(was.n);
+    if (was.s && m.strain) { fill.x = was.s; tags.add(was.s === m.strain.name ? 'samemain' : 'othermain'); }
+    if (gap > 525600) tags.add('long');
+    if (m.kind === 'empty') return was.n > 0 ? { key: 'left', gap } : undefined;
+    return was.n > 0 ? (fill.was === fill.here && !tags.has('long') ? undefined : { key: 'back', gap }) : { key: 'filled', gap };
   }
 
   /** "מה קרה בינתיים": a short chapter about everything between two moments. */
@@ -312,9 +417,10 @@ export class Teller {
       const gap = (ev.tick - prev) / 525600, all = e.years;
       const where = i === 0 && (ev.tick - e.from) / 525600 < all * 0.15 ? 'early' : (e.to - ev.tick) / 525600 < all * 0.08 ? 'late' : gap < all * 0.03 && i ? 'soon' : 'mid';
       prev = ev.tick;
-      const link = this.pick(`el/${where}`, ERA_LINK[where], new Set(), { gap: years(Math.max(1000, gap)) }, said);
-      const fact = this.pick(`p/${ev.kind}`, PAST[ev.kind], tags, f, said);
+      const tied = i > 0 ? this.joined(LINK_PAST, ev, tags, f, said)?.line : undefined;
+      const fact = tied ?? this.pick(ev.vacant ? 'p/vacant' : `p/${ev.kind}`, ev.vacant ? VACANT_PAST : PAST[ev.kind], tags, f, said);
       if (!fact) return;
+      const link = tied ? null : this.pick(`el/${where}`, ERA_LINK[where], new Set(), { gap: years(Math.max(1000, gap)) }, said);
       const a = ev.strain ? fact.lastIndexOf(ev.strain.name) : -1, b = ev.other ? fact.lastIndexOf(ev.other.name) : -1;
       const why = a > b ? this.whyPool(ev) : null;
       const more = (why && this.pick(`w/${why.id}`, why.pool, tags, f, said)) ?? null;
@@ -351,6 +457,8 @@ function pickEvents(all: Tale[]): Tale[] {
   return out.sort((a, b) => a.tick - b.tick);
 }
 
+/** J is one sentence that holds an old event and a new one. */
+const JOINED = ['J', 'JT', 'LJ', 'JN', 'JW', 'QJ', 'JS', 'LJT', 'JWT', 'JA', 'NJ', 'QJT', 'LJN', 'JNT', 'LJW'];
 const SHAPES = ['F', 'FT', 'LF', 'LFW', 'FW', 'FWT', 'FS', 'FST', 'LFS', 'LFT', 'QF', 'QFT', 'QFW', 'FNT', 'FN', 'NF', 'FA', 'LFA', 'FAT', 'LFN', 'SF', 'QFS', 'SFT', 'QFN', 'LFWT', 'SFW', 'FWA'];
 const ORDINAL_F = ['', 'ראשונה', 'שנייה', 'שלישית', 'רביעית', 'חמישית', 'שישית', 'שביעית', 'שמינית', 'תשיעית', 'עשירית'];
 /** The same reasons, said about one newborn. */
@@ -365,6 +473,6 @@ function polish(s: string): string {
 }
 /** Every stored line, for counting and for checking the typeface. */
 export function allStoryLines(): string[] {
-  return [...Object.values(FACT).flat(), ...Object.values(FACT_MORE).flat(), ...Object.values(FACT_VOICES).flat(), ...Object.values(PAST).flat(), ...LEADS, ...SENSES, ...SCALES, ...TURNS, ...QUESTIONS, ...ASIDE, ...Object.values(WHY).flat(2), ...Object.values(WHY_ONE).flat(), ...Object.values(MOMENT).flat(), ...Object.values(MOMENT_TURN).flat(), ...Object.values(ENDINGS).flat(),
+  return [...allLinkLines(), ...Object.values(FACT).flat(), ...Object.values(FACT_MORE).flat(), ...Object.values(FACT_VOICES).flat(), ...Object.values(PAST).flat(), ...LEADS, ...SENSES, ...SCALES, ...TURNS, ...QUESTIONS, ...ASIDE, ...Object.values(WHY).flat(2), ...Object.values(WHY_ONE).flat(), ...Object.values(MOMENT).flat(), ...Object.values(MOMENT_TURN).flat(), ...Object.values(ENDINGS).flat(),
     ...Object.values(ERA_TITLE).flat(), ...ERA_OPEN, ...ERA_WAS, ...Object.values(ERA_LINK).flat(), ...ERA_CLOSE, ...ERA_SAME, ...ERA_TALLY, ...ERA_QUIET, ...ERA_KEPT, ...ERA_KEPT_LINE.flat()];
 }

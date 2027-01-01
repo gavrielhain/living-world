@@ -136,6 +136,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const life = () => p.evaluate(() => lw.life());
     await p.evaluate(async () => { const c = await lw.home(); lw.director.flyTo(c.lat, c.lon, 4); });
     await p.waitForFunction(() => lw.director.goal === 4 && Math.abs(lw.director.view.z - 4) < 0.01 && lw.director.cast.length > 0, null, { timeout: 60000 });
+    // sent to an exact place beside a chimney: land there, and stay there when going closer
+    const beside = await p.evaluate(() => {
+      const c = lw.cells, d = lw.director, sea = [...c.lat.keys()].filter((i) => c.elev[i] < 0), vents = sea.filter((i) => d.ventAt(i) >= 0);
+      const near = (i) => Math.max(...vents.map((j) => Math.sin(c.lat[i]) * Math.sin(c.lat[j]) + Math.cos(c.lat[i]) * Math.cos(c.lat[j]) * Math.cos(c.lon[i] - c.lon[j])));
+      return sea.filter((i) => d.ventAt(i) < 0).map((i) => [near(i), i]).sort((a, b) => b[0] - a[0])[0][1];
+    });
+    for (const z of [3, 4]) {
+      await p.evaluate(([i, z]) => lw.director.flyTo(lw.cells.lat[i], lw.cells.lon[i], z), [beside, z]);
+      await p.waitForFunction((z) => lw.director.goal === z && Math.abs(lw.director.view.z - z) < 0.01, z, { timeout: 45000 });
+      const at = await p.evaluate(() => lw.director.view.spot);
+      ok(at === beside, `flying to an exact place beside a chimney lands there (level ${z}: ${at}, asked ${beside})`);
+    }
+    await p.evaluate(async () => { const c = await lw.home(); lw.director.flyTo(c.lat, c.lon, 4); });
+    await p.waitForFunction(() => lw.director.goal === 4 && Math.abs(lw.director.view.z - 4) < 0.01 && lw.director.cast.length > 0, null, { timeout: 60000 });
     ok(true, `cells on stage: ${await p.evaluate(() => lw.director.cast.length)}`);
     await p.evaluate(() => lw.cellSheet(lw.director.cast.find((a) => a.anim !== 'die')));
     await press('ללוות אותו'); await sleep(600);

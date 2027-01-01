@@ -130,7 +130,10 @@ export class Director {
     return { cell, vent, env: vent >= 0 ? 'vent' : elev > -260 ? 'shoal' : 'deep', lat: v?.lat ?? c.lat[cell]!, lon: v?.lon ?? c.lon[cell]!, dim: elev > -3200 ? 0.45 : 0.04 };
   }
   /** The enterable place under the middle of the screen. */
-  private under(): Spot | undefined {
+  private under(aim?: { lat: number; lon: number }): Spot | undefined {
+    // sent to an exact place: land there, not at a chimney that happens to be near it
+    const exact = aim && this.spotAt(this.cellAt(aim.lat, aim.lon));
+    if (exact) return exact;
     const near = this.nearestVent();
     if (near && near.angle * this.cam.r < 42) return this.spotAt(this.cellAt(near.lat, near.lon, true));
     return this.spotAt(this.cellAt(this.view.lat, this.view.lon));
@@ -233,11 +236,11 @@ export class Director {
   pinch(dz: number): void {
     this.zoomTo(this.goal + dz);
   }
-  zoomTo(z: number): void {
+  zoomTo(z: number, aim?: { lat: number; lon: number }): void {
     z = clamp(z, 0, 5);
     if (z > 2 && this.goal <= 2.001) {
       if (this.view.z < 1.2) { this.goal = Math.min(z, 2); return; }
-      const s = this.under();
+      const s = this.under(aim);
       if (!s) {
         this.goal = Math.min(z, 2);
         if (this.view.z > 1.85 && this.time - this.noVentAt > 6) { this.noVentAt = this.time; this.onNoVent(); }
@@ -332,7 +335,7 @@ export class Director {
       this.goal = left > 0.5 ? Math.min(this.goal, Math.min(f.z, 1)) : f.z > 2 ? 2 : f.z;
       if (left < 0.006 && Math.abs(v.z - this.goal) < 0.06) {
         this.fly = undefined;
-        if (f.z > 2) this.zoomTo(f.z);
+        if (f.z > 2) this.zoomTo(f.z, f);
       }
     }
     if (this.restoring) {

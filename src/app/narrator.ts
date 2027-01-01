@@ -20,6 +20,8 @@ export class Narrator {
   private arrived = true;
   private lately: MomentKind[] = [];
   private quiet = 0;
+  private told = new Map<number, { what: string; t: number }>(); // what we already said about a cell
+  private latest?: { kind: MomentKind; t: number; cause?: string };
   constructor(mem: StoryMemory, readonly chronicle: Entry[], seed: number) {
     this.teller = new Teller(mem, seed);
   }
@@ -40,6 +42,8 @@ export class Narrator {
   entered(): void {
     this.arrived = true;
     this.candidates = [];
+    this.told.clear();
+    delete this.latest;
     this.hungry.clear();
     this.wait = Math.min(this.wait, 1.5);
   }
@@ -47,7 +51,22 @@ export class Narrator {
     const f = rep.facts, food = f ? f.food[0] * 0.3 + f.food[1] + f.food[2] : 1;
     const m: Moment = { kind, id: c?.id ?? 0, place: rep.place ?? { cell: -1, band: 'mid', name: '' }, age: age ?? (c ? rep.tick - c.born : 0), kids: c?.kids ?? 0, gen: c?.gen ?? 0, total: f?.total ?? 0, kinds: f?.kinds ?? 0, rich: f && f.total > 0 ? (food * 6) / (f.total + 2) : 1 };
     if (strain) m.strain = strain;
+    m.tick = rep.tick;
     return m;
+  }
+  /** Ties a moment to what we already told: about this very cell, or about the last thing that happened here. */
+  private remember(m: Moment): void {
+    const was = this.told.get(m.id), now = m.tick ?? 0, last = this.latest;
+    const k = m.kind;
+    if (was && was.what !== k && now - was.t >= 45) m.tie = { key: was.what === 'starving' ? 'faded' : was.what, gap: now - was.t };
+    else if (last && now - last.t < 2880) {
+      if (k === 'died' && last.kind === 'died' && last.cause === m.cause) m.tie = { key: 'two', gap: 0 };
+      else if (last.kind === 'died' && (k === 'born' || k === 'changed' || k === 'quiet')) m.tie = { key: 'death', gap: 0 };
+      else if (last.kind === 'born' && k === 'quiet') m.tie = { key: 'born', gap: 0 };
+    }
+    if (['starving', 'saved'].includes(k)) this.told.set(m.id, { what: k, t: now });
+    if (k === 'born' && m.kid) this.told.set(m.kid, { what: 'born', t: now });
+    if (k === 'quiet') delete this.latest; else this.latest = { kind: k, t: now, ...(m.cause ? { cause: m.cause } : {}) };
   }
   /** What the cells in front of us did since the last report. */
   crew(rep: CrewReport, seconds: number): void {
@@ -60,18 +79,18 @@ export class Narrator {
         const st = who.get(n.cell.strain);
         const m = this.moment(n.cell.kept ? 'keptDied' : st && st.share < 1e-12 && n.cell.solo ? 'last' : 'died', n.cell, rep, st, age);
         m.cause = n.cause;
-        if (n.cell.kept) this.keep(m, n.at); else this.candidates.push({ m, rank: m.kind === 'last' ? 5 : 2, at: seconds });
+        if (n.cell.kept) this.keep(m, n.at); else this.candidates.push({ m, rank: m.kind === 'last' ? 5 : this.told.has(n.cell.id) ? 4.5 : 2, at: seconds });
       } else if (n.what === 'born') {
         const kid = list.get(n.id), mom = list.get(n.mother);
         if (mom?.kept) this.keep(this.moment('keptSplit', mom, rep, who.get(mom.strain)), rep.tick);
         if (kid && n.changed) this.candidates.push({ m: this.moment('changed', kid, rep, who.get(kid.strain)), rank: 6, at: seconds });
-        else if (kid) this.candidates.push({ m: this.moment('born', mom ?? kid, rep, who.get(kid.strain)), rank: 1.5, at: seconds });
+        else if (kid) this.candidates.push({ m: { ...this.moment('born', mom ?? kid, rep, who.get(kid.strain)), kid: kid.id }, rank: this.told.has(n.mother) ? 3.5 : 1.5, at: seconds });
       }
     }
     for (const c of rep.list) {
       if (c.energy < 0.43 && !this.hungry.has(c.id)) { this.hungry.add(c.id); this.candidates.push({ m: this.moment('starving', c, rep, who.get(c.strain)), rank: 2.5, at: seconds }); }
       else if (c.energy > 0.6 && this.hungry.delete(c.id)) this.candidates.push({ m: this.moment('saved', c, rep, who.get(c.strain)), rank: 4, at: seconds });
-      else if (c.energy > 0.96) this.candidates.push({ m: this.moment('split', c, rep, who.get(c.strain)), rank: 1, at: seconds });
+      else if (c.energy > 0.96) this.candidates.push({ m: this.moment('split', c, rep, who.get(c.strain)), rank: this.told.has(c.id) ? 3 : 1, at: seconds });
     }
     this.candidates = this.candidates.filter((q) => seconds - q.at < 7).slice(-30);
   }
@@ -108,6 +127,7 @@ export class Narrator {
   private speak(m: Moment): Caption | null {
     // nobody home: then there is no one to tell about
     if (m.total <= 0 && (m.kind === 'first' || m.kind === 'quiet')) { m.kind = 'empty'; this.quiet++; if (this.quiet > 2) { this.wait = 20; return null; } } else this.quiet = 0;
+    this.remember(m);
     const text = this.teller.moment(m);
     if (!text) { this.wait = 4; return null; }
     this.lately = [...this.lately.slice(-3), m.kind];
