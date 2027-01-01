@@ -1,5 +1,5 @@
 import { catches, bodyOf, type Body } from '../sim/body';
-import { Rng } from '../sim/rng';
+import { hash2, Rng } from '../sim/rng';
 import { T, planOf, type Genome, type Plan } from '../sim/traits';
 import type { Act } from '../art/life/creature';
 import type { Thing } from '../art/life/village';
@@ -25,6 +25,7 @@ export interface Agent {
   tx: number; ty: number; haste: number; until: number; think: number;
   wind: number; // breath left for running
   rest: number; // earliest time to breed again
+  /** in the air right now (for those who fly) */ air?: boolean; /** a roof or a crown it calls its own: x, y, and how near to us */ roost?: [number, number, number];
   fade: number; gone: boolean; dead: number; cause?: Why; by?: number;
   kept: boolean; home: [number, number]; bite: number; name?: string; person?: number;
 }
@@ -110,7 +111,7 @@ export class Stage {
   private townsman(a: Agent, fire: Built): void {
     const A = this.arena, r = this.rng, k = a.k, walk = k.mode === 'walk', at = (b: Built, dx: number, up = 0): [number, number] => { const x = b.x + dx; return [x, walk ? clamp(b.y + 3 + up * 0.2, A.floor(x) + 6, A.bottom) : clamp(b.y - b.L * 0.2 - up, 50, A.floor(x) + 10)]; };
     const huts = this.built.filter((b) => b.what === 'hut' && b.style === fire.style), hut = huts[a.id % Math.max(1, huts.length)] ?? fire;
-    a.home = at(hut, 10);
+    a.home = at(hut, 10); if (!walk) this.nest(a);
     if (a.haste > 0 && (a.why === 'carry' || a.why === 'build' || a.why === 'fire' || a.why === 'talk') && this.dist(a, { x: a.tx, y: a.ty }) > 9) return;
     if (this.night > 0.35) { const n = (a.id * 5) % 9, side = n % 2 ? 1 : -1, [x, y] = at(fire, side * (34 + n * 7), (n % 3) * 8); if (Math.abs(wrap(x - a.x, A.w)) + Math.abs(y - a.y) > 14) this.go(a, 'fire', x, y, 0.5); else { this.stay(a, 'fire', 'idle', 4 + r.next() * 5); a.face = side > 0 ? -1 : 1; } return; }
     const near = this.nearest(a, (o) => o.k === k && o.why !== 'sleep' && o.haste === 0, k.L * 1.6);
@@ -243,6 +244,7 @@ export class Stage {
       a.dead += quick / 26; // a body lies there, and others eat from it
       if (a.act === 'die' && a.t > 0.99) a.t = 0.99;
       if (a.dead > 1.2) a.fade = Math.min(1, a.fade + dt * 0.7);
+      if (k.mode === 'fly' && this.arena.medium === 'air') { a.roost = undefined; const g = this.perch(a) + k.L * 0.14; if (a.y < g) a.y = Math.min(g, a.y + 90 * dt); }
       if (this.arena.medium !== 'air' && k.mode !== 'fixed') { const g = this.micro ? 1e9 : this.arena.floor(a.x) + 16; if (a.y < g && !this.arena.solid(a.x, a.y + 4)) a.y += 9 * dt; }
       return;
     }
@@ -308,7 +310,7 @@ export class Stage {
     if (a.energy > 0.78 && a.size >= 1 && now > a.rest && this.breed(a)) return;
     // 6. night
     const dark = k.nightly ? 1 - this.night : this.night;
-    if (v('nerves') && dark > 0.6 && a.energy > 0.34 && (!this.townsfolk.has(k.id) || a.id % 3 === 0)) { const d = this.dist(a, { x: a.home[0], y: a.home[1] }); if (d > 34 && a.why !== 'sleep') this.go(a, 'den', a.home[0], a.home[1], 0.6); else if (a.why !== 'sleep' || now > a.until) this.stay(a, 'sleep', 'sleep', 6 + this.rng.next() * 8); return; }
+    if (v('nerves') && dark > 0.6 && a.energy > 0.34 && (!this.townsfolk.has(k.id) || a.id % 3 === 0)) { if (a.why !== 'sleep' && a.why !== 'den') this.nest(a); const d = this.dist(a, { x: a.home[0], y: a.home[1] }); if (d > 34 && a.why !== 'sleep') this.go(a, 'den', a.home[0], a.home[1], 0.6); else if (a.why !== 'sleep' || now > a.until) this.stay(a, 'sleep', 'sleep', 6 + this.rng.next() * 8); return; }
     // 7. rivals
     if (!v('herd') && (v('jaws') > 1 || v('display')) && a.size >= 1 && a.energy > 0.45) { const o = this.nearest(a, (q) => q.k === k && q.sex === a.sex && q.size >= 1 && q.why !== 'rival', k.L * 1.7); if (o && a.energy > o.energy && this.rng.chance(0.3)) { this.go(a, 'rival', o.x, o.y, 1, 'fight', o); this.go(o, 'rival', o.x + Math.sign(wrap(o.x - a.x, this.arena.w) || 1) * 130, o.y + this.rng.range(-20, 20), 1.1, 'move', a); a.until = now; this.notes.push({ what: 'rival', a, b: o }); return; } }
     this.routine(a);
@@ -525,9 +527,29 @@ export class Stage {
   }
 
   // ---------------------------------------------------------------- moving
+  /** Where a flier can put its feet: its own roof or branch when it is there, else the ground below. */
+  private perch(a: Agent): number {
+    const A = this.arena, foot = a.k.L * a.size * 0.3, q = a.roost;
+    if (q && Math.abs(wrap(q[0] - a.x, A.w)) < 24) return q[1] - foot;
+    const top = A.floor(a.x), deep = A.bottom - top;
+    return Math.max(a.y, top + (0.1 + 0.7 * hash2(a.id, 3, 7)) * deep - foot);
+  }
+  /** Fliers sleep high: on a roof of their village, or in the crown of a tree. */
+  private nest(a: Agent): void {
+    if (a.k.mode !== 'fly' || this.arena.medium !== 'air') return;
+    const fire = this.townsfolk.get(a.k.id), huts = fire ? this.built.filter((b) => b.what === 'hut' && b.style === fire.style) : [], h = huts[a.id % Math.max(1, huts.length)];
+    if (h) { const dx = ((a.id % 3) - 1) * h.L * 0.15; a.roost = [(h.x + dx + this.arena.w) % this.arena.w, h.y - h.L * 0.74 + Math.abs(dx) * 0.55, h.y + 1]; }
+    else { const trees = this.agents.filter((t) => t.k.plan === 'tree' && !t.dead && !t.gone && t.size > 0.8), t = trees[a.id % Math.max(1, trees.length)]; a.roost = t ? [(t.x + ((a.id % 5) - 2) * t.k.L * 0.07 + this.arena.w) % this.arena.w, t.y - t.k.L * t.size * (0.5 + 0.06 * (a.id % 4)), t.y + 1] : undefined; }
+    if (a.roost) a.home = [a.roost[0], a.roost[1] - a.k.L * 0.3];
+  }
   private move(a: Agent, dt: number): void {
     const k = a.k, A = this.arena;
     if (k.mode === 'fixed') return;
+    if (k.mode === 'fly' && A.medium === 'air') { // whoever stops to rest comes down first
+      const rest = a.haste <= 0 && a.act !== 'fight' && a.act !== 'fear' && a.why !== 'mate', to = rest ? this.perch(a) : a.y;
+      a.air = !rest || Math.abs(to - a.y) > 3;
+      if (rest) { a.ty = to; if (a.air) { a.vy += (clamp((to - a.y) * 1.6, -40, 62) - a.vy) * (1 - Math.exp(-dt * 3)); a.y += a.vy * dt; a.x = (a.x + a.vx * dt + A.w) % A.w; a.vx *= Math.exp(-dt * 1.6); a.tilt += (clamp(a.vy / 90, -0.5, 0.5) - a.tilt) * (1 - Math.exp(-dt * 4)); } else { a.y = to; a.vx = a.vy = a.tilt = 0; } return; }
+    }
     const dx = wrap(a.tx - a.x, A.w), dy = a.ty - a.y, far = Math.hypot(dx, dy), stop = a.why === 'chase' ? 0 : 6;
     const old = a.size < 0.8 ? 1.05 : 1, weak = a.energy < 0.2 ? 0.7 : 1;
     let want = a.haste <= 0 || far < stop ? 0 : k.pace * a.haste * old * weak * Math.min(1, 0.25 + far / 46);
@@ -556,7 +578,7 @@ export class Stage {
     let nx = a.x + (a.vx + carried) * dt, ny = a.y + a.vy * dt;
     nx = ((nx % A.w) + A.w) % A.w;
     if (k.mode === 'walk') ny = clamp(ny, A.floor(nx) + 5, A.bottom);
-    else if (!this.micro) ny = clamp(ny, 26, A.floor(nx) + (A.medium === 'air' ? 30 : 22)); else ny = clamp(ny, 30, A.h - 30);
+    else if (!this.micro) ny = clamp(ny, 26, k.mode === 'fly' ? A.bottom - k.L * 0.3 : A.floor(nx) + (A.medium === 'air' ? 30 : 22)); else ny = clamp(ny, 30, A.h - 30);
     if (this.micro && A.solid(nx, ny) && !A.solid(a.x, a.y)) { a.vx *= 0.3; a.vy *= 0.3; if (!A.solid(nx, a.y)) a.x = nx; else if (!A.solid(a.x, ny)) a.y = ny; } else { a.x = nx; a.y = ny; }
     const sp = Math.hypot(a.vx, a.vy);
     // turning round takes a moment: first slower, then the other way
@@ -571,6 +593,7 @@ export class Stage {
 }
 /** One round of the current movement. Steps follow the real speed, so feet never slide. */
 export function seconds(a: Agent): number {
+  if (a.air && a.haste <= 0) return 0.62; // flapping down to rest
   const sp = Math.hypot(a.vx, a.vy), L = a.k.L * a.size;
   switch (a.act) {
     case 'move': return a.k.mode === 'walk' ? clamp((L * 0.62) / Math.max(3, sp), 0.28, 2.4) : clamp((L * 0.9 + 14) / Math.max(6, sp), 0.3, 1.6);

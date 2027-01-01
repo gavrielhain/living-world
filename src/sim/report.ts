@@ -138,7 +138,12 @@ export class Reporter {
   }
   private lit(c: number): boolean { const t = this.w.state.tick % 1440, lon = this.w.lon[c]!, hour = ((t / 1440 + lon / (Math.PI * 2)) % 1 + 1) % 1; return hour < 0.22 || hour > 0.78; }
   /** Does anyone here fill an eye, or is it all smaller than a grain of sand? */
-  small(c: number): boolean { const { count, ids, mass } = this.w.bio.s; let m = 0, all = 0; for (let k = 0, i = c * SLOTS; k < count[c]!; k++) { all += mass[i + k]!; if (visible(this.genomeAt(ids[i + k]!))) m += mass[i + k]!; } return m < 0.12 && m < all * 0.5; }
+  small(c: number): boolean {
+    const { count, ids, mass } = this.w.bio.s, sea = this.w.elev[c]! <= 0;
+    let m = 0, all = 0;
+    for (let k = 0, i = c * SLOTS; k < count[c]!; k++) { const g = this.genomeAt(ids[i + k]!), q = mass[i + k]!; all += q; if (visible(g) && !(sea && planOf(g) === 'film')) m += q; }
+    return m < all * (sea ? 0.06 : 0.02);
+  }
   /** The place where a visitor would see the most. */
   best(seed = 0): number {
     const w = this.w, { count, ids, mass, species } = w.bio.s;

@@ -1,7 +1,7 @@
 import { bodyOf, catches, tempAt, type Body } from './body';
 import { COUNT, FIRST, T, diff, mutate, planOf, rank, valid, type Change, type Genome, type Plan, type Trait } from './traits';
 import { mainHue } from '../art/life/hue';
-import { Rng } from './rng';
+import { hash2, Rng } from './rng';
 import type { World } from './world';
 
 /**
@@ -811,7 +811,14 @@ export class Biota {
   colour(): Uint8Array {
     const out = new Uint8Array(this.n).fill(1), own = new Uint8Array(KINDS);
     for (const sp of this.s.species) own[sp.slot] = Math.max(0, HUE_CODE.findIndex((q) => q.includes(mainHue(sp.genome, sp.id, this.root(sp)))));
-    for (let c = 0; c < this.n; c++) { let m = 0; for (let k = 0, at = c * SLOTS; k < this.s.count[c]!; k++) { const i = this.s.ids[at + k]!, M = this.s.mass[at + k]!; if (M > m && this.bodies[i]!.light > 0 && v(this.slots[i]!.genome, 'light') >= 2) { m = M; out[c] = own[i]!; } } }
+    // many kinds share a place: each part of the land and the sea shows one of them, the common ones more often
+    for (let c = 0; c < this.n; c++) {
+      const at = c * SLOTS, n = this.s.count[c]!, lit = (k: number): boolean => this.bodies[this.s.ids[at + k]!]!.light > 0 && v(this.slots[this.s.ids[at + k]!]!.genome, 'light') >= 2;
+      let all = 0;
+      for (let k = 0; k < n; k++) if (lit(k)) all += this.s.mass[at + k]!;
+      let left = all * hash2(c, 5, 77);
+      for (let k = 0; k < n && all > 0; k++) if (lit(k)) { out[c] = own[this.s.ids[at + k]!]!; left -= this.s.mass[at + k]!; if (left <= 0) break; }
+    }
     return out;
   }
   line(id: number): Species[] {

@@ -50,7 +50,7 @@ export class Cast {
     return undefined;
   }
   private frame(a: Agent): { slot: Slot; flip: boolean } | undefined {
-    const k = a.k, L = this.sized(a), act = plain(k, a.act), n = framesOf(k, act), f = Math.min(n - 1, Math.floor((((a.t % 1) + 1) % 1) * n));
+    const k = a.k, L = this.sized(a), act = a.air && !a.dead && a.haste <= 0 ? 'move' : plain(k, a.act), n = framesOf(k, act), f = Math.min(n - 1, Math.floor((((a.t % 1) + 1) % 1) * n));
     const tilt = k.mode === 'walk' || k.mode === 'fixed' || a.dead ? 0 : a.tilt > 0.2 ? 1 : a.tilt < -0.2 ? -1 : 0;
     const now = this.look(k, L, act, f, tilt, a.face, n);
     if (now) return now;
@@ -88,9 +88,9 @@ export class Cast {
       const s = this.frame(a), k = a.k;
       if (!s) continue;
       const L = this.sized(a), grounded = k.mode === 'fixed' || k.mode === 'walk', foot = k.mode === 'fixed' ? 0.42 : (FOOT[k.plan] ?? 0.3), lie = a.dead ? 0.16 : foot;
-      const floor = arena.floor(a.x), lane = floor + (0.1 + 0.8 * hash2(a.id, 3, 7)) * (arena.bottom - floor), z = grounded ? a.y : lane;
+      const floor = arena.floor(a.x), lane = floor + (0.1 + 0.8 * hash2(a.id, 3, 7)) * (arena.bottom - floor), z = grounded ? a.y : a.roost && !a.air && a.y < floor - 4 ? a.roost[2] : lane;
       const y = grounded ? a.y - lie * L : a.y;
-      if (grounded && (a.y > floor + 2 || air) && k.plan !== 'film' && k.plan !== 'moss') { const r = Math.max(4, Math.min(60, Math.round((L * (k.plan === 'tree' ? 0.14 : k.mode === 'fixed' ? 0.2 : 0.3)) / 4) * 4)), q = this.atlas.get(`shade/${r}`); if (q) out.push({ z: z - 0.5, e: { batch: 2, slot: q, x: a.x + 2, y: a.y, fade: Math.max(a.fade, 0.3) } }); }
+      if ((grounded && (a.y > floor + 2 || air) || (k.mode === 'fly' && air && a.air === false && a.y > floor - L * 0.25)) && k.plan !== 'film' && k.plan !== 'moss') { const r = Math.max(4, Math.min(60, Math.round((L * (k.plan === 'tree' ? 0.14 : k.mode === 'fixed' ? 0.2 : 0.3)) / 4) * 4)), q = this.atlas.get(`shade/${r}`); if (q) out.push({ z: z - 0.5, e: { batch: 2, slot: q, x: a.x + 2, y: a.y + (grounded ? 0 : L * 0.3), fade: Math.max(a.fade, 0.3) } }); }
       const shade = a.dead ? -0.8 : a.energy < 0.18 ? -0.5 : 0;
       out.push({ z, e: { batch: 2, slot: s.slot, flip: s.flip, x: a.x, y, fade: a.fade, shade, lamp: k.v('glow') ? 30 + k.v('glow') * 22 + L * 0.3 : Math.min(40, 12 + L * 0.3) } });
     }
