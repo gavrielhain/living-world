@@ -65,6 +65,41 @@ export function beast(c: Ctx): void {
   if (two) { const r = act === 'eat' || act === 'fight' ? Math.sin(w) * L * 0.02 : 0; s.tube(curve([[chest[0], chest[1] + fat * 0.3], [chest[0] + L * 0.06, chest[1] + fat * 0.9], [chest[0] + L * 0.1 + r, chest[1] + fat * 0.7]], 6), [L * 0.026, L * 0.018, 0.7], skin); s.bake({ shadow: 0.6 }); }
   head(c, hd, hr, lie ? 0.25 : grazing ? 0.75 : 0.08, skin); void t;
 }
+/** A fish that came ashore: it props itself on fins that are turning into legs, and drags a swimmer's tail behind. */
+export function wader(c: Ctx): void {
+  const { s, k, act, t, w, L } = c, v = k.v, lie = sleepy(act), ground = L * 0.42, walk = act === 'move' || act === 'fear' ? 1 : 0, skin = hide(k), fat = L * (0.085 + k.r(2) * 0.04), sway = Math.sin(w) * (walk ? 1 : 0.35);
+  const push = walk * Math.max(0, Math.sin(w)) * L * 0.02, y = ground - fat * (lie ? 0.9 : 1.25) - v('legs') * L * 0.012, chest: V = [L * 0.17, y - L * 0.035 - push], mid: V = [0, y], hips: V = [-L * 0.16, y + fat * 0.14];
+  const long = L * (0.3 + k.r(5) * 0.12), tail = curve([hips, [hips[0] - long * 0.5, ground - fat * 0.5 + sway * L * 0.012], [hips[0] - long, ground - fat * 0.34 - sway * L * 0.03]], 9), high = L * (0.05 + v('fins') * 0.018 + k.r(7) * 0.03);
+  // the tail is still an oar, with its rays above and below
+  s.membrane(tail.slice(2), tail.slice(2).map((q, i, a) => [q[0] - L * 0.03, q[1] - high * (0.5 + Math.sin((i / (a.length - 1)) * 2.5))] as V), fin(k, 11)); s.bake({ shadow: 0 });
+  const limb = (near: boolean, i: number): void => {
+    const h: V = [i ? hips[0] + L * 0.03 : chest[0] - L * 0.02, (i ? hips[1] : chest[1]) + fat * 0.45], ph = w + i * Math.PI + (near ? 0 : Math.PI), side = i ? -1 : 1, size = L * (i ? 0.03 : 0.038) * (0.9 + k.r(9) * 0.4), foot: V = [h[0] + side * L * 0.03 + Math.cos(ph) * walk * L * 0.045 - (near ? 0 : L * 0.03), ground - Math.max(0, Math.sin(ph)) * walk * L * 0.035], knee: V = [(h[0] + foot[0]) / 2 + side * L * 0.045, h[1] + L * 0.015];
+    s.membrane([[foot[0] - L * 0.012, foot[1] - L * 0.03], [foot[0] + L * 0.014, foot[1] - L * 0.03]], [[foot[0] - L * 0.05, foot[1] + 0.5], [foot[0], foot[1] + 1.5], [foot[0] + L * 0.062, foot[1] + 0.5]], fin(k, 5));
+    s.tube(curve([h, knee, [foot[0], foot[1] - L * 0.02]], 7), (u) => size * (1.25 - u * 0.5), skin); s.bake({ dim: near ? 0 : 1.1, shadow: near ? 0.7 : 0 });
+  };
+  limb(false, 0); limb(false, 1);
+  if (v('fins') || v('spikes') || v('display')) { const b: V[] = [], e: V[] = [], hh = L * (0.05 + k.r(11) * 0.09 + v('display') * 0.03); for (let i = 0; i <= 8; i++) { const q = i / 8, x = L * (0.1 - q * 0.26), yy = y - fat * 0.82 - (1 - q) * L * 0.02; b.push([x, yy]); e.push([x - hh * 0.5, yy - hh * Math.sin(0.5 + q * 2.3) * (act === 'fear' || act === 'court' || act === 'fight' ? 1.35 : 1)]); } s.membrane(b, e, fin(k, 9, v('display') > 1 ? k.belly : k.accent)); s.bake({ shadow: 0 }); }
+  const up = act === 'eat' ? -0.35 + Math.sin(w) * 0.1 : lie ? -0.2 : act === 'fight' ? 0.45 : 0.22 + Math.sin(w) * 0.04, hr = L * (0.07 + k.r(6) * 0.02 + v('brain') * 0.002), hd: V = [chest[0] + Math.cos(up) * (fat + hr * 0.9), chest[1] - Math.sin(up) * (fat + hr) + fat * 0.1];
+  s.tube(tail, [fat * 0.82, fat * 0.42, 0.9], skin); s.tube(curve([[hips[0] - fat * 0.2, hips[1]], hips, mid, chest, [(chest[0] + hd[0]) / 2, (chest[1] + hd[1]) / 2], hd], 16), [fat * 0.7, fat * 0.85, fat, fat * 1.02, fat * 0.86, hr * 0.9], skin); s.bake({ shadow: 0.8 });
+  if (v('shell') || v('plates')) { for (let i = 4; i >= 0; i--) s.blob([chest[0] - i * L * 0.075, y - fat * 0.32 - L * 0.01], L * 0.05, fat * 0.72, { ramp: k.r(14) > 0.5 ? 'stone' : 'ochre', base: k.tone + 0.3, gloss: 0.6, line: 1 }, 0.1, 30 - i); s.bake({ shadow: 0.8 }); }
+  limb(true, 0); limb(true, 1);
+  head(c, hd, hr, lie ? 0.2 : act === 'eat' ? 0.5 : 0.02, skin); void t;
+}
+/** A squid that came ashore: a soft head carried on arms that learned to walk. */
+export function strider(c: Ctx): void {
+  const { s, k, act, t, w, L } = c, v = k.v, lie = sleepy(act), ground = L * 0.42, walk = act === 'move' || act === 'fear' ? 1 : 0.15, skin = hide(k, { from: 0.55 }), fat = L * (0.12 + k.r(1) * 0.04), arms = 6 + Math.min(2, v('arms')), tall = L * (lie ? 0.06 : 0.17 + k.r(2) * 0.09), y = ground - tall - fat * 0.4 + Math.sin(w * 2) * L * 0.008 * walk;
+  const arm = (i: number, near: boolean): void => {
+    const q = (i / (arms - 1)) * 2 - 1, ph = w + i * 2.1, grab = act === 'eat' || act === 'fight' ? i === arms - 1 : false, len = L * (0.16 + Math.abs(q) * 0.2), foot: V = grab ? [L * 0.36, y + Math.sin(w) * L * 0.06] : [q * len + Math.cos(ph) * walk * L * 0.05 * (1 - Math.abs(q) * 0.3) + L * 0.02, ground - Math.max(0, Math.sin(ph)) * walk * L * 0.045], from: V = [q * fat * 0.62 + L * 0.03, y + fat * 0.3], tip: V = [foot[0] + Math.sign(q || 1) * L * 0.07, foot[1] - L * (0.01 + 0.02 * Math.abs(Math.sin(ph)))];
+    s.tube(curve([from, [from[0] + q * L * 0.1, (from[1] + foot[1]) / 2 - tall * 0.3], foot, tip], 12), (u) => Math.max(0.7, L * 0.034 * (1 - u * 0.72)), { ...skin, base: k.tone + (near ? 0.3 : -0.6), paint: (u, vv) => (vv > 0.25 ? { ramp: k.belly, add: (u * 13) % 1 > 0.5 ? 0.9 : 0 } : { add: u * 0.8 }) }, i % 2);
+  };
+  for (let i = 1; i < arms; i += 2) arm(i, false); s.bake({ dim: 0.8, shadow: 0 });
+  const lean = L * (0.06 + k.r(3) * 0.12), puff = 1 + Math.sin(w) * 0.03, top: V = [-lean * 1.7, y - fat * (1.3 + k.r(4) * 0.7)];
+  if (v('shell')) { const r = fat * 1.15, x = -L * 0.07, yy = y - fat * 0.75; s.blob([x, yy], r, r * 0.94, { ramp: k.accent, base: k.tone + 0.9, gloss: 1, line: 1, paint: (u, vv) => { const a = Math.hypot((u - 0.5) * 2, vv), b2 = Math.atan2(vv, (u - 0.5) * 2); return { add: Math.abs(((a * 2.1 + b2 / 6.28 + 9) % 1) - 0.5) < 0.13 ? -1.5 : (b2 * 4 + 20) % 1 < 0.2 ? -0.6 : 0.2 }; } }); s.bake({ shadow: 0.6 }); }
+  else { if (v('fins')) { for (const q of [-1, 1]) s.membrane([[top[0] + L * 0.05 * q, top[1] + fat * 0.7], [top[0] + L * 0.02 * q, top[1]]], [[top[0] + q * L * 0.13, top[1] + fat * 0.5 + Math.sin(w) * 1.2], [top[0] + q * L * 0.1, top[1] - L * 0.03]], fin(k, 5)); s.bake({ shadow: 0 }); } s.tube(curve([[L * 0.01, y], [-lean * 0.6, y - fat * 0.8], top], 10), [fat * 0.9, fat * 1.08 * puff, fat * 0.95 * puff, fat * 0.5], skin); s.bake({ shadow: 0.6 }); }
+  s.blob([L * 0.05, y - fat * 0.05], fat * 0.98, fat * 0.82, skin); s.bake({ shadow: 0.6 });
+  for (let i = 0; i < arms; i += 2) arm(i, true); if (act === 'eat' || act === 'fight') arm(arms - 1, true); s.bake({ shadow: 0.8 });
+  if (v('eyes')) { const ga = gaze(act, t); s.eye([L * 0.1, y - fat * 0.3], clamp(eyeSize(k, L) * 1.1, 1.3, fat * 0.5), iris(k), ga.look, ga.lid, k.body); }
+}
 export function flyer(c: Ctx): void {
   const { s, k, act, w, L } = c, v = k.v, ground = L * 0.3, land = sleepy(act) || act === 'eat' || act === 'idle', y = land ? ground - L * 0.16 : Math.sin(w) * -L * 0.025, fat = L * (0.085 + k.r(1) * 0.055), skin = hide(k, { gloss: 0.2 }), feather = v('fur') > 0, tilt = land ? -0.35 : 0;
   const body = curve([[-L * 0.16, y - Math.sin(tilt) * L * -0.1], [0, y], [L * 0.12, y + Math.sin(tilt) * L * 0.1]], 8), nk = k.r(5) > 0.66 ? 0.12 : 0, hr = L * (0.062 + k.r(6) * 0.03), hd: V = [L * (0.18 + nk), y + Math.sin(tilt) * L * 0.2 - L * (0.035 + nk * (land ? 1 : 0.2))];

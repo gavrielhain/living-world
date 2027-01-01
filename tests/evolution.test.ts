@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bodyOf } from '../src/sim/body';
-import { FIRST, NAMES, T, mutate, planOf, valid } from '../src/sim/traits';
+import { FIRST, NAMES, mutate, planOf, valid } from '../src/sim/traits';
 import { Rng } from '../src/sim/rng';
 import { World } from '../src/sim/world';
 import { Reporter } from '../src/sim/report';
@@ -20,7 +20,7 @@ describe('evolution', () => {
       expect(r.after.species).toBeGreaterThanOrEqual(4);
       expect(r.born).toBeGreaterThan(3);
       expect(r.after.tick - r.before.tick).toBeGreaterThan(290e6 * 525600);
-      const all = w.bio.s.species.filter((q) => q.total > 0.5), ways = new Set(all.map((q) => { const v = (k: 'gas' | 'soup' | 'light' | 'hunt' | 'graze' | 'scav') => q.genome[T[k]]!; const l = (['gas', 'soup', 'light', 'hunt', 'graze', 'scav'] as const).map((k) => [k, v(k)] as const).sort((a, b) => b[1] - a[1]); return l[0]![0]; }));
+      const all = w.bio.s.species.filter((q) => q.total > 0.5), b = w.bio, ways = new Set(all.map((q) => { const c = b.home(q), L = b.ledger(b.bodies[q.slot]!, c, q.slot, b.amount(c, q.slot)); return (['gas', 'soup', 'dead', 'light', 'prey'] as const).reduce((x, k) => (L[k] > L[x] ? k : x), 'gas' as 'gas' | 'soup' | 'dead' | 'light' | 'prey'); }));
       expect(ways.size).toBeGreaterThanOrEqual(2); // they do not all live the same way
       waysOf.push(ways.size);
       expect(all.every((q) => Number.isFinite(q.total) && valid(q.genome))).toBe(true);

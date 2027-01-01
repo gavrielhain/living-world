@@ -28,7 +28,7 @@ describe('the watched place', () => {
       for (let i = 0; i < 30 * 30; i++) {
         s.step(1 / 30, i > 600 ? 1 : 0);
         for (const a of s.agents) {
-          if (a.dead || a.gone || a.fade < 1) continue;
+          if (a.dead || a.gone || a.fade > 0.5) continue;
           const o = last.get(a.id);
           if (o) { const dx = Math.abs(a.x - o[0]), d = Math.hypot(Math.min(dx, water.w - dx), a.y - o[1]); expect(d, `${a.k.plan} ${a.why}`).toBeLessThan(12); if (o[2] !== a.face) turns++; }
           last.set(a.id, [a.x, a.y, a.face]);

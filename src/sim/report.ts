@@ -150,8 +150,8 @@ export class Reporter {
       for (let k = 0, i = c * SLOTS; k < count[c]!; k++) { const q = val.get(ids[i + k]!), m = mass[i + k]!; if (!q || m < 0.004) continue; s += (q.seen ? 3 + q.r * 0.14 : 0.5) * (plans.has(q.plan) ? 0.35 : 1); plans.add(q.plan); }
       s *= 1 + hash2(c, seed, 5) * 0.25;
       if (w.state.ice[c]! > 0.5) s *= 0.6;
-      if (w.elev[c]! > -260 && !this.lit(c)) s *= 0.72; // go where it is day
-      if (w.elev[c]! > -260) s *= 1.3; // and where there is light to see by
+      if (w.elev[c]! > -260 && !this.lit(c)) s *= 0.5; // go where it is day
+      if (w.elev[c]! > -260) s *= 1.7; // and where there is light to see by
       if (s > top) { top = s; at = c; }
     }
     return at;

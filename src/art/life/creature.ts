@@ -60,7 +60,8 @@ export function drawCreature(k: Look, act: Act, t: number, dir: 1 | -1, tilt: nu
   const box = boxOf(L), s = new Sculpt(box, box);
   s.pose(tilt, dir);
   const c: Ctx = { s, k, act, t, w: t * TAU, L };
-  const draw = PLANS[k.plan];
+  const ashore = k.v('lungs') > 0 && k.v('skin') > 0 && !k.v('root'); // the first to breathe air look like it, wherever they are
+  const draw = ashore && k.plan === 'fish' ? land.wader : ashore && (k.plan === 'squid' || k.plan === 'jelly') ? land.strider : PLANS[k.plan];
   draw(c);
   return s.out;
 }

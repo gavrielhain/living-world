@@ -24,6 +24,7 @@ export interface Saga {
   used: number[]; // hashes of the last sentences
   shapes: string[]; // the last structures
   lines: Line[]; // families we follow over the ages
+  said?: number[]; // hashes of whole sentences told in chapters
   ask?: { id: number; many: string; tick: number; share: number }; // whom the last chapter ended with
   told: Record<string, number>;
 }
@@ -61,6 +62,23 @@ export class Teller {
     if (!pool?.length) return true;
     const late = new Set(this.s.used.slice(-within));
     return pool.every((q) => late.has(h(q)));
+  }
+  /** A sentence that was already told in an earlier chapter is left out, as long as its paragraph stands without it. */
+  private unsaid(paras: string[]): string[] {
+    const said = (this.s.said ??= []), old = new Set(said), out: string[] = [];
+    for (const p of paras) {
+      const bits = p.split(/(?<=[.!?])(\s+)/), keep: string[] = [];
+      for (let i = 0; i < bits.length; i += 2) {
+        const q = bits[i]!, long = q.split(' ').length > 3, k = h(q);
+        if (long && old.has(k)) continue;
+        if (long) { said.push(k); old.add(k); }
+        keep.push(q, bits[i + 1] ?? '');
+      }
+      const t = keep.join('').trim();
+      if (t) out.push(t);
+    }
+    if (said.length > 700) said.splice(0, said.length - 600);
+    return out;
   }
   private mark(id: number): void {
     this.s.n++;
@@ -247,7 +265,7 @@ export class Teller {
       if (young) this.s.ask = { id: young.id, many: young.many, tick: now, share: young.share };
     }
     if (firsts[0]) for (const e of firsts.slice(0, 4)) this.meet(e.who!, e.at, e.tick, (RANK[e.key!] ?? 0) > 12);
-    return { title: title || the(hero.many), paras: paras.map((q) => q.trim()).filter(Boolean), hero: faces[0]!, faces: faces.filter((q, i, a) => a.findIndex((w) => w.id === q.id) === i).slice(0, 4) };
+    return { title: title || the(hero.many), paras: this.unsaid(paras.map((q) => q.trim()).filter(Boolean)), hero: faces[0]!, faces: faces.filter((q, i, a) => a.findIndex((w) => w.id === q.id) === i).slice(0, 4) };
   }
   /** Did it win for a reason that has nothing to do with what made it famous? Then the reason is left out. */
   private odd(key: string, why: Kin['why']): boolean { return why === 'gas' || why === 'soup' || (key === 'light' && why !== 'light') || (key === 'hunter' && why !== 'prey'); }

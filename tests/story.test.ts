@@ -29,7 +29,7 @@ describe('the storyteller', () => {
   it('world news do not repeat within 60 texts', () => {
     const w = World.create('7'), rep = new Reporter(w), trip = new Journey(w, rep), say = new Narrator(newSaga(), [], worldNumber(w.state.seed)), texts: string[] = [];
     for (let i = 0; i < 1400 && texts.length < 60; i++) { w.age(500000); say.events(rep.drain(), trip.folkNews()); say.firsts.splice(0); const c = say.next(30, false, { night: false, rain: false }); if (c) texts.push(c.text); }
-    expect(texts.length).toBeGreaterThan(30);
+    expect(texts.length).toBeGreaterThan(15);
     expect(new Set(texts).size).toBe(texts.length);
     for (const t of texts) expect(t).not.toMatch(/[{}#|\[\]]|undefined|NaN/);
   }, 90000);

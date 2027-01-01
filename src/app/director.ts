@@ -252,6 +252,7 @@ export class Director {
       if (kind === 'field' && !isLand(env)) view.mood[1] = ice > 0.5 ? 1 : 0;
       if (kind === 'field') {
         this.life = new Stage(arenaOf(s), `${this.worldSeed}/${spot.cell}`);
+        this.life.tick = this.tick;
         this.life.rush = this.speed;
         this.hamlet = '';
         this.cast = new Cast(this.life, this.atlas, (c) => this.painter.ask({ job: 'creature', c }), 8, (t) => this.painter.ask({ job: 'thing', t }));
@@ -266,6 +267,7 @@ export class Director {
       }
       if (kind === 'pore') {
         const small = (this.small = new Stage(poreArena(env, seed, s.layers[2]!.vents.filter((v) => v.r > 3).map((v) => ({ x: v.x, y: v.y, r: v.r }))), `${this.worldSeed}/${spot.cell}/small`, true));
+        small.tick = this.tick;
         small.rush = this.speed;
         this.tiny = new MicroCast(small, this.atlas, (c) => this.painter.ask({ job: 'cell', ...c }), (c) => this.painter.ask({ job: 'creature', c }));
         this.populate();
@@ -601,11 +603,11 @@ export class Director {
     this.grade.u.uScale = scale;
   }
   /** A small portrait of the whole planet at another moment. */
-  picture(map: Uint8Array, air: Air, size: number): HTMLCanvasElement {
+  picture(map: Uint8Array, air: Air, size: number, lon = this.view.lon): HTMLCanvasElement {
     const c = document.createElement('canvas');
     c.width = c.height = size;
     if (!this.planet) return c;
-    const keep = this.planet.climateNow(), r = size / 2 - 5, lon = this.view.lon, g = this.grade.u;
+    const keep = this.planet.climateNow(), r = size / 2 - 5, g = this.grade.u;
     this.planet.setClimate(map);
     this.planet.render(this.rtA, { ...this.cam, lat: this.view.lat * 0.6, lon, r, morph: 0, cx: size / 2, cy: size / 2 }, this.time, sunFrom(lon), air, false);
     Object.assign(g, { uKindA: 0, uKindB: 0, uMix: 0, uWipe: 0, uSun: 1 });

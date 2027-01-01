@@ -8,7 +8,7 @@ import { lifeTicks, type Agent, type Stage } from '../life/stage';
 import type { Ledger, Page } from '../sim/biota';
 import type { Kin } from '../sim/report';
 import { CARD_MAP, type Ages, type KinCard, type Roster, type TreeNode } from '../sim/sim.worker';
-import { LENGTH, T, planOf, type Genome, type Trait } from '../sim/traits';
+import { T, planOf, type Genome, type Trait } from '../sim/traits';
 import { N, count, share, span } from '../text/grammar';
 import { yearsAgo } from '../text/hebrew';
 import { FIRST_TITLE } from '../text/saga/firsts';
@@ -100,7 +100,14 @@ export function genomeTable(genome: Genome, before: Genome | undefined, width: n
   return box;
 }
 const SIZES = ['אלפית המילימטר', 'שלוש אלפיות המילימטר', 'מאית המילימטר', 'פחות מעשירית המילימטר', 'חצי מילימטר', 'שלושה מילימטרים', 'סנטימטר וחצי', 'שישה סנטימטרים', 'עשרים וחמישה סנטימטרים', 'מטר', 'חמישה מטרים', 'עשרים מטרים'];
-export const sizeText = (g: Genome): string => SIZES[Math.min(LENGTH.length - 1, v(g, 'size'))]!;
+/** Wings and thin legs carry less, so the same step on the ladder of sizes is shorter there. */
+const SIZES_OF: Partial<Record<string, string[]>> = {
+  bug: ['שלושה מילימטרים', 'סנטימטר', 'שלושה סנטימטרים', 'שישה סנטימטרים', 'עשרה סנטימטרים', 'עשרים סנטימטרים', 'ארבעים סנטימטרים', 'מטר'],
+  flyer: ['סנטימטר', 'שלושה סנטימטרים', 'שבעה סנטימטרים', 'חמישה עשר סנטימטרים', 'שלושים סנטימטרים', 'חצי מטר', 'מטר', 'שני מטרים'],
+  beast: ['סנטימטר', 'ארבעה סנטימטרים', 'שמונה סנטימטרים', 'עשרים סנטימטרים', 'ארבעים סנטימטרים', 'מטר', 'שלושה מטרים', 'שישה מטרים'],
+  folk: ['סנטימטר', 'ארבעה סנטימטרים', 'עשרה סנטימטרים', 'שלושים סנטימטרים', 'שבעים סנטימטרים', 'מטר', 'מטר וחצי', 'שני מטרים'],
+};
+export const sizeText = (g: Genome): string => { const n = g[T.size]!; return (n >= 4 ? SIZES_OF[planOf(g)]?.[n - 4] : undefined) ?? SIZES[n]!; };
 export function dietText(g: Genome): string {
   const ways: [number, string][] = [[v(g, 'light'), 'אור'], [v(g, 'hunt'), 'בשר של אחרים'], [v(g, 'graze'), 'צמחים ומרבדים'], [v(g, 'filter'), 'פירורים שהזרם מביא'], [v(g, 'gas'), 'גז שיוצא מהסלע'], [v(g, 'soup'), 'חומרים שמומסים במים'], [v(g, 'scav'), 'שיירים של מתים']];
   const top = Math.max(...ways.map((q) => q[0])), list = ways.filter((q) => q[0] > 0 && q[0] >= top - 1).sort((a, b) => b[0] - a[0]).slice(0, 3).map((q) => q[1]);

@@ -280,9 +280,18 @@ async function skip(ys: number, until?: string): Promise<void> {
   eraSheet(e.title, e.paras, e.faces, r);
   void saveNow();
 }
+/** The side of the planet where most has changed. Maps are 256 x 128: temperature, rain, ice, life and its colour. */
+function changedSide(a: Uint8Array, b: Uint8Array): number {
+  const by = new Float32Array(32);
+  for (let y = 24; y < 104; y++) for (let x = 0; x < 256; x++) { const i = (y * 256 + x) * 4, p = a[i + 3]!, q = b[i + 3]!; by[x >> 3]! += Math.abs((p >> 3) - (q >> 3)) / 31 + ((p & 7) !== (q & 7) ? 0.5 : 0) + Math.abs(a[i + 2]! - b[i + 2]!) / 255; }
+  let best = 0, top = -1;
+  for (let k = 0; k < 32; k++) { let s = 0; for (let d = -7; d <= 7; d++) s += by[(k + d + 32) % 32]! * Math.cos((d / 8) * 1.57); if (s > top) { top = s; best = k; } }
+  return ((best + 0.5) / 32 - 0.5) * Math.PI * 2;
+}
 /** The planet then and now, side by side. */
 const planets = (r: SkipReport): HTMLElement => {
-  const one = (s: Shot, label: string): HTMLElement => el('div', 'then', director.picture(s.map, s.air, 112), text(label, 'soft'), text(`${s.species === 1 ? 'מין אחד' : `${s.species} מינים`}`, 'body'));
+  const lon = changedSide(r.before.map, r.after.map);
+  const one = (s: Shot, label: string): HTMLElement => el('div', 'then', director.picture(s.map, s.air, 112, lon), text(label, 'soft'), text(`${s.species === 1 ? 'מין אחד' : `${s.species} מינים`}`, 'body'));
   return el('div', 'row apart planets', one(r.before, 'לפני'), one(r.after, 'אחרי'));
 };
 const tally = (born: number, gone: number): string => { const a = born === 1 ? 'נולד מין אחד' : born ? `נולדו ${count(born, N.gen2)}` : 'לא נולד אף מין', b = gone === 1 ? 'נעלם מין אחד' : gone ? `נעלמו ${count(gone, N.gen2)}` : 'לא נעלם אף מין'; return `${a}, ו${b}.`; };
