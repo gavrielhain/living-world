@@ -45,9 +45,42 @@ float caustic(vec2 q, float t) {
 export const WATER_FRAG = `${HEAD}${NOISE}${CAUSTIC}
 uniform vec2 uView; uniform vec2 uCam; uniform float uScale; uniform float uTime; uniform float uSun; uniform float uH; uniform vec4 uMood;
 out vec4 o;
+float cloud(vec2 p, float t) { // heaps: big soft masses, with rounded heads growing out of them
+  vec2 q = vec2(p.x * 0.0085 + t * 0.01, p.y * 0.019); float a = vn(q) * 0.62 + vn(q * 2.1 + 5.0) * 0.38;
+  float b = 1.0 - abs(vn(vec2(p.x * 0.04 + t * 0.022, p.y * 0.06)) * 2.0 - 1.0), c = 1.0 - abs(vn(vec2(p.x * 0.105 + t * 0.03, p.y * 0.14 + 9.0)) * 2.0 - 1.0);
+  return a * 0.76 + b * 0.16 + c * 0.08; }
+/** The open sky: haze of the young world or clean blue, sun and stars, clouds lit from above, and the sea when there is one. */
+vec4 sky(vec2 sp, vec2 w) {
+  float bb = bayer(ivec2(sp)), line = uMood.z > 0.5 ? 466.0 : 540.0, sx = (uCam.x * 0.06), low = clamp((w.y - line + 330.0) / 330.0, 0.0, 1.2);
+  float night = 1.0 - smoothstep(0.1, 0.45, uSun), dusk = (1.0 - night) * (1.0 - smoothstep(0.5, 0.85, uSun)), grey = smoothstep(0.35, 0.9, uMood.y);
+  if (uMood.z > 0.5 && w.y > line) { // the sea, out to the horizon
+    float far = (w.y - line) / 90.0, row = 26.0 / (far + 0.16), swell = sin(row * 5.0 + w.x * 0.02 * (1.0 - far) + uTime * 0.8 + vn(vec2(w.x * 0.02, row)) * 3.0);
+    float glint = vn(vec2(w.x * (0.16 - 0.1 * far) + uTime * 0.3, row * 3.0 - uTime * 0.6)), path = exp(-abs(sp.x - uView.x * 0.68 + sin(row) * 6.0) / (14.0 + far * 46.0));
+    float r = uMood.w > bb ? 1.0 : 2.0, s = (r == 1.0 ? 4.6 : 3.4) + far * 0.5 + swell * 0.55 - night * 2.5 - grey * 0.5;
+    if (glint > 0.74 - path * 0.3) { r = path * uSun > 0.25 ? (dusk > 0.3 ? 3.0 : 12.0) : 10.0; if (r == 12.0) r = 10.0; s = 4.6 + path * 2.2 - night * 1.6; }
+    if (swell > 0.93 && far > 0.35 && glint > 0.4) { r = 10.0; s = 6.0 - night * 2.0; }
+    return px(r, s, 0.0, 0.2);
+  }
+  float s, r; vec2 sun = vec2(uView.x * 0.68, 0.0);
+  float up = low * 1.0 + (bb - 0.5) * 0.11;
+  if (uMood.w > 0.45 + (bb - 0.5) * 0.5) { r = 10.0; s = 2.7 + up * 2.7; if (up < 0.16) { r = 1.0; s = 4.3; } } // blue, paler towards the horizon
+  else { r = up < 0.34 ? 9.0 : 11.0; s = r == 9.0 ? 3.2 + up * 2.2 : 2.8 + up * 3.0; } // no oxygen yet: a thick orange sky
+  if (dusk > 0.0) { float k = up + dusk * 0.45; if (k > 0.5) { r = k > 1.12 ? 3.0 : k > 0.86 ? 11.0 : k > 0.66 ? 7.0 : 9.0; s = r == 3.0 ? 5.4 : r == 11.0 ? 5.0 : r == 7.0 ? 4.5 : 4.3; } }
+  if (night > bb * 0.9) { r = up > 0.75 ? 9.0 : 1.0; s = r == 9.0 ? 1.8 + up * 0.3 : 1.0 + up * 1.9; float st = h21(floor(sp) + 31.0); if (st > 0.9965 && up < 0.95 && grey < 0.5) { r = 10.0; s = 4.0 + 2.4 * sin(uTime * (0.6 + st * 2.0) + st * 900.0); } }
+  // sun and moon keep their own hours
+  float hy = mix(line - 20.0, 90.0, smoothstep(0.3, 1.0, uSun)) - (uCam.y - uH + uView.y * 0.5) * 0.1, dy = (w.y - hy), ds = length(vec2(sp.x - sun.x, dy));
+  if (uSun > 0.18 && ds < 15.0 * (1.0 + dusk * 0.5)) { r = 3.0; s = ds < 12.0 * (1.0 + dusk * 0.5) ? 7.0 : 6.0; } else if (uSun > 0.18 && ds < 40.0 + 26.0 * dusk && bb < 0.75 - ds / (54.0 + 30.0 * dusk)) { s += 1.0; }
+  float mn = length(vec2(sp.x - uView.x * 0.27, w.y - 150.0)); if (night > 0.6 && mn < 13.0) { float cut = length(vec2(sp.x - uView.x * 0.27 - 6.0, w.y - 146.0)); r = 10.0; s = cut < 11.0 ? 2.0 : 6.4 - (vn(sp * 0.3) > 0.66 ? 1.0 : 0.0); }
+  // clouds: flat below, piled above, brighter on the side of the sun
+  vec2 cp = vec2(sp.x + sx, w.y * (1.0 + low * 0.9)); float need = 0.755 - uMood.y * 0.37, c = cloud(cp, uTime);
+  if (c > need) { float k = (c - need) / 0.2, lit = (c - cloud(cp + vec2(7.0, -6.0), uTime)) * 8.0; float cs = 4.9 + lit + min(1.0, k) * 0.9 - grey * (1.7 + k * 0.7) + (bb - 0.5) * 0.5;
+    r = uMood.w > 0.4 ? (grey > 0.5 ? 5.0 : 10.0) : 11.0; if (cs < 4.2 && grey < 0.5) r = uMood.w > 0.4 ? 9.0 : 7.0; if (dusk > 0.25) { r = cs > 5.0 ? 3.0 : 7.0; cs -= 0.2; } s = clamp(cs - night * 3.0, night > 0.5 ? 1.0 : 2.4, 7.0); if (night > 0.5) r = 9.0; }
+  return px(r, s, 0.0, 0.2);
+}
 void main() {
   vec2 sp = floor(gl_FragCoord.xy);
   vec2 w = floor((sp + 0.5 - uView * 0.5) / uScale) + uCam;
+  if (uMood.x > 3.5) { o = sky(sp, w); return; }
   float q = w.y / uH;
   bool open = uMood.x < 0.5;
   if (uMood.x > 2.5) q = 0.86 - 0.34 * uMood.z + 0.2 * q + 0.1 * vn(vec2(w.x * 0.007, w.y * 0.011 + uTime * 0.03)); // the deep: hardly any light left
@@ -113,6 +146,11 @@ void main() {
     float far = t.b * 255.0, wob = sin(w.y * 1.3 - uTime * 1.1 + w.x * 0.03) * (0.5 + far * 0.05) + (vn(vec2(w.x * 0.05 + uTime * 0.2, w.y * 0.6)) - 0.5) * 4.0;
     vec4 m = texelFetch(uTex, ivec2(mod(w.x + floor(wob), uSize.x), max(0.0, w.y - far * 2.6 - 1.0)), 0);
     float line = vn(vec2(w.x * 0.035 - uTime * 0.16, w.y * 0.42 + uTime * 0.12));
+    if (uFloor < -0.5) { // open water under the sky holds the sky, and a dark hem under the far bank
+      float r = 10.0, k = 3.1 + far * 0.05 + (line - 0.5) * 1.6 - (1.0 - uSun) * 0.6; if (far < 3.5 + wob * 0.6) { r = 1.0; k = 2.6; } else if (far < 6.0 + wob && bayer(ivec2(w)) < 0.5) { r = 1.0; k = 3.4; }
+      if (line > 0.8) k += 1.4; if (uSun > 0.4 && vn(vec2(w.x * 0.3 + uTime, w.y * 1.7)) > 0.93) k = 7.0;
+      o = px(r, k, 0.0, uDepth); return;
+    }
     float r = 1.0, k = 1.1;
     if (m.r > 0.0 && m.a > 0.4) { r = floor(m.r * 255.0 + 0.5); k = m.g * 255.0 / 32.0 - 1.1 - far * 0.02; if (r == 4.0 || r == 5.0) { r = 1.0; k += 0.6; } }
     else if (vn(vec2(w.x * 0.02 + uTime * 0.03, 3.0)) > 0.5) { r = 9.0; k = 1.9; }
@@ -122,6 +160,7 @@ void main() {
   float s = t.g * 255.0 / 32.0;
   float up = max(0.0, t.a * 255.0 - 128.0) / 127.0;
   float rp = floor(t.r * 255.0 + 0.5);
+  if (uFloor < -0.5) { up = 0.0; float shade = vn(vec2(w.x * 0.006 + uTime * 0.05, w.y * 0.012)); if (shade + (bayer(ivec2(w)) - 0.5) * 0.05 > 0.64) s -= 0.55 * uSun; } // shadows of clouds cross the land
   if (uFloor > 0.5 && (rp == 6.0 || rp == 11.0) && up > 0.02 && uDepth < 0.7) { // pale sand takes the dancing light whole, small and quick far away, wide and slow near us
     float near = clamp((w.y / uSize.y - 0.62) * 2.6, 0.0, 1.0);
     float net = caustic(vec2(w.x * mix(0.1, 0.05, near), w.y * mix(0.34, 0.13, near)), uTime * 0.62);
@@ -135,7 +174,7 @@ void main() {
     s += step(0.2, c) * (c > 0.4 ? 1.7 : 0.9) * smoothstep(0.12, 0.55, up) * high * uSun * (1.0 - uDepth);
   }
   // living films (mint and coral) pass a slow pulse of light from one end to the other
-  if (rp == 8.0 || rp == 7.0 || rp == 9.0) s += 0.9 * step(0.86, sin(w.x * 0.045 + w.y * 0.06 + 2.0 * vn(w * 0.03) - uTime * 0.9)) * (1.0 - uDepth);
+  if (uFloor > -0.5 && (rp == 8.0 || rp == 7.0 || rp == 9.0)) s += 0.9 * step(0.86, sin(w.x * 0.045 + w.y * 0.06 + 2.0 * vn(w * 0.03) - uTime * 0.9)) * (1.0 - uDepth);
   o = px(t.r * 255.0, s, t.b, uDepth);
 }`;
 
@@ -202,14 +241,14 @@ void main() {
       if (f > 0.0) halo += uLights[i].w * 1.25 * f * f * f * (0.86 + 0.14 * sin(uTime * (2.1 + float(i) * 0.37) + float(i) * 2.0));
     }
     fl = 0.86 + 0.1 * sin(uTime * 2.3 + w.x * 0.02) + 0.06 * sin(uTime * 5.1);
-    bool water = ramp < 2.5 && t.a > 0.3;
-    bool day = kind < 1.5 || (kind > 2.5 && kind < 3.5);
-    if (day) {
+    bool water = ramp < 2.5 && t.a > 0.3, air = kind > 4.5 && t.a > 0.15 && t.a < 0.25;
+    bool day = kind < 1.5 || (kind > 2.5 && kind < 3.5) || kind > 4.5;
+    if (day && kind < 4.5) {
       float r = rays(w, uTime) * uSun * (1.0 - smoothstep(0.05, kind > 2.5 ? 1.5 : 0.8, w.y / uH + 0.12 * vn(vec2((w.x + w.y * 0.42) * 0.05, 2.0)))) * (0.35 + 0.65 * t.a);
       s += r * 1.5;
     }
-    if (!water) s -= (1.0 - uSun) * 1.25 * (1.0 - min(1.0, t.b * 1.6)) * (day ? 1.0 : 0.0);
-    if (day && !water && t.b < 0.1 && (ramp == 6.0 || ramp == 11.0) && (1.0 - uSun) * 0.95 > b + 0.12) { ramp = b < 0.34 ? 9.0 : 1.0; s = max(s - 0.3, 1.1); } // moonlight takes the gold out of the sand
+    if (!water && !air) s -= (1.0 - uSun) * (kind > 4.5 ? 2.1 : 1.25) * (1.0 - min(1.0, t.b * 1.6)) * (day ? 1.0 : 0.0);
+    if (day && !water && !air && t.b < 0.1 && (ramp == 6.0 || ramp == 11.0) && smoothstep(0.55, 0.1, uSun) * 0.95 > b + 0.12) { ramp = b < 0.34 ? 9.0 : 1.0; s = max(s - 0.3, 1.1); } // moonlight takes the gold out of the sand
     float warm = t.b * fl + halo * (water ? t.a : 0.18);
     if (warm > 0.02) {
       if (water) { // violet, then rose, then fire

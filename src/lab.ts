@@ -54,6 +54,13 @@ CASTS.reef = [
   { ...soft, size: 7, fins: 2, muscle: 3, spine: 1, eyes: 3, nerves: 2, herd: 3, graze: 2, hue: 5, pattern: 2, tone: 2, smell: 1, brain: 1 }, { ...soft, size: 8, fins: 3, muscle: 3, spine: 1, eyes: 3, nerves: 2, graze: 3, jaws: 1, hue: 1, pattern: 4, tone: 2, display: 2, brain: 1 }, { ...soft, size: 10, fins: 3, muscle: 4, spine: 2, eyes: 4, nerves: 3, hunt: 4, jaws: 3, smell: 2, hue: 8, pattern: 1, tone: 1, brain: 2 },
   { ...soft, size: 7, shell: 3, graze: 2, hue: 3, pattern: 3, tone: 2, eyes: 1 }, { ...soft, size: 7, plates: 3, legs: 3, segments: 2, scav: 3, jaws: 1, eyes: 2, hue: 0, pattern: 1, tone: 2, arms: 1, smell: 2 }, { ...soft, size: 8, arms: 4, hunt: 3, eyes: 4, nerves: 3, brain: 2, hide: 2, muscle: 3, hue: 10, tone: 2, pattern: 5 }, { ...base, size: 7, float: 2, gut: 1, hunt: 1, arms: 3, glow: 1, hue: 4, tone: 3 },
 ];
+const beast = { ...soft, spine: 2, legs: 2, lungs: 2, skin: 2, eyes: 3, nerves: 3, brain: 2, muscle: 3, eggs: 1 }, green = { ...base, pigment: 1, light: 4, root: 2, skin: 2, leaf: 2 };
+CASTS.forest = [{ ...green, size: 10, stem: 5, pipes: 2, hue: 3, leaf: 3 }, { ...green, size: 9, stem: 4, pipes: 2, hue: 7, leaf: 2, flower: 2 }, { ...green, size: 7, stem: 2, pipes: 1, hue: 4, leaf: 3 }, { ...green, size: 6, stem: 1, flower: 2, hue: 9 }, { ...green, size: 5, hue: 3, leaf: 0 },
+  { ...beast, size: 9, graze: 3, hue: 1, pattern: 3, herd: 1, fur: 2, blood: 1, ears: 2 }, { ...beast, size: 8, hunt: 4, jaws: 2, hue: 8, pattern: 1, tail: 1 }, { ...soft, size: 6, plates: 2, legs: 3, segments: 2, skin: 2, graze: 2, hue: 5, tone: 2 }, { ...beast, size: 7, wings: 3, graze: 2, hue: 6, blood: 2, herd: 2 }, { ...soft, size: 6, skin: 2, shell: 2, lungs: 1, graze: 2, hue: 2 }];
+CASTS.plain = [CASTS.forest[0]!, { ...green, size: 6, stem: 1, flower: 3, hue: 6 }, { ...green, size: 6, stem: 2, pipes: 1, hue: 4 }, { ...beast, size: 10, graze: 4, hue: 0, herd: 3, tusks: 1, fur: 1, blood: 2, pattern: 2 } as never, { ...beast, size: 9, hunt: 4, jaws: 3, hue: 9, blood: 2, herd: 1, legs: 3 }, { ...beast, size: 8, graze: 3, hue: 5, herd: 3, legs: 3, pattern: 4 }, CASTS.forest[7]!, CASTS.forest[8]!];
+CASTS.desert = [{ ...green, size: 7, stem: 3, spikes: 2, hue: 3, leaf: 0 }, { ...green, size: 5, hue: 5, leaf: 0 }, { ...beast, size: 8, graze: 2, hue: 1, plates: 2, pattern: 1 }, { ...beast, size: 7, hunt: 3, jaws: 2, hue: 6 }, { ...CASTS.forest[7]!, hue: 0, hunt: 2, poison: 2 }];
+CASTS.tundra = [{ ...green, size: 5, hue: 3, leaf: 0 }, { ...green, size: 8, stem: 4, pipes: 1, hue: 8 }, { ...beast, size: 10, graze: 3, fur: 3, blood: 2, herd: 3, hue: 1 }, { ...beast, size: 9, hunt: 4, jaws: 2, fur: 3, blood: 2, hue: 8, herd: 2 }];
+CASTS.shore = [{ ...green, size: 5, hue: 3, leaf: 0 }, { ...green, size: 7, stem: 2, pipes: 1, hue: 4, leaf: 2 }, { ...soft, size: 7, plates: 3, legs: 3, arms: 1, skin: 2, lungs: 1, scav: 3, hue: 0, eyes: 2 }, { ...beast, size: 8, skin: 1, lungs: 1, hunt: 3, fins: 2, hue: 4 }, { ...CASTS.forest[9]!, hue: 7 }, CASTS.forest[8]!];
 const neighbours = (name: string, seed: number): Resident[] => CASTS[name]!.map((o, i) => { let g = gen(o), z = seed * 977 + i * 131; const plan = planOf(g), roll = (): number => { z = (z * 1103515245 + 12345) & 0x7fffffff; return z / 0x7fffffff; }; for (let k = 0; k < 10; k++) { const m = mutate(g, roll); if (m && planOf(m.genome) === plan) g = m.genome; } const b = bodyOf(g); return { id: seed * 40 + i + 1, name: String(i), genome: g, root: seed * 40 + i + 1, mass: b.fixed ? 2.2 : 0.9 / (1 + Math.max(0, b.size - 7)), share: 0.1, main: b.light ? 'light' : b.hunt + b.graze + b.filter > 0 ? 'prey' : 'dead', hunter: 0, prey: 0, born: 0 }; });
 
 const sheets: Record<string, (q: URLSearchParams) => void | Promise<void>> = {
@@ -70,6 +77,7 @@ const sheets: Record<string, (q: URLSearchParams) => void | Promise<void>> = {
     for (let i = 0; i < run * 30; i++) stage.step(1 / 30, 1 - sun);
     const view = new RegionView(gpu, atlas, scene, w, h);
     view.mood[3] = Number(q.get('era') ?? 0.5);
+    if (q.has('wet')) { view.mood[1] = Number(q.get('wet')); view.rain = Math.max(0, view.mood[1] - 0.5) * 2; view.snowy = env === 'tundra'; }
     const rt = gpu.target(w, h), cam = new Float32Array(2);
     const grade = gradePass(gpu, rt.source, w, h), stageC = new Container();
     stageC.addChild(grade.mesh);
@@ -80,7 +88,7 @@ const sheets: Record<string, (q: URLSearchParams) => void | Promise<void>> = {
         const y = q.has('y') ? Number(q.get('y')) : scene.h - Math.floor(h / 2);
         view.render(rt, { x, y, scale: 1 }, stage.time, sun, 1, [...cast.behind(stage.time, scene.back ?? [], scene.layers[1]!.w, 1), ...cast.draw(stage.time)]);
         cam[0] = x; cam[1] = y; (grade.u.uLights as Float32Array).set(view.lights); (grade.u.uCam as Float32Array).set(cam);
-        Object.assign(grade.u, { uTime: stage.time, uSun: sun, uH: scene.h, uKindA: 1 });
+        Object.assign(grade.u, { uTime: stage.time, uSun: sun, uH: scene.h, uKindA: arena.medium === 'air' ? 5 : 1 });
         gpu.draw(stageC);
         atlas.markUploaded();
         g.drawImage(el, i++ * w, 0);

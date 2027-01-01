@@ -465,7 +465,7 @@ export class Biota {
   /** Mistakes in copying. Each is tested where it happened, by the same arithmetic as everyone else. */
   private evolve(years: number): void {
     const s = this.s, rng = this.rng, { count, ids, mass } = s;
-    let tries = (years / AGE_YEARS) * 76 * s.pace;
+    let tries = (years / AGE_YEARS) * 60 * s.pace;
     tries = Math.floor(tries) + (rng.next() < tries % 1 ? 1 : 0);
     for (let z = 0; z < tries; z++) {
       let c = -1;
@@ -483,7 +483,8 @@ export class Biota {
       // the small are also carried along by currents and winds, and come ashore far from home
       for (let q = 0; q < (body.fixed && body.size > 4 ? 6 : 9); q++) {
         let o = this.near[c * 6 + Math.min(5, q)]!;
-        if (q > 5) { o = c; for (let y = 0; y < 9; y++) { const x = this.near[o * 6 + ((rng.next() * 6) | 0)]!; if (x >= 0) o = x; } }
+        if (q === 8 && body.size < 5) o = (rng.next() * this.n) | 0; // a storm, a current, a raft: anywhere on the planet
+        else if (q > 5) { o = c; for (let y = 0; y < 9; y++) { const x = this.near[o * 6 + ((rng.next() * 6) | 0)]!; if (x >= 0) o = x; } }
         if (o < 0 || o === c || this.amount(o, slot) > 0 || this.suit(body, o) < 0.1 || this.suit(body, o) < this.suit(old, o) * 1.25) continue;
         const net = this.ledger(body, o, -1).net;
         if (net > 0.03 && net > doorNet) { doorNet = net; door = o; }

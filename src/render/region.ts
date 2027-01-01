@@ -1,7 +1,7 @@
 import { Container } from 'pixi.js';
 import type { RenderTexture } from 'pixi.js';
 import type { PaintedScene, SceneLayer, Vent } from '../art/vent-field';
-import { FLAKES, MOTES, PUFF_RADII, PUFF_VARIANTS, TUFTS, TUFT_BENDS, TUFT_SIZES, TUFT_VARIANTS, WISPS, bubble, crumb, flake, mote, puff, tuft, wisp } from '../art/particles';
+import { FLAKES, MOTES, PUFF_RADII, PUFF_VARIANTS, TUFTS, TUFT_BENDS, TUFT_SIZES, TUFT_VARIANTS, WISPS, bubble, crumb, drop, flake, mote, puff, splash, tuft, wisp } from '../art/particles';
 import { clamp, lerp, smooth } from '../art/bitmap';
 import { Rng, noise2 } from '../sim/rng';
 import { LAYER_FRAG, WATER_FRAG } from './glsl';
@@ -26,6 +26,7 @@ export function loadParticles(atlas: Atlas): void {
   for (let k = 0; k < 4; k++) for (let s = 2; s < TUFT_SIZES; s++) for (let i = 0; i < TUFT_BENDS; i += 2) for (const g of [-2, -1, 1, 2]) atlas.add(`tuft/${k}/${s}/0/${i}/${g}`, tuft(k, s, 0, (i / (TUFT_BENDS - 1)) * 2 - 1, g));
   for (let v = 0; v < WISPS; v++) { atlas.add(`wisp/sand/${v}`, wisp('sand', v)); atlas.add(`wisp/silt/${v}`, wisp('silt', v)); }
   for (let i = 0; i < FLAKES; i++) atlas.add(`flake/${i}`, flake(i));
+  for (let i = 0; i < 2; i++) { atlas.add(`drop/${i}`, drop(i)); atlas.add(`splash/${i}`, splash(i)); }
   atlas.pin();
 }
 
@@ -51,10 +52,16 @@ export class RegionView {
   /** x: which water, y: ice overhead, z: light left at this depth, w: how far the sea has turned from iron green to blue */
   readonly mood = new Float32Array(4);
 
+  /** What falls from the sky, 0..1, and whether it is snow. */
+  rain = 0; snowy = false;
+  private readonly air: boolean;
+
   constructor(private readonly gpu: Gpu, private readonly atlas: Atlas, readonly scene: PaintedScene, viewW: number, viewH: number) {
     this.view = new Float32Array([viewW, viewH]);
     this.mood[0] = scene.env === 'deep' ? 3 : scene.kind === 'field' ? 0 : scene.env === 'shoal' ? 2 : 1;
     if (scene.env === 'shoal' || scene.env === 'reef') this.mood[2] = 1;
+    this.air = ['shore', 'forest', 'plain', 'desert', 'tundra'].includes(scene.env);
+    if (this.air) { this.mood[0] = 4; this.mood[1] = 0.3; this.mood[2] = scene.env === 'shore' ? 1 : 0; }
     this.water = new Pass('water', WATER_FRAG, {
       uView: { value: this.view, type: 'vec2<f32>' }, uCam: { value: this.camBuf, type: 'vec2<f32>' }, uScale: { value: 1, type: 'f32' }, uTime: { value: 0, type: 'f32' },
       uSun: { value: 1, type: 'f32' }, uH: { value: scene.h, type: 'f32' }, uMood: { value: this.mood, type: 'vec4<f32>' },
@@ -64,7 +71,7 @@ export class RegionView {
       const cam = new Float32Array(2);
       const pass = new Pass('layer', LAYER_FRAG, {
         uView: { value: this.view, type: 'vec2<f32>' }, uCam: { value: cam, type: 'vec2<f32>' }, uScale: { value: 1, type: 'f32' }, uTime: { value: 0, type: 'f32' },
-        uSun: { value: 1, type: 'f32' }, uDepth: { value: layer.depth, type: 'f32' }, uSize: { value: new Float32Array([layer.w, layer.h]), type: 'vec2<f32>' }, uWrap: { value: scene.kind === 'hero' ? 0 : 1, type: 'f32' }, uFloor: { value: scene.kind === 'field' ? 1 : 0, type: 'f32' },
+        uSun: { value: 1, type: 'f32' }, uDepth: { value: layer.depth, type: 'f32' }, uSize: { value: new Float32Array([layer.w, layer.h]), type: 'vec2<f32>' }, uWrap: { value: scene.kind === 'hero' ? 0 : 1, type: 'f32' }, uFloor: { value: this.air ? -1 : scene.kind === 'field' ? 1 : 0, type: 'f32' },
       }, { uTex: dataTexture(layer.pixels, layer.w, layer.h) });
       const batch = new SpriteBatch(atlas, this.view);
       // smoke sits behind its own chimney lip, so the batch goes under the layer for the far ones
@@ -122,9 +129,10 @@ export class RegionView {
         const step = ((lean + 1) / 2) * (TUFT_BENDS - 1);
         b.add(this.atlas.get(q.grow ? `tuft/${q.kind}/${q.size}/0/${Math.round(step / 2) * 2}/${q.grow}` : `tuft/${q.kind}/${q.size}/${j % TUFT_VARIANTS}/${Math.round(step)}`)!, px, py, cam.scale, 0, lean * 0.5 - (this.scene.kind === 'field' ? (1 - sun) * 1.1 * (layer.vents.length ? 0.5 : 1) : -0.9) + spark, 1, layer.depth);
       });
-      if (i === 2 && this.scene.kind === 'field' && this.scene.env !== 'vent') this.gusts(b, place, time, slow, detail);
+      if (i === 2 && this.scene.kind === 'field' && (this.scene.env === 'shoal' || this.scene.env === 'deep' || this.scene.env === 'desert')) this.gusts(b, place, time, slow, detail);
       if (this.scene.env === 'deep' && i > 0) this.snow(b, i, place, time, detail, layer.depth);
-      for (const m of this.motes) {
+      if (this.air && this.rain > 0 && i >= 1) this.weather(b, i, time, detail);
+      if (!this.air) for (const m of this.motes) {
         if (m.layer !== i || m.k > detail) continue;
         // in the deep the crumbs of the upper world fall like snow
         const y = (((m.y * H + (this.scene.env === 'deep' ? time * m.sp * 5 : -time * m.sp * 1.6)) % H) + H) % H;
@@ -197,6 +205,16 @@ export class RegionView {
       if (fade > 0.95) continue;
       const [px, py] = place(x, y - Math.sin(t * Math.PI) * (4 + k * 5));
       b.add(this.atlas.get(`wisp/${name}/${i % WISPS}`)!, px, py, 1, fade, -0.3, 1, 0.08);
+    }
+  }
+  /** Rain or snow in front of each layer, slanted by the same wind that bends the grass. */
+  private weather(b: SpriteBatch, layer: number, time: number, detail: number): void {
+    const n = Math.round((layer === 1 ? 50 : 70) * this.rain * detail), vw = this.view[0]!, vh = this.view[1]!;
+    for (let i = 0; i < n; i++) {
+      const a = noise2(i * 7.7, layer, 41), c = noise2(i * 3.3, layer * 5, 42);
+      if (this.snowy) { const y = (a * vh * 3 + time * (16 + layer * 9 + c * 14)) % vh, x = (((c * vw * 2.3 - time * (8 + layer * 4) + Math.sin(time * 0.8 + i) * 9) % vw) + vw) % vw; b.add(this.atlas.get(`flake/${Math.min(5, (i % 3) + layer - 1)}`)!, x, y, 1, 0, 1.6); continue; }
+      const fall = (a * 2 + time * (1.5 + c * 0.4)) % 1, cyc = Math.floor(a * 2 + time * (1.5 + c * 0.4)), land = vh * (0.72 + 0.28 * noise2(i, cyc, 44)), x = (((noise2(i, cyc, 43) * vw * 1.9 - fall * 46) % vw) + vw) % vw;
+      if (fall > 0.93 && layer === 2) b.add(this.atlas.get(`splash/${fall > 0.965 ? 1 : 0}`)!, x, land); else b.add(this.atlas.get(`drop/${layer - 1 > 0 ? 1 : 0}`)!, x, fall * 1.07 * land, 1, layer === 1 ? 0.4 : 0.1);
     }
   }
   /** Snow that never melts: it falls through the dark, swings, and is carried by the same current. */

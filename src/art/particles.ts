@@ -82,7 +82,7 @@ export function mote(i: number): Bitmap {
 }
 
 /** Streamers of living thread: base colour and the colour of the tips. */
-export const TUFTS: [ramp: number, tip: number][] = [[R.mint, R.mint], [R.coral, R.coral], [R.ochre, R.ember], [R.violet, R.coral], [R.ice, R.ice]];
+export const TUFTS: [ramp: number, tip: number][] = [[R.mint, R.mint], [R.coral, R.coral], [R.ochre, R.ember], [R.violet, R.coral], [R.ice, R.ice], [R.leaf, R.leaf], [R.ochre, R.ochre]];
 export const TUFT_BENDS = 17, TUFT_SIZES = 5, TUFT_VARIANTS = 2;
 const TUFT_LEN = [6, 10, 15, 22, 36];
 /** bend -1..1. Each thread follows the one before it a little late, so the whole tuft rolls instead of tilting. */
@@ -143,3 +143,6 @@ export function crumb(i: number, r: number): Bitmap {
     }
   return b;
 }
+/** One falling drop, and the ring it leaves. */
+export function drop(i: number): Bitmap { const b = new Bitmap(7, 17); for (let y = 0; y < 7 + i * 3; y++) b.set(3 - (y >> 2) + 1, y + 1, R.ice, 4.4 + y * 0.12); return b; }
+export function splash(i: number): Bitmap { const b = new Bitmap(11, 7); for (const [x, y] of i ? [[1, 3], [9, 3], [3, 1], [7, 1]] : [[4, 4], [6, 4], [5, 2]]) b.set(x!, y!, R.ice, 6); return b; }
