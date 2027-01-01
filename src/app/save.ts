@@ -1,3 +1,4 @@
+import { soundMind, type MindSave } from '../life/mind';
 import type { Spot, Terrain } from '../sim/terrain';
 import type { OldLife } from '../sim/adopt';
 import { SLOTS } from '../sim/biota';
@@ -31,7 +32,7 @@ export interface SaveData {
   friends: Friend[];
 }
 /** A creature we walk beside. */
-export interface Friend { species: number; id: number; cell: number }
+export interface Friend { species: number; id: number; cell: number; /** its memory and its life so far */ mind?: MindSave }
 /** One told piece of history. */
 export interface Entry { tick: number; kind: string; text: string; title?: string; cell: number; species: number; weight: number }
 export interface StoredTerrain { id: string; height: Int16Array; volcanoes: Spot[]; vents: Spot[]; landShare: number }
@@ -101,7 +102,7 @@ function check(s: SaveData): SaveData {
   s.saga = { ...newSaga(), ...s.saga };
   s.chronicle ??= [];
   if (!Number.isFinite(s.speed)) s.speed = 0;
-  s.friends = (Array.isArray(s.friends) ? s.friends : []).filter((f) => [f.species, f.id, f.cell].every(Number.isInteger));
+  s.friends = (Array.isArray(s.friends) ? s.friends : []).filter((f) => [f.species, f.id, f.cell].every(Number.isInteger)).map((f) => { const mind = soundMind(f.mind); return { species: f.species, id: f.id, cell: f.cell, ...(mind ? { mind } : {}) }; });
   return s;
 }
 

@@ -27,7 +27,7 @@ export class Narrator {
   constructor(mem: Saga, readonly chronicle: Entry[], private readonly seed: number) {
     this.teller = new Teller(mem, seed);
   }
-  private write(e: Entry): void {
+  write(e: Entry): void {
     this.chronicle.push(e);
     if (this.chronicle.length > KEEP) { const i = this.chronicle.findIndex((q) => q.kind !== 'era' && q.kind !== 'first'); this.chronicle.splice(Math.max(0, i), 1); }
   }
@@ -53,6 +53,7 @@ export class Narrator {
     delete this.place;
     this.wait = Math.min(this.wait, 1.4);
   }
+  private hush = 0;
   left(): void { delete this.place; this.moments = []; }
   setPlace(p: PlaceReport): void {
     this.place = p;
@@ -73,7 +74,7 @@ export class Narrator {
     void where;
   }
   /** Something to say right now, or null. Called every frame. */
-  next(dt: number, close: boolean, sky: { night: boolean; rain: boolean; near?: boolean }): Caption | null {
+  next(dt: number, close: boolean, sky: { night: boolean; rain: boolean; near?: boolean }, inner?: () => Caption | null): Caption | null {
     this.clock += dt;
     this.wait -= dt;
     if (this.urgent.length && this.wait < 8) return this.say(this.urgent.shift()!);
@@ -99,6 +100,8 @@ export class Narrator {
       const text = this.teller.moment(top.n, atPlace(this.seed, p.spot));
       if (text) { this.lately = [...this.lately.slice(-4), top.n.what]; const a = top.n.what === 'death' ? undefined : top.n.a.id; return this.say({ text, species: top.n.a.k.id, ...(a ? { agent: a } : {}) }); }
     }
+    // between the events, a thought that someone near has just now
+    if (!this.arrived && inner && ++this.hush % 2) { const c = inner(); if (c) return this.say(c); }
     this.arrived = false;
     const fl = new Set([sky.night ? 'night' : 'day', ...(sky.rain ? ['rain'] : []), ...(sky.near ? ['near'] : [])]);
     const text = this.teller.scene(p.spot, p.list.slice(0, 9).map((r) => hereOf({ one: r.name, many: r.many, genome: r.genome, main: r.main })), fl);

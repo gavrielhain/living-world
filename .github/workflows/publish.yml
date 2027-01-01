@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        part: ['save text world', 'evolution stage story', 'long']
+        part: ['save text world mind', 'evolution stage story', 'long']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

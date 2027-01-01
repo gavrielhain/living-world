@@ -7,10 +7,10 @@ Download page: https://github.com/gavrielhain/living-world/releases/tag/latest
 The APK itself: https://github.com/gavrielhain/living-world/releases/latest/download/LivingWorld.apk
 
 ## Exact next step
-1. World version 0.4.0 (real evolution, purposeful life, new graphics and stories) answers the owner's request "I tested the app, and it isn't good enough" (kept below, "The owner's request after the first test"). It arrives as an update inside the app, no new APK.
-2. The owner then wrote "תמשיך עם כל השלבים עד הסוף". Read as: do not stop between the parts, and go on through stages 3-6 in order, each with its review loops and its "Done when" list. So after 0.4.0 is live: stage 3 (animals and minds).
-3. For stage 3, already here: senses, brains, learning and memory as genes with effects, land, plants, families by kin, reasons for every movement, following a creature. Missing: individual memory (what, who, where, emotion, confidence), personality, thoughts in the animal's own words ("חם. רעב. צל גדול."), a whole life from birth to death that can be read, parents that raise young visibly.
-4. Ask the owner when they write: did 0.4.0 arrive inside the app, how smooth is it, how long does a skip of 100 million years take on the phone.
+1. The owner wrote "תמשיך עם כל השלבים עד הסוף". Read as: do not stop between the stages; go on through 3-6 in order, each with its review loops and its "Done when" list.
+2. 0.4.0 (real evolution) and 0.5.0 (stage 3, minds) arrive inside the app, no new APK. Check on the release "latest" which version is really published before saying so.
+3. Next: stage 4 (speech and society): dialogue with intentions, relationships, secrets, trade, rumours that change as they pass (`Memory.from/by` in `src/life/mind.ts` is ready for it), love, quarrels, settlements, the daily newspaper, and a ready-made world with a social species for testing. Already there: villages, persons, one kind of secret, quarrels, love, inventions (`src/sim/folk.ts`).
+4. Ask the owner when they write: did the update arrive inside the app, how smooth is it, how long does a skip of 100 million years take on the phone.
 
 ## Who we build for, and how to talk
 - The owner does not write code and has only a phone (Samsung Galaxy A35, Android 16, Chrome). Never ask them to run commands.
@@ -46,13 +46,13 @@ The APK itself: https://github.com/gavrielhain/living-world/releases/latest/down
 
 ## Code map
 **The world** `src/sim/`: `grid` (4002 linked cells), `terrain`, `world.ts` (climate, air, ice, disasters, `advance` for days and `age` for millions of years), `traits.ts` (the genome, `mutate`, `planOf` = which body), `body.ts` (what a genome is worth in a place: food, price, heat, speed, defence), `biota.ts` (species, food web, splitting, spreading, extinction), `folk.ts` (peoples, villages, persons, secrets, inventions), `journey.ts` (a skip: runs it, notes firsts, falls and followed families), `report.ts` (facts for cards and stories), `sim.worker.ts`, `rng.ts`.
-**Life up close** `src/life/`: `arena.ts` (the ground and water of a place), `stage.ts` (every actor chooses what to do and why, steering, hunts, schools, nests, villages), `micro.ts` (the same for cells among grains), `cast.ts` (sprites, shadows, lamps).
+**Life up close** `src/life/`: `mind.ts` (memory, temper, the chapters of one life), `arena.ts` (the ground and water of a place), `stage.ts` (every actor chooses what to do and why, steering, hunts, schools, nests, villages), `micro.ts` (the same for cells among grains), `cast.ts` (sprites, shadows, lamps).
 **Art** `src/art/`: `palette`, `relief`, `envs` (shoal, deep), `vent-field`, `pore`, `habitats.ts` (reef, forest, plain, desert, tundra, shore), `life/` (`sculpt.ts` the clay, `creature.ts` swimmers and the entry `drawCreature`, `land.ts` beasts, fliers, folk, `plants.ts` clusters and everything rooted, `village.ts`, `hue.ts` leaf colours), `cell.ts` the single cell, `particles`, `paint.worker.ts`.
 **Drawing** `src/render/`: shaders `glsl.ts`, `gpu.ts`, planet, region layers, sprite atlas.
 **App** `src/app/`: `main.ts` (shell, skip, speed, firsts), `director.ts` (zoom levels 0-5, camera), `narrator.ts` (what to tell and when), `life-ui.ts` and `folk-ui.ts` (cards), `painter`, `save`, `store`, `native.ts` the line to the shell, `updates.ts`.
-**Words** `src/text/`: `grammar.ts`, `places.ts`, and `saga/`: `teller.ts` (the storyteller; its memory is in the save), `era-lines` (chapters after a skip), `news-lines` (what happens here and now), `folk-lines` (villages), `firsts` (every first), `traits` (what a trait did for its owner), `why` (why it does what it does), `names`, `words` (`fill`: melts the article after ב, ל, כ; new slots that hold a definite phrase go into `DEF`).
+**Words** `src/text/`: `grammar.ts`, `places.ts`, and `saga/`: `teller.ts` (the storyteller; its memory is in the save), `era-lines` (chapters after a skip), `news-lines` (what happens here and now), `folk-lines` (villages), `firsts` (every first), `traits` (what a trait did for its owner), `why` (why it does what it does), `mind.ts` and `mind-lines.ts` (thoughts, memories, because, whole lives), `names`, `words` (`fill`: melts the article after ב, ל, כ; new slots that hold a definite phrase go into `DEF`).
 **Shell** `android/app/src/main/java/app/livingworld/`: `MainActivity.kt`, `Packs.kt` (versions, trial and return), `Net.kt` (downloads from our release only).
-**Tools** `tools/`: `ages.ts` (many worlds without graphics, one JSON line each: the table in `docs/progress/results.md`), `stories.ts` (writing samples: modes era, news, folk), `creatures.ts` (sheets of bodies: plans, many, acts, world), `sheet.cjs` (places from `lab.html`) and `phone.cjs` (drives the app at the phone's size), both need `npx vite`; `e2e.cjs` (page test with a stand-in shell), `apk-test.mjs` (the real APK on a virtual phone), `pack.mjs`. The `.ts` tools run after `npx rolldown tools/X.ts --file X.mjs --platform node`.
+**Tools** `tools/`: `ages.ts` (many worlds without graphics, one JSON line each: the table in `docs/progress/results.md`), `stories.ts` (writing samples: modes era, news, folk), `lives.ts` (thoughts, memories and whole lives from a saved world), `creatures.ts` (sheets of bodies: plans, many, acts, world), `sheet.cjs` (places from `lab.html`) and `phone.cjs` (drives the app at the phone's size), both need `npx vite`; `e2e.cjs` (page test with a stand-in shell), `apk-test.mjs` (the real APK on a virtual phone), `pack.mjs`. The `.ts` tools run after `npx rolldown tools/X.ts --file X.mjs --platform node`.
 **Tests** `tests/` (`tests/saves/` holds a real save of every format ever published: never delete or regenerate one).
 **Workflow** `.github/workflows/publish.yml`: tests, builds, tests on a virtual phone, and on `main` publishes to the release "latest". Never rename or recreate it: its run number is the versionCode.
 
@@ -86,7 +86,14 @@ The APK itself: https://github.com/gavrielhain/living-world/releases/latest/down
 
 Tables, species over time and honest notes: `docs/progress/results.md`. Why nothing evolved before: `docs/progress/before.md`. Pictures of one world at 0, 0.5, 1, 2, 3 and 3.8 billion years: `docs/progress/world-*.png`.
 
-Stage 3: parts exist (see "Exact next step"). Stage 4: first version of villages, persons, secrets, quarrels, love. Stages 5-6: not started, except first inventions.
+**Stage 3, animals and minds: built, waiting for the owner (0.5.0).**
+- Nerves keep a fright, a small brain keeps places and faces, a large one a whole life (`mindLevel` 1-3). Memories join into opinions, fade, and at most five are used at a time.
+- They change what it does: bitten animals run earlier, hungry ones go back to a good place, friends are sought, a winner is avoided, the dead are mourned, a voice warns the others. The card says which memory or trait decided (`becauseText`).
+- Parents guard, feed and teach; the young play. A followed animal keeps its memory in the save (`Friend.mind`, optional) and its whole life goes to the chronicle when it dies.
+- Measured on the same saved world while building it: deaths by hunger among animals with minds fell from about two thirds to about a quarter, after full hunters stopped frightening everybody.
+- Own score: thoughts 9, memories 8, whole lives 8 (the middle of a life is still a list). Samples: `docs/writing/minds.md`.
+
+Stage 4: first version of villages, persons, secrets, quarrels, love. Stages 5-6: not started, except first inventions.
 
 ### Progress in numbers
 | | Now | Project total |
@@ -95,15 +102,15 @@ Stage 3: parts exist (see "Exact next step"). Stage 4: first version of villages
 | Traits | 68 | 60 |
 | Body parts and variants | not counted yet; count them in stage 3 | 250 |
 | Environments | 9: vents, lit sand, lava plain, reef, forest, plain, desert, snow land, shore; planet and map | 15 |
-| Text pieces | about 1,740 for stories and 169 place descriptions | 6,000 |
+| Text pieces | about 1,740 for stories, 630 for minds and lives, and 169 place descriptions | 6,000 |
 | Story structures | 5 kinds of chapters with changing parts, and about 40 kinds of news and village events | 400 |
 | Dialogues, rumours, papers, legends | 0 | see vision |
 | Kinds of secrets | 1 (a theft, kept until it comes out) | 80 |
 
-Art scores and rounds: `docs/art/reviews.md`. Writing samples: `docs/writing/eras-12.md`, `eras-7.md`, `news.md`, `villages.md`, and 20 beside 20 in `compare.md`. Own score for the writing 8.5; the weakness is that all chapters share a skeleton.
+Art scores and rounds: `docs/art/reviews.md`. Writing samples: `docs/writing/eras-12.md`, `eras-7.md`, `news.md`, `villages.md`, `minds.md`, and 20 beside 20 in `compare.md`. Own score for the writing 8.5; the weakness is that all chapters share a skeleton.
 
 ### How it is checked
-- `npx vitest run save text world`, `evolution stage story`, `long` (about 2 minutes), `npm run build`.
+- `npx vitest run save text world mind`, `evolution stage story`, `long` (about 2 minutes), `npm run build`.
 - `node tools/e2e.cjs <dir>`: 29 checks of the page with a stand-in shell. Build with `LW_BUILD=e2e-B LW_SEQ=2 npx vite build --outDir <dir>/B`, and put a build of a published version in `<dir>/A`.
 - `cd android && gradle testDebugUnitTest`: 9 tests of installing, trial and return of versions.
 - `tools/apk-test.mjs`, in the workflow. Nothing is published unless it passes.

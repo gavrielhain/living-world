@@ -84,3 +84,11 @@ button { all: unset; box-sizing: border-box; cursor: pointer; touch-action: mani
 .treein { position: relative; }
 .treetop { position: absolute; left: 0; top: 0; direction: ltr; }
 .tip { min-height: 44px; }
+
+/* inside the head of an animal */
+.thought { border-right: 3px solid #a05cc8; padding: 1px 6px 2px 0; margin: 1px 0; }
+.memory { display: flex; gap: 6px; align-items: stretch; }
+.clear { flex: none; width: 5px; min-height: 12px; background: #1a1329; border: 1px solid #7f4a34; display: flex; align-items: flex-end; }
+.clear > div { width: 100%; background: #e2574c; }
+.clear.good > div { background: #6fd3a0; }
+.face { display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; }

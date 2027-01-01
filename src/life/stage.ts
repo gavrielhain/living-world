@@ -3,6 +3,7 @@ import { hash2, Rng } from '../sim/rng';
 import { T, planOf, type Genome, type Plan } from '../sim/traits';
 import type { Act } from '../art/life/creature';
 import type { Thing } from '../art/life/village';
+import { Mind, mindLevel, type Deed, type Mem, type MindSave } from './mind';
 
 /**
  * The watched place. Its numbers become individuals, and every individual does
@@ -16,7 +17,8 @@ export type Mode = 'swim' | 'walk' | 'fixed' | 'drift' | 'fly';
 export interface Kind extends Resident { body: Body; plan: Plan; mode: Mode; L: number; want: number; weight: number; v: (k: keyof typeof T) => number; eats: Map<number, number>; fearedBy: Map<number, number>; pace: number; sight: number; nightly: boolean; micro: boolean }
 export type Why =
   | 'flee' | 'shell' | 'still' | 'dig' | 'bunch' | 'stalk' | 'chase' | 'ambush' | 'eat' | 'graze' | 'smell' | 'crumb' | 'carcass' | 'sift' | 'bask' | 'rise' | 'sink' | 'vent' | 'soup' | 'school' | 'court' | 'mate' | 'split' | 'brood'
-  | 'guard' | 'mother' | 'rival' | 'sleep' | 'den' | 'drift' | 'digest' | 'seek' | 'stand' | 'snatch' | 'shut' | 'grow' | 'lost' | 'come' | 'dead' | 'old' | 'starve' | 'heal' | 'home' | 'talk' | 'build' | 'fire' | 'carry';
+  | 'guard' | 'mother' | 'rival' | 'sleep' | 'den' | 'drift' | 'digest' | 'seek' | 'stand' | 'snatch' | 'shut' | 'grow' | 'lost' | 'come' | 'dead' | 'old' | 'starve' | 'heal' | 'home' | 'talk' | 'build' | 'fire' | 'carry'
+  | 'recall' | 'avoid' | 'pal' | 'look' | 'mourn' | 'play' | 'heard' | 'nurse' | 'safe';
 export interface Agent {
   id: number; k: Kind; x: number; y: number; vx: number; vy: number; face: 1 | -1; tilt: number; heading: number;
   size: number; // 0.45 newborn .. 1 grown
@@ -27,7 +29,7 @@ export interface Agent {
   rest: number; // earliest time to breed again
   /** in the air right now (for those who fly) */ air?: boolean; /** a roof or a crown it calls its own: x, y, and how near to us */ roost?: [number, number, number];
   fade: number; gone: boolean; dead: number; cause?: Why; by?: number;
-  kept: boolean; home: [number, number]; bite: number; name?: string; person?: number;
+  kept: boolean; home: [number, number]; bite: number; name?: string; person?: number; mind?: Mind; /** seconds it has stood frozen; patience comes back slowly */ hid: number; /** who was really after it */ hunter: number; /** last warning it ran from */ alarm: number;
 }
 export interface Crumb { x: number; y: number; k: number; kind: 'snow' | 'meat' | 'fruit' | 'seed'; left: number; ph: number }
 export interface Arena {
@@ -76,11 +78,12 @@ export class Stage {
   night = 0;
   tick = 0;
   time = 0;
-  private next = 1;
+  private next: number;
   private readonly rng: Rng;
   private byId = new Map<number, Agent>();
   constructor(readonly arena: Arena, seed: string, readonly micro = false) {
     this.rng = Rng.from('stage' + seed);
+    this.next = 1 + Rng.from('faces' + seed).int(1, 9000) * 1000; // no two places have the same faces
   }
   // ---- a village: always built the same way in the same place
   readonly built: Built[] = [];
@@ -145,21 +148,24 @@ export class Stage {
     const r = this.rng, a = this.make(k, p[0], p[1]);
     a.age = r.range(0.15, 0.7) * a.span; a.size = r.chance(0.2) ? r.range(0.6, 0.9) : 1; a.energy = r.range(0.45, 0.9); a.fade = quiet ? 0 : 1; a.born = this.tick - Math.round((a.age / a.span) * lifeTicks(k)); a.rest = this.time + r.range(4, 50);
     if (!quiet) { a.why = 'come'; this.notes.push({ what: 'come', a }); }
+    a.mind?.tell('come', a.age / a.span); if (a.size >= 1) a.mind?.tell('grown', 0.2);
     return a;
   }
   private make(k: Kind, x: number, y: number): Agent {
     const r = this.rng, face = r.chance(0.5) ? 1 : -1;
     const a: Agent = {
       id: this.next++, k, x, y, vx: 0, vy: 0, face, tilt: 0, heading: face > 0 ? 0 : Math.PI, size: 1, energy: 0.7, age: 0, span: (k.body.fixed ? 900 : 260) * (0.8 + r.next() * 0.5) * (1 + k.v('size') * 0.05), sex: r.chance(0.5) ? 1 : 0, kids: 0, mother: 0, born: this.tick,
-      act: 'idle', t: r.next(), why: 'stand', other: 0, about: 0, tx: x, ty: y, haste: 0.5, until: 0, think: this.time + r.next() * 0.8, wind: 1, rest: this.time + 20, fade: 1, gone: false, dead: 0, kept: false, home: [x, y], bite: 0,
+      act: 'idle', t: r.next(), why: 'stand', other: 0, about: 0, tx: x, ty: y, haste: 0.5, until: 0, think: this.time + r.next() * 0.8, wind: 1, rest: this.time + 20, fade: 1, gone: false, dead: 0, kept: false, home: [x, y], bite: 0, hid: 0, hunter: 0, alarm: -99,
     };
+    this.wake(a);
     this.agents.push(a);
     this.byId.set(a.id, a);
     return a;
   }
-  adopt(k: Kind, id: number): Agent | undefined { // someone we already know comes back to the stage
+  private wake(a: Agent): void { const l = mindLevel(a.k); if (l) a.mind = new Mind(a.id, a.k, l); else delete a.mind; }
+  adopt(k: Kind, id: number, mind?: MindSave): Agent | undefined { // someone we already know comes back to the stage
     const a = this.settle(k, true);
-    if (a) { this.byId.delete(a.id); a.id = id; this.next = Math.max(this.next, id + 1); this.byId.set(id, a); a.kept = true; }
+    if (a) { this.byId.delete(a.id); a.id = id; this.next = Math.max(this.next, id + 1); this.byId.set(id, a); a.kept = true; this.wake(a); if (mind) { a.age = mind.age * a.span; a.born = this.tick - Math.round(mind.age * lifeTicks(k)); a.kids = mind.kids; a.size = mind.size; a.energy = mind.energy; a.sex = mind.sex; a.mind?.restore({ ...mind, mem: mind.mem.map((m) => ({ ...m, at: m.at - mind.at })), at: 0 }); } }
     return a;
   }
   private seat(k: Kind): [number, number] | null {
@@ -251,9 +257,11 @@ export class Stage {
     if (a.gone) { a.fade = Math.min(1, a.fade + dt * 0.6); if (a.fade >= 1) return; } else a.fade = Math.max(0, a.fade - dt * 1.1);
     a.age += quick;
     const calm = a.act === 'sleep' ? 0.45 : a.act === 'move' ? 1 + a.haste * 0.5 : 0.8;
-    a.energy -= (quick / (k.body.fixed ? 190 : 82 + k.v('size') * 5)) * calm * (1 - 0.1 * k.v('store'));
+    a.energy -= (quick / (k.body.fixed ? 190 : 112 + k.v('size') * 6)) * calm * (1 - 0.1 * k.v('store'));
     if (a.size < 1) a.size = Math.min(1, a.size + (quick / (k.body.fixed ? 75 : 55)) * (a.energy > 0.35 ? 0.55 : 0.1));
     a.wind = clamp(a.wind + (a.haste > 1.1 ? -dt * (0.3 - 0.04 * k.v('blood') - 0.03 * k.v('oxy')) : dt * 0.13), 0, 1);
+    if (a.mind && a.size >= 1 && a.age < a.span * 0.6) this.mark(a, 'grown', true); if (a.mind && a.age > a.span * 0.82) this.mark(a, 'old', true);
+    a.hid = a.why === 'still' ? a.hid + dt : Math.max(0, a.hid - dt * 0.35);
     this.feed(a, quick);
     if (a.energy <= 0) { this.die(a, 'starve'); return; }
     if (a.age > a.span) { this.die(a, 'old'); return; }
@@ -289,30 +297,45 @@ export class Stage {
     if (k.fearedBy.size) for (const o of this.agents) {
       const e = o.dead || o.gone ? undefined : k.fearedBy.get(o.k.id);
       if (!e || o.size < 0.7 || o.act === 'sleep') continue;
-      const d = this.dist(a, o), onMe = o.other === a.id && (o.why === 'chase' || o.why === 'stalk');
-      const seen = k.sight * (o.why === 'stalk' ? 0.42 : o.why === 'ambush' ? 0.15 : o.why === 'chase' ? 1.15 : 0.5) * (a.act === 'sleep' ? 0.4 : 1) + (onMe ? 14 : 0);
-      if (d < seen && d < near) { near = d; foe = o; }
+      const d = this.dist(a, o), onMe = o.other === a.id && (o.why === 'chase' || o.why === 'stalk'), hunts = o.why === 'stalk' || o.why === 'chase' || o.why === 'ambush';
+      // two that could eat each other: the one with the better chance does not step aside
+      if (!onMe && (k.eats.get(o.k.id) ?? 0) * a.size >= e * o.size) continue;
+      const ease = hunts ? 1 : (o.energy > 0.62 ? 0.5 : 0.85) * (0.55 + 0.6 * Math.min(0.75, a.energy)); // whoever is full is no danger, and hunger makes brave
+      const seen = k.sight * (o.why === 'stalk' ? 0.42 : o.why === 'ambush' ? 0.15 : o.why === 'chase' ? 1.15 : 0.5) * (a.act === 'sleep' ? 0.4 : 1) * (a.mind?.wary(o.k.id) ?? 1) * ease + (onMe ? 14 : 0);
+      if (d < seen && d < near) { near = d; foe = o; if (onMe) a.hunter = o.id; }
     }
-    if (foe) { this.escape(a, foe, near); return; }
-    if ((a.why === 'flee' || a.why === 'bunch') && near > k.sight * 1.3) { a.why = 'lost'; a.until = now + 1.2; this.play(a, 'idle'); a.haste = 0; if (a.about) { const o = this.find(a.other); this.notes.push({ what: 'escape', a, ...(o ? { b: o } : {}) }); } return; }
-    if ((a.why === 'lost' || a.why === 'shell' || a.why === 'still' || a.why === 'dig') && now < a.until) return;
+    if (foe) { if (a.mind && a.about !== foe.k.id) { this.remember(a, 'danger', foe, -0.45); if (foe.why === 'chase' || foe.why === 'stalk') this.warn(a, foe); } this.escape(a, foe, near); return; }
+    if ((a.why === 'flee' || a.why === 'bunch') && near > k.sight * 1.3) { a.why = 'safe'; a.until = now + 1.2; this.play(a, 'idle'); a.haste = 0; const o = this.find(a.hunter); a.hunter = 0; if (o) { this.remember(a, 'escape', o, -0.6); this.mark(a, 'escape', false, o); this.notes.push({ what: 'escape', a, ...(o ? { b: o } : {}) }); } return; }
+    if ((a.why === 'mourn' || a.why === 'heard') && (now < a.until || (a.haste > 0 && this.dist(a, { x: a.tx, y: a.ty }) > k.L * 0.7 && now < a.until + 9))) return;
+    if (a.why === 'mourn' && a.haste > 0) { const o = this.find(a.other); this.stay(a, 'mourn', 'idle', 6 + this.rng.next() * 5, o); return; }
+    if ((a.why === 'lost' || a.why === 'safe' || a.why === 'shell' || a.why === 'still' || a.why === 'dig') && now < a.until) return;
     // 2. children
-    if (v('care') && a.kids) { const kid = this.agents.find((o) => o.mother === a.id && !o.dead && o.size < 0.8); if (kid) { const bad = this.agents.find((o) => !o.dead && kid.k.fearedBy.has(o.k.id) && this.dist(kid, o) < kid.k.sight * 1.1); if (bad && bad.k.v('size') <= v('size') + 1) { this.go(a, 'guard', bad.x, bad.y, 1.5, 'fight', bad); if (this.dist(a, bad) < a.k.L * 0.8) { bad.why = 'lost'; bad.about = a.k.id; this.go(bad, 'flee', bad.x + Math.sign(wrap(bad.x - a.x, this.arena.w)) * 120, bad.y - 10, 1.3, 'fear', a); } return; } } }
+    if (v('care') && a.kids) { const kid = this.agents.find((o) => o.mother === a.id && !o.dead && o.size < 0.8); if (kid) { const bad = this.agents.find((o) => !o.dead && kid.k.fearedBy.has(o.k.id) && this.dist(kid, o) < kid.k.sight * 1.1); if (bad && bad.k.v('size') <= v('size') + 1) { this.go(a, 'guard', bad.x, bad.y, 1.5, 'fight', bad); this.mark(kid, 'saved', false, bad); if (this.dist(a, bad) < a.k.L * 0.8) { bad.why = 'lost'; bad.about = a.k.id; this.go(bad, 'flee', bad.x + Math.sign(wrap(bad.x - a.x, this.arena.w)) * 120, bad.y - 10, 1.3, 'fear', a); } return; } } }
+    // the young eat first: whoever cares goes over and shares
+    if (v('care') && a.kids && a.energy > 0.5 && a.haste < 1.2) {
+      const kid = a.why === 'nurse' ? this.find(a.other) : this.agents.find((o) => o.mother === a.id && !o.dead && o.size < 0.8 && o.energy < 0.6 && this.dist(a, o) < 260);
+      if (kid && !kid.dead && !(a.why === 'nurse' && a.haste === 0)) {
+        if (this.dist(a, kid) > (k.L + kid.k.L * kid.size) * 0.42) { this.go(a, 'nurse', kid.x - this.side(kid, a) * -k.L * 0.4, k.mode === 'walk' ? kid.y : kid.y - 3, 0.8, 'move', kid); return; }
+        a.face = this.side(a, kid) > 0 ? -1 : 1; kid.face = a.face > 0 ? -1 : 1;
+        const gift = Math.min(0.14, a.energy - 0.4); a.energy -= gift; kid.energy = Math.min(1, kid.energy + gift * 2.2); this.stay(a, 'nurse', 'eat', 2.2, kid); this.stay(kid, 'nurse', 'eat', 2, a); this.mark(kid, 'fed', true, a); return;
+      }
+    }
     const ma = a.mother && a.size < 0.8 ? this.find(a.mother) : undefined;
-    if (ma && !ma.dead && ma.k.v('care') && a.energy > 0.3) { const d = this.dist(a, ma); if (d > k.L * 0.9) this.go(a, 'mother', ma.x - ma.face * ma.k.L * 0.45, ma.y + 2, d > 60 ? 1.1 : 0.6, 'move', ma); else this.stay(a, 'mother', 'idle', 0.5, ma); return; }
+    if (ma && !ma.dead && ma.k.v('care') && a.energy > 0.3) { const d = this.dist(a, ma); if (d > k.L * 0.9) this.go(a, 'mother', ma.x - ma.face * ma.k.L * 0.45, ma.y + 2, d > 60 ? 1.1 : 0.6, 'move', ma); else if (!this.playing(a, ma)) this.stay(a, 'mother', 'idle', 0.5, ma); return; }
     // 3. finish what was begun
     if (a.why === 'eat' || a.why === 'graze' || a.why === 'carcass' || a.why === 'crumb' || a.why === 'chase' || a.why === 'stalk') if (this.meal(a)) return;
     if (now < a.until && a.haste === 0) { if (a.energy < 0.3 && a.why !== 'split' && a.why !== 'brood' && a.why !== 'mate') a.until = 0; else return; }
     if (a.why === 'court' && this.courting(a)) return;
     // 4. hunger
-    if (a.energy < (v('store') ? 0.52 : 0.62) && this.forage(a)) return;
+    if (a.energy < (v('store') ? 0.52 : 0.62)) { if (this.forage(a)) return; if (this.remembered(a)) return; }
     // 5. the next generation
     if (a.energy > 0.78 && a.size >= 1 && now > a.rest && this.breed(a)) return;
     // 6. night
     const dark = k.nightly ? 1 - this.night : this.night;
     if (v('nerves') && dark > 0.6 && a.energy > 0.34 && (!this.townsfolk.has(k.id) || a.id % 3 === 0)) { if (a.why !== 'sleep' && a.why !== 'den') this.nest(a); const d = this.dist(a, { x: a.home[0], y: a.home[1] }); if (d > 34 && a.why !== 'sleep') this.go(a, 'den', a.home[0], a.home[1], 0.6); else if (a.why !== 'sleep' || now > a.until) this.stay(a, 'sleep', 'sleep', 6 + this.rng.next() * 8); return; }
     // 7. rivals
-    if (!v('herd') && (v('jaws') > 1 || v('display')) && a.size >= 1 && a.energy > 0.45) { const o = this.nearest(a, (q) => q.k === k && q.sex === a.sex && q.size >= 1 && q.why !== 'rival', k.L * 1.7); if (o && a.energy > o.energy && this.rng.chance(0.3)) { this.go(a, 'rival', o.x, o.y, 1, 'fight', o); this.go(o, 'rival', o.x + Math.sign(wrap(o.x - a.x, this.arena.w) || 1) * 130, o.y + this.rng.range(-20, 20), 1.1, 'move', a); a.until = now; this.notes.push({ what: 'rival', a, b: o }); return; } }
+    if (!v('herd') && (v('jaws') > 1 || v('display')) && a.size >= 1 && a.energy > 0.45) { const o = this.nearest(a, (q) => q.k === k && q.sex === a.sex && q.size >= 1 && q.why !== 'rival', k.L * 1.7); if (o && a.energy > o.energy && this.rng.chance(0.3)) { this.go(a, 'rival', o.x, o.y, 1, 'fight', o); this.go(o, 'rival', o.x + Math.sign(wrap(o.x - a.x, this.arena.w) || 1) * 130, o.y + this.rng.range(-20, 20), 1.1, 'move', a); a.until = now; this.remember(o, 'beaten', a, -0.35, a.id); this.remember(a, 'win', o, 0.3, o.id); this.mark(o, 'beaten', false, a); this.mark(a, 'win', false, o); this.notes.push({ what: 'rival', a, b: o }); return; } }
+    if (this.minding(a)) return;
     this.routine(a);
   }
   /** What a body does when nothing presses: each by its own way of life. */
@@ -368,7 +391,7 @@ export class Stage {
     const k = a.k, v = k.v, A = this.arena, now = this.time;
     if (v('shell') >= 2 && d < 44 + k.L) { if (a.why !== 'shell') this.stay(a, 'shell', 'fear', 2.4, foe); return; }
     if (v('burrow') && k.mode === 'walk' && d < 70) { if (a.why !== 'dig') this.stay(a, 'dig', 'sleep', 4, foe); return; }
-    if (v('hide') >= 2 && d > 30 && foe.other !== a.id) { if (a.why !== 'still') this.stay(a, 'still', 'idle', 1.6, foe); return; }
+    if (v('hide') >= 2 && d > 30 && foe.other !== a.id && a.hid < 7) { if (a.why !== 'still') this.stay(a, 'still', 'idle', 1.6, foe); return; } // but not for ever
     const pal = v('herd') ? this.nearest(a, (o) => o.k === k, k.sight * 2) : undefined;
     let dx = -Math.sign(wrap(foe.x - a.x, A.w) || 1), dy = clamp(a.y - foe.y, -1, 1);
     if (k.mode === 'fly') dy = -1;
@@ -393,7 +416,7 @@ export class Stage {
       if (!e || (o.k.mode === 'fixed' && (o.size < 0.5 || o.k.plan === 'tree' && !v('graze')))) continue;
       const d = this.dist(a, o);
       if (d > smell * (o.k.mode === 'fixed' ? 3 : 1.25)) continue;
-      const w = (e * (o.size < 0.8 ? 1.5 : 1) * (o.why === 'still' ? 0.3 : 1) * (o.id === a.other ? 1.5 : 1) * (this.chased(o, a) ? 0.3 : 1)) / (30 + d);
+      const w = (e * (o.size < 0.8 ? 1.5 : 1) * (o.why === 'still' ? 0.3 : 1) * (o.id === a.other ? 1.5 : 1) * (this.chased(o, a) ? 0.3 : 1) * (a.mind && a.energy > 0.2 ? 1 - 0.75 * a.mind.dread(o.x, o.y, this.arena.w) : 1)) / (30 + d);
       if (w > worth) { worth = w; target = o; }
     }
     if (target) {
@@ -424,7 +447,7 @@ export class Stage {
       if (best < 0 || d > 40) return false;
       const c = this.crumbs[best]!;
       a.tx = c.x; if (k.mode !== 'walk') a.ty = c.y;
-      if (Math.abs(wrap(c.x - a.x, this.arena.w)) < 8 + k.L * 0.3 && Math.abs(c.y - a.y) < 14 + k.L * 0.3) { this.crumbs.splice(best, 1); a.energy += c.kind === 'snow' ? 0.14 : 0.24; this.stay(a, 'digest', 'eat', 0.9); }
+      if (Math.abs(wrap(c.x - a.x, this.arena.w)) < 8 + k.L * 0.3 && Math.abs(c.y - a.y) < 14 + k.L * 0.3) { this.crumbs.splice(best, 1); a.energy += c.kind === 'snow' ? 0.14 : 0.24; this.stay(a, 'digest', 'eat', 0.9); this.mark(a, 'meal', true); }
       return true;
     }
     const o = this.find(a.other);
@@ -442,7 +465,7 @@ export class Stage {
       if (o.size < 0.42 || a.energy > 0.95) return false;
       if (Math.hypot(wrap(a.tx - a.x, this.arena.w), a.ty - a.y) > 10 + k.L * 0.25) return true;
       a.haste = 0; this.play(a, 'eat'); a.face = this.side(a, o) > 0 ? -1 : 1;
-      a.energy += 0.022; o.size -= 0.006 * (k.L / Math.max(20, o.k.L)); o.bite = now;
+      if (a.energy > 0.72 && a.mind) { this.remember(a, 'food', o, 0.4); this.mark(a, 'meal', true, o); } a.energy += 0.022; o.size -= 0.006 * (k.L / Math.max(20, o.k.L)); o.bite = now;
       return true;
     }
     // hunting: creep up, then everything at once
@@ -454,7 +477,8 @@ export class Stage {
     }
     if (d < touch) {
       const luck = clamp(0.24 + e * 0.55 + (o.size < 0.8 ? 0.2 : 0) + (o.act === 'sleep' ? 0.2 : 0), 0.08, 0.92);
-      if (this.rng.chance(luck)) { o.by = k.id; this.die(o, 'eat', a); a.energy += 0.25 + 0.5 * Math.min(1, o.k.L / k.L); this.stay(a, 'eat', 'eat', 3, o); a.until = 0; a.haste = 0; this.notes.push({ what: 'hunt', a, b: o }); return true; }
+      if (this.rng.chance(luck)) { o.by = k.id; this.die(o, 'eat', a); a.energy += 0.25 + 0.5 * Math.min(1, o.k.L / k.L); this.stay(a, 'eat', 'eat', 3, o); a.until = 0; a.haste = 0; this.remember(a, 'food', o, 0.6); this.mark(a, 'meal', true, o); this.notes.push({ what: 'hunt', a, b: o }); return true; }
+      this.remember(o, 'hurt', a, -1); this.mark(o, 'hurt', false, a);
       a.wind = 0; this.stay(a, 'lost', 'idle', 2, o); this.go(o, 'flee', o.x + Math.sign(wrap(o.x - a.x, this.arena.w) || 1) * 120, o.y - 20, 2, 'fear', a); return true;
     }
     if (now > a.until || a.wind <= 0.05) { this.stay(a, 'lost', 'idle', 2.2, o); return true; }
@@ -481,6 +505,7 @@ export class Stage {
     this.stay(a, 'mate', 'court', 2.6, o); this.stay(o, 'mate', 'court', 2.6, a);
     a.rest = o.rest = now + 60;
     const ma = a.sex ? a : o;
+    this.remember(a, 'mate', o, 0.8, o.id); this.remember(o, 'mate', a, 0.8, a.id); this.mark(a, 'mate', false, o); this.mark(o, 'mate', false, a);
     this.notes.push({ what: 'mate', a, b: o });
     this.later(2.7, () => { if (ma.dead) return; this.stay(ma, 'brood', 'birth', 2.4); this.later(2, () => { if (!ma.dead) this.birth(ma, ma.k.v('care') ? 1 : ma.k.v('size') < 8 ? 3 : 2); }); });
     return true;
@@ -490,7 +515,7 @@ export class Stage {
   private birth(a: Agent, n: number): void {
     for (let i = 0; i < n; i++) {
       const kid = this.make(a.k, a.x + this.rng.range(-0.3, 0.3) * a.k.L, a.y + this.rng.range(-2, 4));
-      kid.size = a.k.v('sex') ? 0.45 : 0.7; kid.energy = 0.6; kid.mother = a.id; kid.fade = 0; kid.home = [...a.home]; kid.why = 'mother';
+      kid.size = a.k.v('sex') ? 0.45 : 0.7; kid.energy = 0.6; kid.mother = a.id; kid.fade = 0; kid.home = [...a.home]; kid.why = 'mother'; kid.mind?.tell('born', 0, '', a.id); if (a.k.v('care')) this.remember(a, 'kid', kid, 0.9, kid.id); this.mark(a, 'kid', false, kid);
       a.kids++;
       if (i === 0) this.notes.push({ what: 'birth', a, b: kid });
     }
@@ -501,6 +526,8 @@ export class Stage {
   private die(a: Agent, cause: Why, by?: Agent): void {
     a.dead = by ? 0.35 : 0.01; a.cause = cause; a.why = 'dead'; a.haste = 0; a.act = 'die'; a.t = 0;
     if (by) a.about = by.k.id;
+    a.mind?.tell('end', Math.min(1, a.age / a.span), by?.k.name ?? '', by?.id ?? 0);
+    this.witness(a, by);
     this.owe(a.k, -1);
     this.notes.push({ what: 'death', a, cause, ...(by ? { b: by } : {}) });
     if (this.arena.medium !== 'air' && !this.micro) for (let i = 0; i < 3; i++) this.crumbs.push({ x: a.x + this.rng.range(-8, 8), y: a.y, k: this.rng.int(0, 5), kind: 'meat', left: 30, ph: this.rng.next() * 6 });
@@ -524,6 +551,79 @@ export class Stage {
       a.rest = now + 70 + this.rng.next() * 60;
       if (this.agents.filter((o) => o.k === k && !o.dead).length < k.want * 1.35) { const p = this.seat(k); if (p) { const kid = this.make(k, p[0], p[1]); kid.size = 0.32; kid.fade = 1; kid.mother = a.id; a.kids++; a.energy -= 0.3; this.owe(k, 0.5); this.notes.push({ what: 'birth', a, b: kid }); } }
     }
+  }
+
+  // ---------------------------------------------------------------- minds
+  private remember(a: Agent, what: Mem, o: Agent, feel: number, other = 0, from: 'self' | 'saw' | 'told' = 'self', by = 0): void {
+    a.mind?.keep({ what, who: o.k.id, name: o.k.name, other, x: o.x, y: o.y, at: this.time, feel, from, by }, this.arena.w);
+  }
+  /** A line in the story of this life. */
+  private mark(a: Agent, what: Deed, once: boolean, o?: Agent): void {
+    if (!a.mind || (once && a.mind.life.some((c) => c.what === what))) return;
+    a.mind.tell(what, Math.min(1, a.age / a.span), o?.k.name ?? '', o?.id ?? 0);
+  }
+  /** One voice, and everyone of its kind within hearing knows. */
+  private warn(a: Agent, foe: Agent): void {
+    const v = a.k.v('voice'); if (!v) return;
+    for (const o of this.agents) {
+      if (o === a || o.k !== a.k || o.dead || !o.mind || this.dist(a, o) > 70 + v * 60) continue;
+      this.remember(o, 'danger', foe, -0.3, 0, 'told', a.id);
+      if (this.time - o.alarm > 14 && (o.why === 'sleep' || o.haste < 1 && o.why !== 'heard' && o.why !== 'eat')) { o.alarm = this.time; const away = Math.sign(wrap(o.x - foe.x, this.arena.w)) || 1; this.go(o, 'heard', o.x + away * 70, o.y, 1.15, 'move', foe); o.until = this.time + 1.6; }
+    }
+  }
+  /** Who saw it, and who loses someone. */
+  private witness(a: Agent, by?: Agent): void {
+    for (const o of this.agents) {
+      if (o === a || o === by || !o.mind || o.dead || o.k !== a.k) continue;
+      const d = this.dist(a, o), tie = o.mind.knows(a.id) ?? (o.id === a.mother && o.k.v('care') ? 'kin' : a.id === o.mother && o.size < 0.9 && o.k.v('care') ? 'kin' : undefined);
+      if (d > o.k.sight * (tie ? 3 : 1.4)) continue;
+      if (by) this.remember(o, 'danger', by, -0.7, 0, 'saw');
+      if (tie) { this.remember(o, 'loss', a, -0.9, a.id); this.mark(o, 'loss', false, a); if (o.mind.level >= 2 && !by && o.haste < 1.2) { this.go(o, 'mourn', a.x + this.side(o, a) * a.k.L * 0.5, a.y, 0.55, 'move', a); o.until = this.time + 7; } }
+    }
+  }
+  /** Nothing here, but it knows a place. */
+  private remembered(a: Agent): boolean {
+    if (!a.mind || a.k.body.fixed) return false;
+    const W = this.arena.w, m = a.mind.recall(this.time, (q) => (q.what === 'food' ? 1 - 0.8 * a.mind!.dread(q.x, q.y, W) : 0))[0];
+    if (!m) return false;
+    if (Math.hypot(wrap(m.x - a.x, W), m.y - a.y) < 34) { a.mind.drop(m); return false; }
+    this.go(a, 'recall', m.x, a.k.mode === 'walk' ? clamp(m.y, this.arena.floor(m.x) + 6, this.arena.bottom) : m.y, 0.6); a.about = m.who;
+    return true;
+  }
+  /** The young try out everything they will need. */
+  private playing(a: Agent, ma: Agent): boolean {
+    if (!a.mind || a.mind.level < 2) return false;
+    if (this.rng.chance(0.05) && ma.mind) { const m = ma.mind.mem.find((q) => q.what === 'food' || q.what === 'danger' || q.what === 'hurt'); if (m) a.mind.keep({ ...m, what: m.what === 'food' ? 'food' : 'danger', other: 0, at: this.time, from: 'told', by: ma.id, weight: 0.6 }, this.arena.w); }
+    if (a.why === 'play' && this.time < a.until + 1) return true;
+    const o = a.energy > 0.45 && this.rng.chance(0.3) ? this.nearest(a, (q) => q.k === a.k && q.size < 0.85, 90) ?? ma : undefined;
+    if (!o) return false;
+    this.go(a, 'play', o.x + (this.rng.chance(0.5) ? 1 : -1) * a.k.L * this.rng.range(0.6, 1.2), a.k.mode === 'walk' ? a.y : o.y + this.rng.range(-18, 18), 1.15, 'move', o); a.until = this.time + 0.8;
+    return true;
+  }
+  /** Free time: an enemy to keep away from, a friend to sit with, something new to look at. */
+  private minding(a: Agent): boolean {
+    const m = a.mind, k = a.k, now = this.time, W = this.arena.w;
+    if (!m || this.townsfolk.has(k.id)) return false;
+    if (a.why === 'avoid' && now < a.until) return true;
+    const foe = m.mem.find((q) => q.what === 'beaten'), big = foe && this.find(foe.other);
+    if (big && !big.dead && this.dist(a, big) < k.L * 2.2 && a.why !== 'avoid') { this.go(a, 'avoid', a.x + (Math.sign(wrap(a.x - big.x, W)) || 1) * k.L * 2.5, a.y, 0.7, 'move', big); a.until = now + 2.4; return true; }
+    if (m.level < 2 || a.energy < 0.6) return false;
+    if ((a.why === 'pal' || a.why === 'look') && a.haste > 0) {
+      const o = this.find(a.other);
+      if (!o || o.dead || o.gone) return false;
+      if (this.dist(a, o) < (k.L + o.k.L) * 0.55 + 10) { if (a.why === 'look') { m.seen.add(o.k.id); this.remember(a, 'odd', o, 0.25); this.mark(a, 'odd', false, o); } else this.remember(a, 'pal', o, 0.5, o.id); a.face = this.side(a, o) > 0 ? -1 : 1; this.stay(a, a.why, 'idle', 3 + this.rng.next() * 3, o); }
+      else if (now > a.until + 9) { m.seen.add(o.k.id); return false; } else { a.tx = o.x; if (k.mode !== 'walk') a.ty = o.y; }
+      return true;
+    }
+    // whoever rests side by side often enough is a friend
+    if (this.rng.chance(0.05 + 0.05 * m.temper.warm)) { const o = this.nearest(a, (q) => q.k === k && q.size >= 1 && !!q.mind && q.haste < 1, k.L * 2.2); if (o && !m.mem.some((q) => q.what === 'beaten' && q.other === o.id)) { const met = m.mem.find((q) => q.what === 'pal' && q.other === o.id); this.remember(a, 'pal', o, 0.35, o.id); this.remember(o, 'pal', a, 0.35, a.id); if (met && met.times === 3) { this.mark(a, 'pal', false, o); this.mark(o, 'pal', false, a); } } }
+    if (m.temper.warm > -0.2 && this.rng.chance(0.1)) { const q = m.recall(now, (z) => (z.what === 'pal' && z.times > 1 ? 1 : z.what === 'mate' ? 0.8 : 0))[0], o = q && this.find(q.other); if (o && !o.dead && !o.gone) { const d = this.dist(a, o); if (d > k.L * 1.6 && d < 420) { this.go(a, 'pal', o.x, o.y, 0.5, 'move', o); a.until = now; return true; } } }
+    if (m.temper.curious > 0 && this.rng.chance(0.12)) { const o = this.nearest(a, (q) => q.k !== k && !m.seen.has(q.k.id) && !k.fearedBy.has(q.k.id) && q.k.L > 16, k.sight * 1.6); if (o) { this.go(a, 'look', o.x, k.mode === 'walk' ? a.y : o.y, 0.5, 'move', o); a.until = now; return true; } }
+    return false;
+  }
+  /** What goes into the save with a followed animal. */
+  mindOf(a: Agent): MindSave | undefined {
+    return a.mind && { mem: a.mind.mem.map((m) => ({ ...m, x: Math.round(m.x), y: Math.round(m.y) })), life: a.mind.life.map((c) => ({ ...c })), seen: [...a.mind.seen], age: a.age / a.span, kids: a.kids, size: a.size, energy: a.energy, sex: a.sex, at: this.time };
   }
 
   // ---------------------------------------------------------------- moving

@@ -14,6 +14,7 @@ import { yearsAgo } from '../text/hebrew';
 import { FIRST_TITLE } from '../text/saga/firsts';
 import { PLAN_WORD } from '../text/saga/names';
 import { GROUPS, TRAIT, changeText, maxOf, notable } from '../text/saga/traits';
+import { becauseText, lifeStory, memories, musing, temperText, type Sky } from '../text/saga/mind';
 import { moodText, whyText } from '../text/saga/why';
 import { button, el, heading, text, toCanvas } from '../ui/kit';
 import type { Entry } from './save';
@@ -202,11 +203,34 @@ export function rosterBody(r: Roster, width: number, open: (id: number) => void,
   if (!all && r.list.length > 10 && more) kids.push(button({ label: 'עוד מינים', onTap: more }));
   return kids;
 }
+const thoughtLine = (t: string, width: number): HTMLElement => el('div', 'thought', text(t || '...', 'warm', width - 12));
+/** Inside the head: who it is, what it remembers, and the life behind it. Called again and again while the card is open. */
+export function mindLines(a: Agent, stage: Stage, width: number): Node[] {
+  if (!a.mind) return a.k.body.fixed ? [] : [text('אין לו עצבים, ולכן אין לו מה לזכור. הוא מגיב, וזה הכול.', 'soft', width)];
+  const who = temperText(a), mem = memories(a, stage.time), kids: Node[] = [];
+  if (who) kids.push(heading('cell', 'מי הוא', width - 22), text(`${who}.`, 'body', width));
+  kids.push(heading('star', 'מה הוא זוכר', width - 22));
+  if (!mem.length) kids.push(text(a.mind.level === 1 ? 'יש לו עצבים ואין לו מוח: מה שעבר, כמעט עבר.' : 'עוד אין לו מה לזכור.', 'soft', width));
+  for (const m of mem) { const bar = el('div', `clear${m.good ? ' good' : ''}`, el('div')); (bar.firstChild as HTMLElement).style.height = `${Math.round(m.clear * 100)}%`; kids.push(el('div', 'memory', bar, text(m.text, m.clear < 0.3 ? 'soft' : 'body', width - 14))); }
+  kids.push(heading('news', 'חייו עד עכשיו', width - 22), text(lifeStory(a), 'body', width));
+  return kids;
+}
+/** Its own people on this stage: parent, mate, children, friends. */
+export function kinOf(a: Agent, stage: Stage): { a: Agent; tie: string }[] {
+  const out: { a: Agent; tie: string }[] = [], put = (id: number, tie: string): void => { const o = id ? stage.find(id) : undefined; if (o && !o.dead && !o.gone && o !== a && !out.some((q) => q.a === o)) out.push({ a: o, tie }); };
+  put(a.mother, 'ההורה');
+  for (const m of a.mind?.mem ?? []) if (m.what === 'mate') put(m.other, a.sex ? 'בן הזוג' : 'בת הזוג');
+  for (const o of stage.agents) if (o.mother === a.id) put(o.id, o.size < 0.8 ? 'צאצא קטן' : 'צאצא');
+  for (const m of a.mind?.mem ?? []) if (m.what === 'pal' && m.times > 1) put(m.other, 'חבר'); else if (m.what === 'beaten') put(m.other, 'יריב');
+  return out.slice(0, 4);
+}
 /** Live part of a creature's card; called again and again while it is open. */
-export function agentLines(a: Agent, stage: Stage, tick: number, width: number): Node[] {
-  const mood = moodText(a), ticks = Math.max(a.born ? tick - a.born : 0, Math.round((a.age / a.span) * lifeTicks(a.k)));
+export function agentLines(a: Agent, stage: Stage, tick: number, width: number, sky: Sky): Node[] {
+  const cause = becauseText(a, stage), mood = moodText(a), ticks = Math.max(a.born ? tick - a.born : 0, Math.round((a.age / a.span) * lifeTicks(a.k)));
   return [
     text(whyText(a, stage), a.why === 'flee' || a.why === 'chase' || a.dead ? 'warm' : 'title', width),
+    ...(cause ? [text(cause, 'body', width)] : []),
+    ...(a.mind && !a.dead ? [thoughtLine(musing(a, stage, sky), width)] : []),
     text(mood.text, mood.tone, width), meter(a.dead ? 0 : a.energy, a.energy < 0.3 ? 'coral' : a.energy > 0.7 ? 'mint' : 'ember'),
     text(`${a.size < 0.85 ? 'צעיר' : a.age > a.span * 0.8 ? 'זקן' : 'בוגר'}, בן ${span(ticks)}`, 'body', width),
     text(a.kids ? `צאצאים: ${a.kids}` : 'עוד אין לו צאצאים', 'soft', width),

@@ -1,3 +1,4 @@
+import type { Friend } from './save';
 import { Container } from 'pixi.js';
 import type { RenderTexture } from 'pixi.js';
 import { clamp, lerp, smooth } from '../art/bitmap';
@@ -87,7 +88,7 @@ export class Director {
   /** What the creatures around us just did. */
   onNotes: (notes: Note[]) => void = () => {};
   /** Someone we follow, by species and by the number on its card. */
-  friends: { species: number; id: number; cell: number }[] = [];
+  friends: Friend[] = [];
   /** Time stands still: nobody on the stage moves. */
   halted = false;
   sky = { night: false, rain: false };
@@ -190,7 +191,7 @@ export class Director {
   }
   /** Friends who live here step back on the stage as themselves. */
   private join(s: Stage): void {
-    for (const f of this.friends) { if (f.cell !== this.spot?.cell || s.find(f.id)) continue; const k = s.kinds.find((q) => q.id === f.species); if (k) s.adopt(k, f.id); }
+    for (const f of this.friends) { if (f.cell !== this.spot?.cell || s.find(f.id)) continue; const k = s.kinds.find((q) => q.id === f.species); if (k) s.adopt(k, f.id, f.mind); }
   }
   get here(): PlaceReport | undefined {
     return this.spot && this.place?.spot.cell === this.spot.cell ? this.place : undefined;
@@ -382,6 +383,13 @@ export class Director {
       const q = Math.hypot(dx, a.y - up - y) - L * 0.42 + (a.k.mode === 'fixed' ? 6 : 0);
       if (q < d) { d = q; best = a; }
     }
+    return best;
+  }
+  /** Who stands nearest to the middle of the picture. */
+  nearest(ok: (a: Agent) => boolean): Agent | undefined {
+    const s = this.shown, v = this.view, x = v.z > 3.5 ? v.px : v.fx, y = v.z > 3.5 ? v.py : v.fy;
+    let best: Agent | undefined, d = Math.min(this.w, this.h) * 0.5;
+    for (const a of s?.agents ?? []) { if (a.fade > 0.5 || !ok(a)) continue; const q = Math.hypot(a.x - x - Math.round((a.x - x) / s!.arena.w) * s!.arena.w, a.y - y); if (q < d) { d = q; best = a; } }
     return best;
   }
   /** What is under a finger? */
