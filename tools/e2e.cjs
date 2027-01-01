@@ -135,7 +135,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // life: see it, follow one, skip ahead, and find it all again after a reload
     const life = () => p.evaluate(() => lw.life());
     await p.evaluate(async () => { const c = await lw.home(); lw.director.flyTo(c.lat, c.lon, 4); });
-    await p.waitForFunction(() => lw.director.goal === 4 && Math.abs(lw.director.view.z - 4) < 0.01 && lw.director.cast.length > 0, null, { timeout: 60000 });
+    await p.waitForFunction(() => lw.director.goal === 4 && Math.abs(lw.director.view.z - 4) < 0.01 && lw.director.stages.reduce((n, s) => n + s.agents.length, 0) > 0, null, { timeout: 60000 });
     // sent to an exact place beside a chimney: land there, and stay there when going closer
     const beside = await p.evaluate(() => {
       const c = lw.cells, d = lw.director, sea = [...c.lat.keys()].filter((i) => c.elev[i] < 0), vents = sea.filter((i) => d.ventAt(i) >= 0);
@@ -149,17 +149,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       ok(at === beside, `flying to an exact place beside a chimney lands there (level ${z}: ${at}, asked ${beside})`);
     }
     await p.evaluate(async () => { const c = await lw.home(); lw.director.flyTo(c.lat, c.lon, 4); });
-    await p.waitForFunction(() => lw.director.goal === 4 && Math.abs(lw.director.view.z - 4) < 0.01 && lw.director.cast.length > 0, null, { timeout: 60000 });
-    ok(true, `cells on stage: ${await p.evaluate(() => lw.director.cast.length)}`);
-    await p.evaluate(() => lw.cellSheet(lw.director.cast.find((a) => a.anim !== 'die')));
-    await press('ללוות אותו'); await sleep(600);
+    await p.waitForFunction(() => lw.director.goal === 4 && Math.abs(lw.director.view.z - 4) < 0.01 && lw.director.stages.reduce((n, s) => n + s.agents.length, 0) > 0, null, { timeout: 60000 });
+    ok(true, `living things on stage: ${await p.evaluate(() => lw.director.stages.reduce((n, s) => n + s.agents.length, 0))}`);
+    await p.evaluate(() => lw.agentSheet(lw.director.stages.flatMap((s) => s.agents).find((a) => !a.dead && !a.gone)));
+    await press('ללוות'); await sleep(600);
     await p.evaluate(() => lw.saveNow());
     const followed = (await life()).kept;
     await p.reload(); await ready(); await sleep(1500);
     ok(followed.length === 1 && (await life()).kept.join() === followed.join(), `the followed cell is still followed (${followed})`);
     await p.evaluate(() => lw.skip(2e6));
     await p.waitForFunction(() => !document.querySelector('.veil') && document.querySelector('.sheet'), null, { timeout: 60000 });
-    ok(await hasText('מה קרה בינתיים'), 'a skip ends with its story');
+    ok(await hasText('מה קרה בינתיים') && await p.evaluate(() => document.querySelectorAll('.sheet [role=text]').length > 3 && !/[{}]|undefined/.test([...document.querySelectorAll('.sheet [role=text]')].map((e) => e.getAttribute('aria-label')).join(' '))), 'a skip ends with its story');
+    await p.screenshot({ path: path.join(work, 'era.png') });
     await press('סגור'); await p.evaluate(() => lw.saveNow());
     const told = (await life()).chronicle;
     await p.reload(); await ready();

@@ -19,7 +19,7 @@ export interface Village { id: number; cell: number; name: string; founded: numb
 export type DeedKind = 'gift' | 'quarrel' | 'court' | 'wed' | 'jealous' | 'born' | 'died' | 'taken' | 'theft' | 'caught' | 'peace' | 'lead' | 'feud' | 'village' | 'empty' | 'skill' | 'people' | 'lost' | 'grief' | 'joke';
 export interface Deed { tick: number; kind: DeedKind; a: number; b: number; c: number; village: number; over?: string; gap?: number; hunter?: number; skill?: Skill; w: number }
 interface Secret { a: number; b: number; over: string; tick: number; due: number }
-export interface People { species: number; since: number; name: string; open: string[]; close: string[]; villages: Village[]; persons: Person[]; legends: Person[]; deeds: Deed[]; lead: number; skills: Partial<Record<Skill, number>>; next: number; secrets: Secret[]; gone: number; style: number; wet?: boolean }
+export interface People { species: number; since: number; name: string; open: string[]; close: string[]; villages: Village[]; persons: Person[]; legends: Person[]; deeds: Deed[]; lead: number; skills: Partial<Record<Skill, number>>; next: number; secrets: Secret[]; gone: number; style: number; wet?: boolean; /** who lived here before them, if anyone */ older?: string }
 export interface FolkState { list: People[]; rng: [number, number, number, number]; watch: number }
 
 const OPEN = ['קו', 'שא', 'טי', 'מו', 'נה', 'רו', 'לי', 'זו', 'גא', 'דו', 'פי', 'חו', 'סה', 'יו', 'בא', 'אה', 'תמ', 'ער', 'קר', 'שמ'];
@@ -40,11 +40,17 @@ export class Folks {
   /** Long ages: villages follow the numbers, skills are found and lost. */
   age(years: number): void {
     const bio = this.w.bio;
-    for (const sp of bio.s.species) if (this.lv(sp, 'speech') && sp.total > 0.3 && !this.s.list.some((p) => p.species === sp.id && p.gone < 0)) this.wake(sp);
+    for (const sp of bio.s.species) if (this.lv(sp, 'speech') && sp.total > 0.3 && !this.s.list.some((p) => p.species === sp.id && p.gone < 0)) {
+      // the first words come as soon as a body can say them; after a fall it takes long until someone names himself again
+      const before = this.s.list.some((p) => p.species === sp.id);
+      if (!before || this.rng.next() < 1 - Math.exp(-years / 1_500_000)) this.wake(sp);
+    }
     for (const p of this.s.list) {
       if (p.gone >= 0) continue;
       const sp = bio.find(p.species);
-      if (!sp || sp.died >= 0) { p.gone = this.tick; for (const v of p.villages) if (v.lost < 0) v.lost = this.tick; this.deed(p, { kind: 'lost', village: p.villages[0]?.id ?? 0, w: 1 }); p.persons = []; continue; }
+      // a body can speak for a hundred million years, but no people keeps its name that long
+      const old = (this.tick - p.since) / YEAR, tired = years > 1000 && old > 40_000 && this.rng.next() < 1 - Math.exp(-years / (1_200_000 * (1 + Object.keys(p.skills).length * 0.4)));
+      if (!sp || sp.died >= 0 || tired) { p.gone = this.tick; for (const v of p.villages) if (v.lost < 0) v.lost = this.tick; this.deed(p, { kind: 'lost', village: p.villages[0]?.id ?? 0, w: p === this.s.list[0] ? 1 : 0.75 }); p.persons = []; continue; }
       this.settle(p, sp);
       for (const [k, odds, needs] of SKILLS) if (!p.skills[k] && needs.every((q) => p.skills[q]) && (k !== 'boats' || p.wet || this.byWater(p))) {
         const pop = p.villages.reduce((a, v) => a + (v.lost < 0 ? v.size : 0), 0), push = (odds * (1 + this.lv(sp, 'tools')) * this.lv(sp, 'brain') * Math.log10(1 + pop)) / 9;
@@ -61,14 +67,20 @@ export class Folks {
     while (open.length < 7) { const q = r.pick(OPEN); if (!open.includes(q)) open.push(q); }
     while (close.length < 5) { const q = r.pick(CLOSE[0]); if (!close.includes(q)) close.push(q); }
     const p: People = { species: sp.id, since: this.tick, name: '', open, close, villages: [], persons: [], legends: [], deeds: [], lead: 0, skills: {}, next: 1, secrets: [], gone: -1, style: r.int(0, 4) };
-    p.name = `בני ${r.pick(open)}${r.pick(close)}`;
+    for (let i = 0; i < 20 && (!p.name || this.s.list.some((q) => q.name === p.name)); i++) p.name = `בני ${r.pick(open)}${r.pick(close)}`;
+    const older = [...this.s.list].reverse().find((q) => q.species === sp.id);
+    if (older) { p.older = older.name; p.style = r.chance(0.6) ? older.style : p.style; }
+    const first = !this.s.list.length;
     this.s.list.push(p);
+    // the first people, the living and the last to fall are kept; the rest is sand
+    const fallen = this.s.list.filter((q, i) => i && q.gone >= 0);
+    if (fallen.length > 24) { const drop = new Set(fallen.sort((a, b) => Object.keys(b.skills).length - Object.keys(a.skills).length || b.gone - a.gone).slice(20)); this.s.list = this.s.list.filter((q) => !drop.has(q)); }
     const cell = this.w.bio.home(sp);
     p.wet = this.w.elev[cell]! <= 0;
     const v = this.found(p, cell, 0);
     p.persons = this.crowd(p, v);
     this.elect(p, true);
-    this.deed(p, { kind: 'people', a: p.lead, village: v.id, w: 1 });
+    this.deed(p, { kind: 'people', a: p.lead, village: v.id, w: first ? 1 : 0.8 });
   }
   private found(p: People, cell: number, from: number): Village {
     const r = this.rng;

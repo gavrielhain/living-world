@@ -10,7 +10,7 @@ describe('text', () => {
   it('the typeface can draw every string in the app', () => {
     // every quoted Hebrew string in the source; code inside ${…} is read as code of its own
     const parts = (src: string): string[] => { const out: string[] = []; for (let hit = true; hit;) { hit = false; src = src.replace(/\$\{([^{}]*)\}/g, (_, code: string) => { hit = true; out.push(code); return ''; }); } return [src, ...out]; };
-    const ui = ['main', 'director', 'life-ui', 'narrator'].flatMap((f) => parts(readFileSync(`src/app/${f}.ts`, 'utf8'))).flatMap((t) => [...t.matchAll(/(['`"])((?:(?!\1)[^\n])*[א-ת](?:(?!\1)[^\n])*)\1/g)].map((m) => m[2]!.replace(/\\n/g, ''))).filter((t) => !t.includes('(אותו שם') && !/[<>_`[\]]|=>/.test(t)); // the hint drawn by the browser
+    const ui = ['main', 'director', 'life-ui', 'folk-ui', 'narrator'].flatMap((f) => parts(readFileSync(`src/app/${f}.ts`, 'utf8'))).flatMap((t) => [...t.matchAll(/(['`"])((?:(?!\1)[^\n])*[א-ת](?:(?!\1)[^\n])*)\1/g)].map((m) => m[2]!.replace(/\\n/g, ''))).filter((t) => !t.includes('(אותו שם') && !/[<>_`[\]]|=>/.test(t)); // the hint drawn by the browser
     expect(ui.length).toBeGreaterThan(60);
     const all = [...allPlaceText(), ...RELEASES.flatMap((r) => r.notes), ...ui, 'קרח: 40% -12° 3,800'];
     const missing = new Set(all.flatMap((t) => [...t]).filter((c) => c !== ' ' && !hasGlyph(c)));

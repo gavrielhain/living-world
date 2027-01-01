@@ -1,5 +1,5 @@
 import { bodyOf, catches, tempAt, type Body } from './body';
-import { COUNT, FIRST, T, diff, mutate, planOf, rank, type Change, type Genome, type Plan, type Trait } from './traits';
+import { COUNT, FIRST, T, diff, mutate, planOf, rank, valid, type Change, type Genome, type Plan, type Trait } from './traits';
 import { Rng } from './rng';
 import type { World } from './world';
 
@@ -125,6 +125,7 @@ export class Biota {
   private readonly swing: Float32Array;
   private readonly wave: Float32Array;
   private readonly shade: Float32Array; // share of surface light that reaches the floor
+  readonly tide: Float32Array; // shallow places that lie bare twice a day
   readonly rich: Float32Array; // minerals: shores and shallow seas are generous
   readonly slots: (Species | undefined)[] = new Array(KINDS).fill(undefined);
   readonly bodies: (Body | undefined)[] = new Array(KINDS).fill(undefined);
@@ -139,9 +140,10 @@ export class Biota {
   private readonly hunted = new Float32Array(SLOTS + 1);
   private readonly pool = new Float32Array(5);
   private readonly want = new Float32Array(5);
+  private readonly shore: number[] = []; // where the tide comes and goes: no two days alike, and the door to the land
   private readonly rng: Rng;
   private made = 0; // oxygen made in the last step
-  private lit = 0;
+  private readonly bright = new Float32Array(3);
   private brew = 3.3; // the young planet cooks less and less soup
   events: LifeEvent[] = [];
 
@@ -156,6 +158,7 @@ export class Biota {
     this.wave = new Float32Array(n);
     this.shade = new Float32Array(n);
     this.rich = new Float32Array(n);
+    this.tide = new Float32Array(n);
     for (let c = 0; c < n; c++) {
       const d = -w.elev[c]!;
       this.sea[c] = d > 0 ? 1 : 0;
@@ -166,6 +169,7 @@ export class Biota {
       this.swing[c] = 0.2 + Math.min(1, Math.abs(w.lat[c]!) / 1.2);
       let shore = 0;
       for (let k = 0; k < 6; k++) { const q = this.near[c * 6 + k]!; if (q >= 0 && w.elev[q]! > 0 !== w.elev[c]! > 0) shore++; }
+      this.tide[c] = d > 0 && shore && d < 260 ? 0.55 + 0.15 * Math.min(3, shore) : 0;
       this.shade[c] = d > 0 ? Math.exp(-d / 130) : 1;
       this.wave[c] = d > 0 ? 0.3 + 0.7 * Math.exp(-d / 120) : 0;
       this.rich[c] = d > 0 ? 0.28 + 0.5 * Math.exp(-d / 300) + Math.min(0.4, shore * 0.1) : 0.5 + Math.min(0.3, shore * 0.1);
@@ -176,6 +180,7 @@ export class Biota {
       this.vent[c] = Math.max(this.vent[c]!, 0.55 + 0.45 * q.power);
       for (let k = 0; k < 6; k++) { const o = this.near[c * 6 + k]!; if (o >= 0 && this.sea[o]) this.vent[o] = Math.max(this.vent[o]!, 0.16 * q.power); }
     }
+    for (let c = 0; c < n; c++) if (this.tide[c]) this.shore.push(c);
     this.rng = new Rng(w.state.rng);
     for (const sp of s.species) this.seat(sp);
   }
@@ -218,8 +223,16 @@ export class Biota {
     this.eats[i] = a.hunt + a.graze + a.filter > 0 ? 1 : any;
   }
   add(genome: Genome, parent: number, changes: Change[], cell: number, why: Why): Species | null {
-    const slot = this.slots.indexOf(undefined);
-    if (slot < 0) return null;
+    let slot = this.slots.indexOf(undefined);
+    if (slot < 0) {
+      // a full world: the rarest kind that had its chance gives way
+      let least: Species | undefined;
+      for (const q of this.s.species) if (q.id !== parent && q.total < 4 && this.w.state.tick - q.born > 4e6 * 525600 && (!least || q.total < least.total)) least = q;
+      if (!least) return null;
+      this.clear(least);
+      slot = least.slot;
+      this.bury(least, 'crowd', -1);
+    }
     const sp: Species = { id: this.s.next++, slot, parent, genome, type: genome, changes, why, edits: [], born: this.w.state.tick, cell, total: 0, peak: 0, most: 0, spread: 0, died: -1, name: '', note: 0 };
     this.s.species.push(sp);
     this.seat(sp);
@@ -244,7 +257,8 @@ export class Biota {
     let f = b.temp[tempAt(this.warmth(c, b.float))]!;
     if (sea) {
       if (b.float < 2) f *= PRESS[b.float ? 1 : 0]![Math.abs(this.depth[c]! - b.press)]!;
-      if (b.land) f *= b.plan === 'tree' ? 0.04 : b.plan === 'fern' ? 0.16 : b.both ? 0.88 : b.size > 4 ? 0.35 : 0.7; // pipes and waxed leaves drown
+      f *= b.wet;
+      if (b.land) { const t = this.tide[c]!; f *= b.plan === 'tree' ? 0.04 : b.plan === 'fern' ? 0.16 : b.both ? 0.88 + 0.1 * t : b.size > 4 ? 0.35 : b.thin ? 0.7 + 0.28 * t : 0.7; } // pipes and waxed leaves drown
     } else if (!b.land) f *= 0.05;
     else if (b.both) f *= 0.8; // at home in both, best in neither
     return f;
@@ -266,7 +280,8 @@ export class Biota {
       p[3] = 0;
       p[4] = sky * (0.12 + wet) * (0.5 + this.rich[c]!) * 5 * (1 - ice) * warm;
     }
-    this.lit = sea ? this.shade[c]! : 1;
+    const low = sea ? this.shade[c]! : 1; // light at the floor, half way up, and at the top
+    this.bright[0] = low; this.bright[1] = Math.sqrt(low); this.bright[2] = 1;
   }
   /** How well a pigment drinks the light of this depth. */
   private tint(b: Body, c: number): number {
@@ -281,7 +296,8 @@ export class Biota {
     const open = sea ? (b.float > 1 ? 0.35 : 0.3 * this.shade[c]!) : 1;
     const uv = b.uv * open * (1 - shield) * (1 - 0.35 * st.air.haze) * (1 - ice) * this.sun[c]!;
     const cold = b.cold * ice * (b.float > 1 || !sea ? 1.5 : 0.5);
-    const dry = sea ? 0 : b.dry * (1.12 - Math.min(1, st.wet[c]! * 1.5)) + b.gasp + (b.land ? 0 : 0.5);
+    const bare = sea ? 0.19 * this.tide[c]! * b.bare * (b.float > 1 ? 0.5 : 1) * (1 - ice) : 0; // low tide
+    const dry = sea ? bare : b.dry * (1.12 - Math.min(1, st.wet[c]! * 1.5)) + b.gasp + (b.land ? 0 : 0.5);
     const wash = sea ? b.wash * this.wave[c]! * (b.float > 1 ? 0.4 : 1) : 0;
     const lean = b.lean * this.swing[c]!;
     // air is poison to those who never learned to use it; hot vents and deep mud stay airless for long
@@ -319,7 +335,7 @@ export class Biota {
         const q = B * f;
         want[0]! += q * b.gas; want[1]! += q * b.soup; want[2]! += q * b.dead;
         if (b.light) want[b.float ? 3 : 4]! += q * b.light * b.tall * this.tint(b, c);
-        if (eats[i]) { const row = i * KINDS, h = q * (1 - b.eyed * (1 - this.lit) * 0.6); for (let j = 0; j < m; j++) { const e = E[row + ids[at + j]!]!; if (e) hunted[j]! += h * e; } }
+        if (eats[i]) { const row = i * KINDS, h = q * (1 - b.eyed * (1 - this.bright[b.float]!) * 0.6); for (let j = 0; j < m; j++) { const e = E[row + ids[at + j]!]!; if (e) hunted[j]! += h * e; } }
       }
       const s0 = pool[0]! / (HOLD + want[0]!), s1 = pool[1]! / (HOLD + want[1]!), s2 = pool[2]! / (HOLD + want[2]!);
       let lost = 0;
@@ -331,7 +347,7 @@ export class Biota {
         const L = b.light ? (b.light * this.tint(b, c) * pool[li]!) / (HOLD * 1.3 + want[li]! / b.tall) : 0;
         I += L;
         let P = 0;
-        if (eats[i]) { const row = i * KINDS; for (let j = 0; j < m; j++) { const e = E[row + ids[at + j]!]!; if (e) P += (e * PREY * mass[at + j]!) / (0.35 + hunted[j]!); } P *= b.eat * (1 - b.eyed * (1 - this.lit) * 0.6); }
+        if (eats[i]) { const row = i * KINDS; for (let j = 0; j < m; j++) { const e = E[row + ids[at + j]!]!; if (e) P += (e * PREY * mass[at + j]!) / (0.35 + hunted[j]!); } P *= b.eat * (1 - b.eyed * (1 - this.bright[b.float]!) * 0.6); }
         I = f * (I + P) * this.breath(b, c);
         const gain = (1.25 * I) / (1 + I * 0.9);
         if (b.split) made += B * f * L;
@@ -415,7 +431,7 @@ export class Biota {
     const L: Ledger = { gas: 0, soup: 0, dead: 0, light: 0, prey: 0, cost: 0, uv: 0, cold: 0, dry: 0, wash: 0, lean: 0, air: 0, hunted: 0, crowd: 0, hunter: -1, rival: -1, food: -1, net: 0 };
     this.feed(c);
     const want = [0, 0, 0, 0, 0], p = this.pool;
-    const li = b.float ? 3 : 4, mine = this.suit(b, c), dark = 1 - b.eyed * (1 - this.lit) * 0.6;
+    const li = b.float ? 3 : 4, mine = this.suit(b, c), dark = 1 - b.eyed * (1 - this.bright[b.float]!) * 0.6;
     const kin = self >= 0 ? this.bodies[self] : undefined;
     let threat = 0, worst = 0, P = 0, bite = 0;
     const rivals: [number, number[]][] = [];
@@ -426,11 +442,11 @@ export class Biota {
       if (o.light) w[o.float ? 3 : 4] = q * o.light * o.tall * this.tint(o, c);
       for (let z = 0; z < 5; z++) want[z]! += w[z]!;
       rivals.push([i, w]);
-      if (i !== self && this.eats[i]) { const e = (self >= 0 && b === kin ? this.E[i * KINDS + self]! : catches(o, b)) * q * (1 - o.eyed * (1 - this.lit) * 0.6); threat += e; if (e > worst) { worst = e; L.hunter = i; } }
+      if (i !== self && this.eats[i]) { const e = (self >= 0 && b === kin ? this.E[i * KINDS + self]! : catches(o, b)) * q * (1 - o.eyed * (1 - this.bright[o.float]!) * 0.6); threat += e; if (e > worst) { worst = e; L.hunter = i; } }
     }
     if (b.hunt + b.graze + b.filter > 0) for (let k = 0; k < m; k++) {
       const i = ids[at + k]!;
-      if (b === kin && i === self) continue;
+      if (i === self) continue; // nobody is tested by eating its own family
       const e = b === kin ? this.E[self * KINDS + i]! : catches(b, this.bodies[i]!);
       if (!e) continue;
       let H = 0;
@@ -469,10 +485,12 @@ export class Biota {
   /** Mistakes in copying. Each is tested where it happened, by the same arithmetic as everyone else. */
   private evolve(years: number): void {
     const s = this.s, rng = this.rng, { count, ids, mass } = s;
-    let tries = (years / AGE_YEARS) * 60 * s.pace;
+    let tries = (years / AGE_YEARS) * 110 * s.pace;
     tries = Math.floor(tries) + (rng.next() < tries % 1 ? 1 : 0);
     for (let z = 0; z < tries; z++) {
       let c = -1;
+      // restless places try more: one change in six is tested where the tide comes and goes
+      if (this.shore.length && rng.next() < 0.17) { const o = this.shore[(rng.next() * this.shore.length) | 0]!; if (count[o]) c = o; }
       for (let q = 0; q < 12 && c < 0; q++) { const o = (rng.next() * this.n) | 0; if (count[o]) c = o; }
       if (c < 0) { const any = s.species[(rng.next() * s.species.length) | 0]; if (!any) return; c = this.seenN[any.slot] ? this.seen[any.slot * 6]! : any.cell; if (!count[c]) continue; }
       const at = c * SLOTS, k = (rng.next() * count[c]!) | 0, slot = ids[at + k]!, sp = this.slots[slot]!;
@@ -493,7 +511,12 @@ export class Biota {
         const net = this.ledger(body, o, -1).net;
         if (net > 0.03 && net > doorNet) { doorNet = net; door = o; }
       }
-      if (door >= 0) { this.found(sp, made, door, 0.05, Biota.gain(this.ledger(body, door, -1), this.ledger(old, door, -1))); continue; }
+      if (door >= 0) {
+        // the bladder that held it up in the water is the lung it breathes with on the shore
+        if (!this.sea[door] && made.genome[T.float] && body.size > 3) { made.genome[T.float] = 0; if (!valid(made.genome)) continue; made.changes = diff(sp.genome, made.genome); }
+        this.found(sp, made, door, 0.05, Biota.gain(this.ledger(body, door, -1), this.ledger(old, door, -1)));
+        continue;
+      }
       const looks = made.changes.every((q) => q.gene === 'hue' || q.gene === 'tone' || q.gene === 'pattern');
       if (looks) {
         if (rng.next() < 0.3) this.take(sp, made);
@@ -507,7 +530,8 @@ export class Biota {
       const diet = (x: Ledger): number => { const a = [x.gas, x.soup, x.dead, x.light, x.prey]; return a.indexOf(Math.max(...a)); };
       const other = diet(A) !== diet(B) || body.float !== old.float || body.land !== old.land || planOf(made.genome) !== planOf(sp.genome);
       if (!other && sum / cnt > 0.002 && low > -0.01 && rng.next() < 0.72) this.take(sp, made);
-      else if (edge > 0.012) this.found(sp, made, c, Math.min(0.3, mass[at + k]! * 0.25), Biota.gain(A, B));
+      // among the very small, where hundreds already share the sea, most changes stay inside the family
+      else if (edge > 0.012 && (body.size > 4 || s.species.length < 130 || rng.next() > (s.species.length - 130) / 90)) this.found(sp, made, c, Math.min(0.3, mass[at + k]! * 0.25), Biota.gain(A, B));
     }
   }
   /** The whole species changes. */
@@ -541,6 +565,8 @@ export class Biota {
     this.seenN[kid.slot] = 1;
     kid.total = amount;
   }
+  /** Whoever is left of a species, everywhere. */
+  private clear(sp: Species): void { const { count, ids } = this.s; for (let c = 0; c < this.n; c++) for (let k = count[c]! - 1, at = c * SLOTS; k >= 0; k--) if (ids[at + k] === sp.slot) this.drop(c, k); }
   private bury(sp: Species, end: Why, by: number, quiet = false): void {
     const s = this.s;
     sp.died = this.w.state.tick;

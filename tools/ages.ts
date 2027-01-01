@@ -11,16 +11,17 @@ for (const seed of args) {
   const w = World.create(seed), t0 = Date.now();
   w.bio.s.pace = pace;
   const steps = end * 2, at = (tick: number): number => Math.round(tick / 525600 / 1e6);
-  let early = 0, rules = 0, hold = 0, longest = 0, last = 0;
+  let early = 0, ways = 0, rules = 0, dyings = 0, hold = 0, longest = 0, last = 0;
   const marks = new Set([100, 300, 500, 1000, 1500, 2000, 2500, 3000, 3500, 3800]);
   const firsts: string[] = [], other: string[] = [], series: number[] = [];
   for (let i = 1; i <= steps; i++) {
     w.age(500000);
     for (const e of w.bio.events.splice(0)) {
+      if (e.kind === 'dying') dyings++;
       if (e.kind === 'first') firsts.push(`${e.key}@${at(e.tick)}`);
       else if (e.kind === 'rule') { rules++; longest = Math.max(longest, i - hold); hold = i; } else if (e.kind === 'dying' || e.kind === 'meteor' || e.kind === 'rust' || e.kind === 'oxygen' || e.kind === 'landfall' || e.kind === 'green') other.push(`${e.kind}${e.key ?? ''}@${at(e.tick)}`);
     }
-    if (i === 600) early = w.bio.kinds();
+    if (i === 600) { early = w.bio.kinds(); ways = new Set(w.bio.s.species.filter((q) => q.total > 0.5).map((q) => { const c = w.bio.home(q), L = w.bio.ledger(w.bio.bodies[q.slot]!, c, q.slot, w.bio.amount(c, q.slot)); return (['gas', 'soup', 'dead', 'light', 'prey'] as const).reduce((a, k) => (L[k] > L[a] ? k : a), 'gas' as 'gas' | 'soup' | 'dead' | 'light' | 'prey'); })).size; }
     if (i % 200 === 0) series.push(w.bio.kinds());
     if (!table && marks.has(i / 2)) {
       const plans: Record<string, number> = {};
@@ -37,6 +38,6 @@ for (const seed of args) {
   const animal = w.bio.s.firsts.filter((q) => q.key === 'nerves' || q.key === 'eye').length;
   const land = ['landfilm', 'fern', 'tree', 'landbug', 'beast'].map(f).filter((q) => q >= 0);
   const plants = ['fern', 'tree'].map(f).filter((q) => q >= 0), beasts = ['landbug', 'beast'].map(f).filter((q) => q >= 0), folk = w.state.folk.list;
-  if (table) console.log(JSON.stringify({ seed, early, landplant: plants.length ? at(Math.min(...plants)) : '-', landanimal: beasts.length ? at(Math.min(...beasts)) : '-', village: folk.some((p) => p.villages.length) ? at(Math.min(...folk.filter((p) => p.villages.length).map((p) => p.since))) : '-', peoples: folk.length, living: folk.filter((p) => p.gone < 0).length, dry: folk.filter((p) => !p.wet).length, ashore: w.bio.s.species.filter((q) => q.total > 0.5 && ['bug', 'snail', 'worm', 'beast', 'flyer', 'folk'].includes(planOf(q.genome)) && w.elev[w.bio.home(q)]! > 0).length, villages: folk.reduce((a, p) => a + p.villages.filter((v) => v.lost < 0).length, 0), body: yes('body'), nerves: animal ? yes('nerves') : '-', eye: yes('eye'), land: land.length ? at(Math.min(...land)) : '-', beast: yes('beast'), brain: yes('brain'), tools: yes('tools'), speech: yes('speech'), kinds: w.bio.kinds(), series, rules, longest: longest / 2, o2: +w.state.air.oxygen.toFixed(3), sec: Math.round((Date.now() - t0) / 1000) }));
+  if (table) console.log(JSON.stringify({ seed, early, ways, wings: yes('wings'), flower: yes('flower'), dyings, landplant: plants.length ? at(Math.min(...plants)) : '-', landanimal: beasts.length ? at(Math.min(...beasts)) : '-', village: folk.some((p) => p.villages.length) ? at(Math.min(...folk.filter((p) => p.villages.length).map((p) => p.since))) : '-', peoples: folk.length, living: folk.filter((p) => p.gone < 0).length, dry: folk.filter((p) => !p.wet).length, ashore: w.bio.s.species.filter((q) => q.total > 0.5 && ['bug', 'snail', 'worm', 'beast', 'flyer', 'folk'].includes(planOf(q.genome)) && w.elev[w.bio.home(q)]! > 0).length, villages: folk.reduce((a, p) => a + p.villages.filter((v) => v.lost < 0).length, 0), body: yes('body'), nerves: animal ? yes('nerves') : '-', eye: yes('eye'), land: land.length ? at(Math.min(...land)) : '-', beast: yes('beast'), brain: yes('brain'), tools: yes('tools'), speech: yes('speech'), kinds: w.bio.kinds(), series, rules, longest: longest / 2, o2: +w.state.air.oxygen.toFixed(3), sec: Math.round((Date.now() - t0) / 1000) }));
   else console.log(`== ${seed} ${firsts.join(' ')}\n   ${other.join(' ')}\n   rules ${rules} longest ${longest / 2}M  ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 }

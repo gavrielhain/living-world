@@ -161,8 +161,9 @@ export class Teller {
     const first = (r.found?.kind === 'first' && firsts.find((e) => e.key === r.found!.key)) || [...firsts].sort((a, b) => (RANK[b.key!] ?? 8) - (RANK[a.key!] ?? 8))[0];
     type Plot = 'people' | 'first' | 'fall' | 'usurp' | 'dynasty';
     const last = this.s.shapes.slice(-3), fresh = (p: string, v: number): number => v * (last.includes(p) ? 0.55 : 1);
+    const newborn = folks.some((f) => f.deed.kind === 'people' && !f.people.older && f.deed.w >= 1);
     const scores: [Plot, number][] = [
-      ['people', folks.some((f) => f.deed.w >= 0.95) ? fresh('people', 30) : folks.length ? fresh('people', 15) : 0], ['first', first ? (r.found?.key === first.key ? 99 : fresh('first', RANK[first.key!] ?? 8)) : 0], ['fall', fall ? fresh('fall', 12 + fall.weight * 10 * (fall.kind === 'dying' ? 1.1 : fall.kind === 'eruption' ? 0.6 : 1)) : 0],
+      ['people', newborn ? 32 : folks.some((f) => f.people.gone < 0) ? fresh('people', 21) * (last.includes('people') ? 0.6 : 1) : folks.length ? fresh('people', 11) * (last.includes('people') ? 0.5 : 1) : 0], ['first', first ? (r.found?.key === first.key ? 99 : fresh('first', RANK[first.key!] ?? 8)) : 0], ['fall', fall ? fresh('fall', 12 + fall.weight * 10 * (fall.kind === 'dying' ? 1.1 : fall.kind === 'eruption' ? 0.6 : 1)) : 0],
       ['usurp', old && top.id !== old.id ? fresh('usurp', 13) : 0], ['dynasty', old && top.id === old.id ? 9 : 3],
     ];
     const plot = scores.sort((a, b) => b[1] - a[1])[0]![0];
@@ -187,10 +188,10 @@ export class Teller {
     const asked = this.answer(r, all, hero);
 
     if (plot === 'people') {
-      const f0 = folks[0]!, kin = f0.kin, grp = folks.filter((q) => q.species === f0.species && q.deed.w > 0.55).sort((a, b) => a.deed.tick - b.deed.tick);
+      const f0 = folks.find((q) => newborn && q.deed.kind === 'people' && !q.people.older) ?? [...folks].sort((a, b) => (a.people.gone < 0 ? 0 : 1) - (b.people.gone < 0 ? 0 : 1) || Object.keys(b.people.skills).length - Object.keys(a.people.skills).length)[0]!, kin = f0.kin, grp = folks.filter((q) => q.people === f0.people && q.deed.w > 0.55).sort((a, b) => a.deed.tick - b.deed.tick);
       const p = f0.people;
       title = this.say(TITLE.people, { people: p.name });
-      if (kin) { faces.splice(0, faces.length, kin); paras.push(this.peopleIntro(p, kin, now)); }
+      if (kin) { faces.splice(0, faces.length, kin); if (!grp.some((q) => q.deed.kind === 'people')) paras.push(this.peopleIntro(p, kin, now)); }
       const picks: PeopleNews[] = [];
       for (const q of [...grp].sort((a, b) => b.deed.w - a.deed.w)) { if (picks.length >= 4) break; if (!picks.some((w) => w.deed.kind === q.deed.kind && (q.deed.kind !== 'skill' || w.deed.skill === q.deed.skill))) picks.push(q); }
       for (const q of picks.sort((a, b) => a.deed.tick - b.deed.tick)) { const t = this.deed(q); if (t) paras.push(t.text); }
@@ -202,7 +203,7 @@ export class Teller {
       if (old && old.id !== hero.id) paras.push([this.say(this.pool(OPEN, 'rival'), { ...s, ...who(old, 'x'), atx: '' }, new Set([...f, 'rival'])), ].filter((q) => q && !q.includes('undefined')).join(' '));
       paras.push(this.say(TURN_FALL[key], { ...s, whenFall, atFall: fall!.at ? atPlace(this.seed, fall!.at) : undefined, lost: lostShare }));
       const reason = this.reason(hero, at);
-      paras.push(`${this.say(SURVIVE, { ...s, reason, Reason: `הם ${reason}` })} ${this.say(AFTER_FALL, s)}`);
+      paras.push(`${this.say(SURVIVE, { ...s, reason, Reason: /^היה להם/.test(reason) ? reason : `הם ${reason}` })} ${this.say(AFTER_FALL, s)}`);
       if (g.gain) paras.push(`${sentence(cap(this.say(['בעולם הריק הם השתנו: {gain}', 'ומהם יצא מי שכבר לא דמה להם: {gain}', 'בלי מתחרים אפשר לנסות דברים, וזה מה שהצליח: {gain}'], s)))} ${sentence(cap(g.win))}`);
     } else if (plot === 'dynasty') {
       title = this.say(TITLE.dynasty, s);
@@ -220,7 +221,7 @@ export class Teller {
       else if (g.gain && g.win) paras.push(cap(this.say(TURN, { ...s, atTurn: s.at })));
       const rule = rules.find((q) => q.who!.id === hero.id);
       if (plot === 'usurp') paras.push(this.say(TURN_RULE, { ...s, whenRule: this.within(r, rule?.tick ?? hero.born), shareRule: share1 }));
-      else if (story && g.win) paras.push(`${sentence(cap(g.win))}${hero.share > 0.08 ? ` היום הם ${share1}.` : hero.died >= 0 ? ' הם עצמם לא החזיקו מעמד, אבל מה שהם מצאו נשאר.' : ''}`);
+      else if (story && g.win && !this.odd(heroEvent!.key!, hero.why)) paras.push(`${sentence(cap(g.win))}${hero.share > 0.08 ? ` היום הם ${share1}.` : hero.died >= 0 ? ' הם עצמם לא החזיקו מעמד, אבל מה שהם מצאו נשאר.' : ''}`);
     }
     if (asked && plot !== 'first' && plot !== 'usurp') paras.unshift(asked);
     // ---- what it cost
@@ -248,6 +249,8 @@ export class Teller {
     if (firsts[0]) for (const e of firsts.slice(0, 4)) this.meet(e.who!, e.at, e.tick, (RANK[e.key!] ?? 0) > 12);
     return { title: title || the(hero.many), paras: paras.map((q) => q.trim()).filter(Boolean), hero: faces[0]!, faces: faces.filter((q, i, a) => a.findIndex((w) => w.id === q.id) === i).slice(0, 4) };
   }
+  /** Did it win for a reason that has nothing to do with what made it famous? Then the reason is left out. */
+  private odd(key: string, why: Kin['why']): boolean { return why === 'gas' || why === 'soup' || (key === 'light' && why !== 'light') || (key === 'hunter' && why !== 'prey'); }
   private pool(list: string[], cond: string): string[] { return list.filter((q) => q.includes(`#${cond}`)); }
   private within(r: SkipReport, tick: number): string {
     const q = (tick - r.from) / Math.max(1, r.to - r.from), y = years(Math.max(1, (tick - r.from) / YEAR));
@@ -335,7 +338,8 @@ export class Teller {
 
   // ---- people
   private peopleIntro(p: PeopleNews['people'], k: Kin, now: number): string {
-    const vs = p.villages.filter((v) => v.lost < 0).length, skills = Object.keys(p.skills).length;
+    const vs = p.villages.filter((v) => v.lost < 0).length, skills = Object.keys(p.skills).length, had = p.villages.length;
+    if (p.gone >= 0) return this.say(['היה כאן עם. קראו לו {p}, והוא החזיק מעמד {age}. לא נשאר מי שיספר, אז נספר אנחנו.', 'בזמן שלא הסתכלנו, {ms} למדו לדבר, קראו לעצמם {p}, ונעלמו. {age}, מהמילה הראשונה ועד האחרונה.', '{p} חיו {age}. זה ארוך מאוד בשביל זיכרון, וקצר מאוד בשביל כוכב.', 'היו להם {vs} ושם: {p}. את השם אנחנו יודעים רק כי היינו כאן.'], { p: p.name, ms: k.many, age: years(Math.max(1, (p.gone - p.since) / YEAR)), vs: count(Math.max(1, had), N.village) });
     return this.say([
       '{p} הם {ms}. הם מדברים זה עם זה כבר {age}, והם גרים ב{vs}.', 'יש בעולם הזה מי שיודע לספר על עצמו: {p}. {Vs} יש להם, ולכל אחד השמות שלו.', '#skills|מה ש{p} יודעים היום, האבות שלהם לא יכלו לדמיין. זה עבר מפה לאוזן, {age}.', '{age} עברו מאז ש{p} נתנו לעצמם שם. {Vs} מחזיקים בו עכשיו.',
     ], { p: p.name, ms: k.many, age: years(Math.max(1, (now - p.since) / YEAR)), vs: count(vs, N.village), Vs: count(vs, N.village) }, new Set(skills > 1 ? ['skills'] : []));
@@ -348,7 +352,7 @@ export class Teller {
     const flags = new Set<string>();
     if (a) { flags.add(a.temper); if (b) { const q = a.feel[b.id] ?? 0; if (q > 0.45) flags.add('close'); if (q < -0.1) flags.add('cold'); if (a.mate === b.id) flags.add('mate'); } }
     if (b) flags.add('b');
-    flags.add(p.wet ? 'wet' : 'dry'); if (p.skills.fire) flags.add('lit'); if (d.over) flags.add(['food', 'fish', 'debt'].includes(d.over) ? 'thing' : 'favor'); else if (d.kind === 'court') flags.add('thing');
+    flags.add(p.wet ? 'wet' : 'dry'); if (p.older) flags.add('again'); if (p.skills.fire) flags.add('lit'); if (d.over) flags.add(['food', 'fish', 'debt'].includes(d.over) ? 'thing' : 'favor'); else if (d.kind === 'court') flags.add('thing');
     const hearth = p.wet ? (p.skills.fire ? 'האור' : 'האבן הגדולה') : p.skills.fire ? 'האש' : 'האבן הגדולה', said = (t: string | undefined): string | undefined => t?.replace(/ל\{hearth\}/g, `ל${hearth.slice(1)}`).replace(/\{hearth\}/g, hearth);
     if (c && a && c.temper === a.temper) flags.add('temper');
     const s: Slots = { A: a?.name, B: b?.name, C: c?.name, v: v?.name, v2: v2?.name, p: p.name, hearth, hut: p.wet ? 'מערה' : 'בקתה', over: said(d.over ? OVER[d.over] : undefined), thing: said(pick(THING[d.over ?? (d.kind === 'court' ? 'fish' : '')])), stolen: d.over ? STOLEN[d.over] : undefined, gap: d.gap ? spanText(d.gap) : undefined, hunter: hunter?.one, age: a ? word(Math.max(1, Math.round((a.died >= 0 ? a.died - a.born : d.tick - a.born) / YEAR)), a.sex) : undefined, ...(n.kin ? who(n.kin) : {}) };

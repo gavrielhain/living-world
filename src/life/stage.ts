@@ -45,7 +45,7 @@ export type Note = { what: 'birth' | 'death' | 'hunt' | 'escape' | 'mate' | 'riv
 const LONG = [6, 8, 10, 12, 14, 15, 20, 28, 40, 58, 78, 104];
 export function kindOf(r: Resident, micro: boolean, air = false): Kind {
   const body = bodyOf(r.genome), v = (k: keyof typeof T): number => r.genome[T[k]]!, plan = body.plan, size = v('size');
-  const walker = plan === 'bug' || plan === 'snail' || plan === 'worm' || plan === 'beast' || plan === 'folk';
+  const walker = (air && (plan === 'squid' || plan === 'jelly' || plan === 'fish')) || plan === 'bug' || plan === 'snail' || plan === 'worm' || plan === 'beast' || plan === 'folk';
   const mode: Mode = body.fixed || plan === 'film' || (air && plan === 'ball') ? 'fixed' : plan === 'flyer' || (plan === 'bug' && v('wings') >= 2 && body.land) ? 'fly' : walker ? 'walk' : plan === 'jelly' || (!micro && plan === 'ball') ? 'drift' : 'swim';
   let L = LONG[size]!;
   if (plan === 'tree') L = 120 + v('stem') * 12 + size * 4; else if (plan === 'weed') L = Math.max(30, L * (1 + v('stem') * 0.28)); else if (plan === 'fern') L = Math.max(30, L * 1.15); else if (plan === 'moss' || plan === 'film') L = Math.max(24, Math.min(44, L * 1.2)); else if (body.fixed) L = Math.max(26, L * 1.15);
