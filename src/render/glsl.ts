@@ -108,16 +108,32 @@ void main() {
   if (uWrap > 0.5) w.x = mod(w.x, uSize.x); else if (w.x < 0.0 || w.x >= uSize.x) discard;
   vec4 t = texelFetch(uTex, ivec2(w), 0);
   if (t.r == 0.0) discard;
+  if (t.a > 0.2 && t.a < 0.3) { // a still, heavy lake: b holds how far below its far shore we are
+    float far = t.b * 255.0, wob = sin(w.y * 1.3 - uTime * 1.1 + w.x * 0.03) * (0.5 + far * 0.05) + (vn(vec2(w.x * 0.05 + uTime * 0.2, w.y * 0.6)) - 0.5) * 4.0;
+    vec4 m = texelFetch(uTex, ivec2(mod(w.x + floor(wob), uSize.x), max(0.0, w.y - far * 2.6 - 1.0)), 0);
+    float line = vn(vec2(w.x * 0.035 - uTime * 0.16, w.y * 0.42 + uTime * 0.12));
+    float r = 1.0, k = 1.1;
+    if (m.r > 0.0 && m.a > 0.4) { r = floor(m.r * 255.0 + 0.5); k = m.g * 255.0 / 32.0 - 1.1 - far * 0.02; if (r == 4.0 || r == 5.0) { r = 1.0; k += 0.6; } }
+    else if (vn(vec2(w.x * 0.02 + uTime * 0.03, 3.0)) > 0.5) { r = 9.0; k = 1.9; }
+    if (line > 0.76) { r = 10.0; k = 2.5 + (line - 0.76) * 9.0; }
+    o = px(r, k, 0.0, uDepth); return;
+  }
   float s = t.g * 255.0 / 32.0;
   float up = max(0.0, t.a * 255.0 - 128.0) / 127.0;
+  float rp = floor(t.r * 255.0 + 0.5);
+  if ((rp == 6.0 || rp == 11.0) && up > 0.02 && uDepth < 0.7) { // pale sand takes the dancing light whole, small and quick far away, wide and slow near us
+    float near = clamp((w.y / uSize.y - 0.62) * 2.6, 0.0, 1.0);
+    float net = caustic(vec2(w.x * mix(0.1, 0.05, near), w.y * mix(0.34, 0.13, near)), uTime * 0.62);
+    s += smoothstep(0.05, 0.3, net) * 1.5 * uSun * (1.0 - uDepth) - 0.18;
+    up = 0.0;
+  }
   if (up > 0.12 && uDepth < 0.7) {
     float c = caustic(vec2(w.x * 0.055, w.y * 0.11), uTime * 0.55);
     float high = 1.0 - smoothstep(0.35, 1.0, w.y / uSize.y) * 0.55;
     s += step(0.2, c) * (c > 0.4 ? 1.7 : 0.9) * smoothstep(0.12, 0.55, up) * high * uSun * (1.0 - uDepth);
   }
   // living films (mint and coral) pass a slow pulse of light from one end to the other
-  float rp = floor(t.r * 255.0 + 0.5);
-  if (rp == 8.0 || rp == 7.0) s += 0.9 * step(0.86, sin(w.x * 0.045 + w.y * 0.06 + 2.0 * vn(w * 0.03) - uTime * 0.9)) * (1.0 - uDepth);
+  if (rp == 8.0 || rp == 7.0 || rp == 9.0) s += 0.9 * step(0.86, sin(w.x * 0.045 + w.y * 0.06 + 2.0 * vn(w * 0.03) - uTime * 0.9)) * (1.0 - uDepth);
   o = px(t.r * 255.0, s, t.b, uDepth);
 }`;
 

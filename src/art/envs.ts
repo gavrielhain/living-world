@@ -2,7 +2,7 @@ import { BAYER4, Bitmap, clamp, lerp, smooth } from './bitmap';
 import { R } from './palette';
 import { HERO_ZOOM, PORE_H, PORE_VIEW, PORE_W, nearTo, paintHero, paintPore, pn, poreSolid } from './pore';
 import { Relief, stoneGrain } from './relief';
-import { MAT, farPaint, floorLumps, loopFbm, paintVentField, type Env, type PaintedScene, type SceneLayer } from './vent-field';
+import { MAT, farPaint, floorLumps, loopFbm, paintVentField, plant, rootTuft, type Env, type PaintedScene, type SceneLayer, type Tuft } from './vent-field';
 import { Rng, fbm2, hash2, noise2 } from '../sim/rng';
 
 export type { Env } from './vent-field';
@@ -114,7 +114,7 @@ const SANDS = [
 ] as const;
 const CLAYS = [[R.basalt, 2.9, 0], [R.abyss, 3.1, 0], [R.violet, 2.5, 0], [R.stone, 2.8, 0], [R.basalt, 2.4, 0]] as const;
 
-function paintStones(env: Env, seed0: number, i: number, w: number, h: number, ox: number, oy: number, k: number, alive: number): Bitmap {
+function paintStones(env: Env, seed0: number, i: number, w: number, h: number, ox: number, oy: number, k: number, alive: number, tufts: Tuft[] = []): Bitmap {
   const s = styles(env)[i]!;
   const book = bookOf(env, i, seed0);
   const seed = seed0 + i * 100;
@@ -191,15 +191,15 @@ function paintStones(env: Env, seed0: number, i: number, w: number, h: number, o
       }
       b.set(x, y, ramp, clamp(v, 0, 7), 0, clamp(up, 0, 1));
     }
-  if (!s.haze && alive > 0) threads(b, env, seed0, ox, oy, k, alive);
+  if (!s.haze && alive > 0) threads(b, env, seed0, ox, oy, k, alive, tufts);
   return b;
 }
 /** Living threads and, in the deep, strings of fallen crumbs. */
-function threads(b: Bitmap, env: Env, seed0: number, ox: number, oy: number, k: number, alive: number): void {
+function threads(b: Bitmap, env: Env, seed0: number, ox: number, oy: number, k: number, alive: number, tufts: Tuft[]): void {
   const book = bookOf(env, 2, seed0), seed = seed0 + 200;
   const rng = Rng.from('threads' + seed0);
   const near = k === 1 ? (x: number): number => x : nearTo(ox + b.w / 2 / k);
-  for (let n = 0; n < 5200; n++) {
+  for (let n = 0; n < 15000; n++) {
     const wx = near(rng.range(0, PORE_W)), wy = rng.range(0, PORE_H), len = rng.range(3, 10), curl = rng.range(-0.13, 0.13), tip = rng.next();
     const at = ((wx % PORE_W) + PORE_W) % PORE_W;
     if (pn(wx, wy, 52, seed + 45) < 1 - alive * 0.5) continue;
@@ -207,7 +207,13 @@ function threads(b: Bitmap, env: Env, seed0: number, ox: number, oy: number, k: 
     if (!hit.stone || hit.e > 2.2) continue;
     const nx = hit.stone.n[hit.side * 3]!, ny = hit.stone.n[hit.side * 3 + 1]!;
     if (ny > 0.35) continue;
-    const ramp = pn(wx, wy, 110, seed + 46) > 0.5 ? R.mint : R.coral;
+    const warm = pn(wx, wy, 110, seed + 46) > 0.5, ramp = env === 'shoal' ? (warm ? R.mint : R.coral) : warm ? R.ochre : R.violet;
+    if (len > 5.4) { // the long ones are alive to the current and are drawn in motion
+      const X = k === 1 ? at : (wx - ox) * k, Y = (wy - oy) * k;
+      if (k === 1 || (X > -30 && X < b.w + 30 && Y > -30 && Y < b.h + 30)) rootTuft(tufts, X - nx * 2, Y - ny * 2, Math.atan2(ny, nx), env === 'shoal' ? (warm ? 0 : 1) : warm ? 2 : 3, k > 1 ? (len > 7 ? 4 : 3) : len > 7 ? 3 : 2, k > 1 ? 17 : 11);
+      continue;
+    }
+    if (n > 5200) continue;
     let a = Math.atan2(ny, nx), x = wx, y = wy;
     const steps = Math.round(len * k);
     for (let i = 0; i <= steps; i++) {
@@ -232,7 +238,8 @@ function closeFrame(env: Env, seed: number, w: number, h: number, hero: boolean)
 function paintClose(env: Env, seed: number, alive: number): PaintedScene {
   const layers: SceneLayer[] = styles(env).map((s, i) => {
     const w = PORE_W, h = Math.ceil(PORE_H * s.parallax + PORE_VIEW * (1 - s.parallax));
-    return { w, h, parallax: s.parallax, depth: s.depth, pixels: paintStones(env, seed, i, w, h, 0, 0, 1, alive).pack(), vents: [] };
+    const tufts: Tuft[] = [];
+    return { w, h, parallax: s.parallax, depth: s.depth, pixels: paintStones(env, seed, i, w, h, 0, 0, 1, alive, tufts).pack(), vents: [], tufts };
   });
   const fr = closeFrame(env, seed, 1000, 1090, false);
   layers.push({ w: fr.w, h: fr.h, parallax: 1.36, depth: 0, pixels: fr.pack(), vents: [] });
@@ -241,7 +248,8 @@ function paintClose(env: Env, seed: number, alive: number): PaintedScene {
 function paintCloseHero(env: Env, seed: number, centres: [number, number][], alive: number, w = 460, h = 800): PaintedScene {
   const layers: SceneLayer[] = styles(env).map((s, i) => {
     const [cx, cy] = centres[i]!;
-    return { w, h, parallax: s.parallax, depth: s.depth, pixels: paintStones(env, seed, i, w, h, cx - w / 2 / HERO_ZOOM, cy - h / 2 / HERO_ZOOM, HERO_ZOOM, alive).pack(), vents: [] };
+    const tufts: Tuft[] = [];
+    return { w, h, parallax: s.parallax, depth: s.depth, pixels: paintStones(env, seed, i, w, h, cx - w / 2 / HERO_ZOOM, cy - h / 2 / HERO_ZOOM, HERO_ZOOM, alive, tufts).pack(), vents: [], tufts };
   });
   const fr = closeFrame(env, seed, w + 160, h + 120, true);
   layers.push({ w: fr.w, h: fr.h, parallax: 1.36, depth: 0, pixels: fr.pack(), vents: [] });
@@ -285,43 +293,54 @@ function boulders(rel: Relief, rng: Rng, n: number, y0: number, y1: number, r0: 
   }
   return out;
 }
-/** Basalt that cooled into six-sided columns: crisp facets, stepped tops, broken drums at the foot. */
+/** One six-sided column between two points, seen from a little above: two or three faces, joints, a worn lid. */
+function prism(rel: Relief, x0: number, y0: number, x1: number, y1: number, size: number, z: number, id: number, bow: number, slant: number, lying = false): void {
+  const len = Math.hypot(x1 - x0, y1 - y0), ax = (x1 - x0) / len, ay = (y1 - y0) / len, half = size / 2, cap = size * 0.3;
+  const turn = (hash2(id, 1, 5) - 0.5) * 0.5, a = -0.45 + turn, b = 0.45 + turn, drum = size * (1.1 + hash2(id, 3, 5) * 1.5), phase = hash2(id, 2, 5) * 40;
+  const pad = half + cap + Math.abs(bow) + Math.abs(slant) * half + 2;
+  for (let y = Math.max(0, Math.floor(Math.min(y0, y1) - pad)); y <= Math.min(rel.h - 1, Math.max(y0, y1) + pad); y++)
+    for (let x = Math.floor(Math.min(x0, x1) - pad); x <= Math.max(x0, x1) + pad; x++) {
+      const dx = x + 0.5 - x0, dy = y + 0.5 - y0;
+      const s = dx * ax + dy * ay; // from the foot towards the lid
+      if (s < -4) continue;
+      const u = (dx * -ay + dy * ax - Math.sin(clamp(s / len, 0, 1) * Math.PI) * bow) / half;
+      if (Math.abs(u) > 1) continue;
+      const edge = u < a ? (u + 1) / (a + 1) : u > b ? (1 - u) / (1 - b) : 1;
+      const end = len + slant * u * half, lid = end + cap * Math.sqrt(Math.max(0, 1 - u * u)) * 0.95, lip = end - cap * 0.5 * edge;
+      if (s > lid) continue;
+      const chipped = hash2(id, 7, 5) > 0.55 && s > lip - size * 0.5 && u * (hash2(id, 8, 5) > 0.5 ? 1 : -1) > 0.25 + noise2(x * 0.3, y * 0.3, id) * 0.5;
+      if (chipped) continue;
+      const joint = Math.floor((s + phase) / drum), crack = (s + phase + Math.abs(u) * 1.6) % drum < 1.1;
+      const q = z + half * 0.85 * edge + (crack ? -2 : 0) + (hash2(joint, id, 6) - 0.5) * 1.6 + (s > lip ? (lid - s) * 0.95 - 6 : 0);
+      const i = rel.idx(x, y);
+      if (q < rel.z[i]!) continue;
+      rel.z[i] = q; rel.mat[i] = MAT.crust; rel.glowCut[i] = 0;
+      rel.tone[i] = (hash2(id, 4, 5) - 0.5) * 0.9 + (hash2(joint, id, 9) - 0.5) * 0.35 + (s > lip ? 1.1 : 0) - (lying ? 0 : smooth(0.35, 0, s / len) * 0.5);
+    }
+}
+/** Basalt that cooled into columns. They lean together like a fan, bow, break at every height, and some have fallen. */
 function columns(rel: Relief, rng: Rng, x0: number, base: number, width: number, height: number, size: number, z0: number): void {
-  const list: { x: number; w: number; top: number; foot: number; z: number; id: number; lean: number }[] = [];
-  const lean = rng.range(-0.1, 0.1);
-  const rows = 3;
-  for (let row = 0; row < rows; row++) {
-    let x = -width / 2 + row * size * 0.5;
+  const fan = rng.range(0.1, 0.3), lean = rng.range(-0.12, 0.12), peak = rng.range(-0.45, 0.45), gap = rng.range(-0.7, 0.7);
+  for (let row = 0; row < 3; row++) {
+    let x = -width / 2 + row * size * rng.range(0.3, 0.7);
     while (x < width / 2) {
-      const w = size * rng.range(0.78, 1.2), q = Math.abs(x / (width / 2));
-      const step = Math.max(0.05, (1 - Math.pow(q, 1.7)) * (1 - row * 0.3) * rng.range(0.66, 1.08));
-      list.push({ x: x0 + x, w, top: base - height * step, foot: base + row * size * 0.42 + rng.range(-3, 5), z: z0 + row * size * 0.75 + rng.range(0, 3), id: rng.int(1, 9999), lean });
-      x += w * 0.94;
+      const w = size * rng.range(0.62, 1.34), q = x / (width / 2), d = Math.min(1, Math.abs(q - peak) / (q > peak ? 1 - peak : 1 + peak));
+      let step = (1 - Math.pow(d, 1.5)) * (1 - row * 0.3) * rng.range(0.72, 1.06);
+      if (Math.abs(q - gap) < 0.13) step *= rng.range(0.25, 0.55); // a gap where the sea broke through
+      step = Math.max(0.05, step);
+      const foot = base + row * size * 0.42 + rng.range(-3, 6), tall = height * step;
+      prism(rel, x0 + x, foot, x0 + x + tall * (lean + q * fan), foot - tall, w, z0 + row * size * 0.75 + rng.range(0, 4), rng.int(1, 9999), rng.gauss() * tall * 0.018 - q * tall * 0.035, rng.gauss() * 0.4);
+      x += w * rng.range(0.84, 1.0);
     }
   }
-  for (const c of list) {
-    const turn = (hash2(c.id, 1, 5) - 0.5) * 0.5, half = c.w / 2, cap = c.w * 0.3;
-    for (let y = Math.floor(c.top - cap); y <= c.foot; y++) {
-      const mid = c.x + (c.foot - y) * c.lean;
-      for (let x = Math.floor(mid - half); x <= mid + half; x++) {
-        const u = (x + 0.5 - mid) / half;
-        if (Math.abs(u) > 1 || y < 0 || y >= rel.h) continue;
-        const a = -0.45 + turn, b = 0.45 + turn; // the two edges that face us
-        const edge = u < a ? (u + 1) / (a + 1) : u > b ? (1 - u) / (1 - b) : 1;
-        const lid = c.top - cap * Math.sqrt(Math.max(0, 1 - u * u)) * 0.95, lip = c.top + cap * 0.5 * edge;
-        if (y < lid) continue;
-        const i = rel.idx(x, y);
-        const joint = Math.floor((y + hash2(c.id, 2, 5) * 30) / (size * 1.5 + hash2(c.id, 3, 5) * size));
-        const crack = (y + hash2(c.id, 2, 5) * 30) % (size * 1.5 + hash2(c.id, 3, 5) * size) < 1.1;
-        const z = c.z + half * 0.85 * edge + (crack ? -2 : 0) + (hash2(joint, c.id, 6) - 0.5) * 1.3 + (y < lip ? (y - lid) * 0.95 - 6 : 0);
-        if (z < rel.z[i]!) continue;
-        rel.z[i] = z; rel.mat[i] = MAT.crust; rel.tone[i] = (hash2(c.id, 4, 5) - 0.5) * 0.7 + (y < lip ? 1.1 : 0); rel.glowCut[i] = 0;
-      }
-    }
+  // what fell lies where it fell, half in the sand
+  for (let k = 0, n = Math.round(width / 75); k < n; k++) {
+    const s = rng.chance(0.5) ? 1 : -1, x = x0 + s * width * rng.range(0.3, 0.72), y = base + rng.range(8, 24), l = size * rng.range(1.6, 3.6), up = rng.range(-0.3, 0.16);
+    prism(rel, x, y, x + s * l, y + up * l, size * rng.range(0.7, 0.95), z0 + 26 + k * 2, rng.int(1, 9999), 0, rng.gauss() * 0.4, true);
   }
-  for (let k = 0; k < 7; k++) {
-    const r = size * rng.range(0.3, 0.55), x = x0 + rng.range(-0.75, 0.75) * width, y = base + rng.range(4, 26);
-    for (let j = 0; j < 3; j++) rel.lump(x + j * r * 0.55, y - r * 0.3 + j * 0.6, r * 0.75, r * 0.82, z0 + 18 + j, r * 0.7, MAT.rock, 0.12, rng.int(1, 9999), rng.range(-0.2, 0.4));
+  for (let k = 0; k < 6; k++) {
+    const r = size * rng.range(0.18, 0.4), x = x0 + rng.range(-0.75, 0.75) * width, y = base + rng.range(4, 28);
+    rel.lump(x, y - r * 0.3, r * 1.15, r * 0.85, z0 + 20, r * 0.7, MAT.rock, 0.2, rng.int(1, 9999), rng.range(-0.2, 0.4));
   }
 }
 function paintShoal(seed: number, alive: number): PaintedScene {
@@ -347,7 +366,7 @@ function paintShoal(seed: number, alive: number): PaintedScene {
     const rel = new Relief(W, H);
     sandFloor(rel, H - 212, seed + 31, 1);
     const big = boulders(rel, rng, 7, H - 190, H - 50, 9, 34);
-const wall = rng.range(0, W); // one tall stand of basalt gives the place a landmark
+    const wall = rng.range(0, W); // one tall stand of basalt gives the place a landmark
     columns(rel, rng, wall, H - 130, 210, rng.range(250, 350), 27, 34);
     columns(rel, rng, wall + rng.range(300, 520), H - 112, 150, rng.range(60, 130), 24, 40);
     // pebbles gather in front of the big stones
@@ -373,7 +392,7 @@ const wall = rng.range(0, W); // one tall stand of basalt gives the place a land
       if (c > 0) s = Math.min(s, Math.round(lerp(2.4, 0.8, c)));
       return [ramp, s];
     }, []);
-    layers.push({ w: W, h: H, parallax: 1, depth: 0.08, pixels: b.pack(), vents: [] });
+    layers.push({ w: W, h: H, parallax: 1, depth: 0.08, pixels: b.pack(), vents: [], tufts: plant(b, rng, Math.round(alive * 150), { [R.mint]: 0, [R.coral]: 1 }, 11, (y) => (y < H - 215 ? 0.8 : lerp(0.2, 3, smooth(H - 215, H - 20, y)))) });
   }
   layers.push(front(seed, R.basalt));
   return { kind: 'field', env: 'shoal', w: W, h: H, layers };
@@ -419,6 +438,13 @@ function paintDeep(seed: number, alive: number): PaintedScene {
     for (let i = 0; i < n; i++) pillows(rel, rng, ((i + rng.range(0.25, 0.75)) / n) * W, H - 96 + rng.range(-8, 20), i === 0 ? rng.range(280, 340) : rng.range(170, 260), i === 0 ? rng.range(240, 320) : rng.range(60, 150), rng.range(19, 25));
     sandFloor(rel, H - 150, seed + 51, 0.42);
     for (let i = 0; i < 9; i++) pillows(rel, rng, rng.range(0, W), H - rng.range(14, 90), rng.range(34, 90), rng.range(8, 26), rng.range(12, 22));
+    for (let i = 0; i < 90; i++) { // metal stones that take a million years to grow a finger's width
+      const y = H - 8 - Math.pow(rng.next(), 1.3) * 128, near = (y - H + 150) / 150, r = lerp(1.2, 5.5, near) * rng.range(0.6, 1.2), x = Math.floor(rng.next() * 7) * (W / 7) + rng.gauss() * 60;
+      rel.lump(x, y, r * 1.25, r * 0.85, 8 + near * 96, r, MAT.rock, 0.15, rng.int(1, 9999), -0.4);
+    }
+    // a lake under the sea: brine too heavy to mix, with a shore of its own
+    const lake = { x: rng.range(0, W), y: H - 84, rx: rng.range(105, 135), ry: 21 };
+    const shore = (x: number, y: number): number => { let dx = x - lake.x; dx -= Math.round(dx / W) * W; return Math.hypot(dx / lake.rx, (y - lake.y) / lake.ry) + (loopFbm(x, y * 2, 0.03, 0.03, seed + 61, 2, W) - 0.5) * 0.6; };
     const mats = Array.from({ length: Math.round(alive * 9) }, (_, i) => ({ x: ((i + rng.range(0.15, 0.85)) / (alive * 9)) * W, y: H - rng.range(26, 138), r: rng.range(13, 40), ramp: i % 3 ? R.ochre : R.violet, rim: i % 3 ? R.ember : R.coral }));
     glows.push(...mats.filter((q) => q.r > 22).map((q) => ({ x: q.x, y: q.y, r: 3.5, power: 0.55 * alive, kind: 'shimmer' as const })));
     const b = rel.shade((x, y, m, l, u, c, t) => {
@@ -455,9 +481,25 @@ if (m === MAT.sand && noise2(x * 0.5, y * 0.5, seed + 23) > 0.9) s += 0.8; // pa
         if (tuft > 0.84 && d < 0.9) { ramp = q.rim; s = 4.3 + l; }
       }
       if (c > 0) s = m === MAT.sand ? s - 0.4 : Math.min(s, 1.2);
+      const k = shore(x, y);
+      if (m === MAT.sand && k < 1.34) { // salt crust, then a ring of whatever likes the edge
+        if (k < 1.06) { ramp = R.ice; s = 4.4 + l * 1.2; }
+        else if (k < 1.2 && alive > 0) { ramp = R.ochre; s = 2.6 + l * 2 + (noise2(x * 0.5, y * 0.8, seed + 62) > 0.6 ? 1.6 : 0); }
+        else if (by < (1.34 - k) * 7) { ramp = R.basalt; s = 2.2 + l; }
+      }
       return [ramp, s];
     }, []);
-    layers.push({ w: W, h: H, parallax: 1, depth: 0.08, pixels: b.pack(), vents: glows });
+    const pixels = b.pack();
+    for (let x = 0; x < W; x++) {
+      let far = 0;
+      for (let y = Math.floor(lake.y - lake.ry * 1.4); y < lake.y + lake.ry * 1.4; y++) {
+        const i = y * W + x;
+        if (rel.mat[i] !== MAT.sand || shore(x, y) > 1) { far = 0; continue; }
+        pixels[i * 4 + 2] = ++far; pixels[i * 4 + 3] = 64;
+        b.ramp[i] = R.abyss; // nothing is planted in it
+      }
+    }
+    layers.push({ w: W, h: H, parallax: 1, depth: 0.08, pixels, vents: glows, tufts: plant(b, rng, Math.round(alive * 80), { [R.ochre]: 2, [R.violet]: 3 }, 9, (y) => lerp(0.6, 3, smooth(H - 150, H - 20, y)), H - 150) });
   }
   layers.push(front(seed, R.basalt));
   return { kind: 'field', env: 'deep', w: W, h: H, layers };

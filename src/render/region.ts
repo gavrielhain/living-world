@@ -1,7 +1,7 @@
 import { Container } from 'pixi.js';
 import type { RenderTexture } from 'pixi.js';
 import type { PaintedScene, SceneLayer, Vent } from '../art/vent-field';
-import { PUFF_RADII, PUFF_VARIANTS, MOTES, bubble, crumb, mote, puff } from '../art/particles';
+import { FLAKES, MOTES, PUFF_RADII, PUFF_VARIANTS, TUFTS, TUFT_BENDS, TUFT_SIZES, TUFT_VARIANTS, WISPS, bubble, crumb, flake, mote, puff, tuft, wisp } from '../art/particles';
 import { clamp, lerp, smooth } from '../art/bitmap';
 import { Rng, noise2 } from '../sim/rng';
 import { LAYER_FRAG, WATER_FRAG } from './glsl';
@@ -21,8 +21,19 @@ export function loadParticles(atlas: Atlas): void {
   BUBBLES.forEach((r, i) => atlas.add(`bubble/${i}`, bubble(r)));
   MOTES.forEach((_, i) => atlas.add(`mote/${i}`, mote(i)));
   for (let i = 0; i < 6; i++) { atlas.add(`crumb/2/${i}`, crumb(i, 2)); atlas.add(`crumb/5/${i}`, crumb(i, 5)); }
+  TUFTS.forEach((_, k) => { for (let s = 0; s < TUFT_SIZES; s++) for (let v = 0; v < TUFT_VARIANTS; v++) for (let i = 0; i < TUFT_BENDS; i++) atlas.add(`tuft/${k}/${s}/${v}/${i}`, tuft(k, s, v, (i / (TUFT_BENDS - 1)) * 2 - 1)); });
+  // the ones that stand on walls: fewer steps, four ways to grow
+  for (let k = 0; k < 4; k++) for (let s = 2; s < TUFT_SIZES; s++) for (let i = 0; i < TUFT_BENDS; i += 2) for (const g of [-2, -1, 1, 2]) atlas.add(`tuft/${k}/${s}/0/${i}/${g}`, tuft(k, s, 0, (i / (TUFT_BENDS - 1)) * 2 - 1, g));
+  for (let v = 0; v < WISPS; v++) { atlas.add(`wisp/sand/${v}`, wisp('sand', v)); atlas.add(`wisp/silt/${v}`, wisp('silt', v)); }
+  for (let i = 0; i < FLAKES; i++) atlas.add(`flake/${i}`, flake(i));
   atlas.pin();
 }
+
+/** The current at one place: a slow swell that travels across the floor, with gusts riding on it. -1..1 */
+export const current = (x: number, t: number, slow = 1): number => {
+  const s = Math.sin(x * 0.016 - t * 0.95 * slow) * 0.5 + Math.sin(x * 0.006 - t * 0.37 * slow + 1.3) * 0.34;
+  return clamp(0.16 + s + Math.sin(x * 0.055 - t * 2.3 * slow) * 0.13, -1, 1);
+};
 
 interface Drifter { x: number; y: number; k: number; sp: number; ph: number; layer: number; r: number }
 
@@ -100,6 +111,17 @@ export class RegionView {
         if (v.kind === 'shimmer') this.seep(b, v, place, time, layer.depth, detail);
         else this.plume(b, v, place, time, layer.depth, cam.scale, detail);
       }
+      const slow = this.scene.env === 'deep' ? 0.5 : this.scene.kind === 'field' ? 1 : 0.7, near = this.scene.kind === 'hero' ? 2.2 : 1;
+      if (layer.tufts) layer.tufts.forEach((q, j) => {
+        if (detail < 0.9 && j % 2) return;
+        const [px, py] = place(q.x, q.y);
+        if (px < -40 || px > vw + 40 || py < -40 || py > vh + 40) return;
+        const lean = current(q.x / near + (q.y / near) * 0.6 + (j % 5) * 3, time, slow) * (this.scene.kind === 'field' ? 1 : 0.8);
+        const step = ((lean + 1) / 2) * (TUFT_BENDS - 1);
+        b.add(this.atlas.get(q.grow ? `tuft/${q.kind}/${q.size}/0/${Math.round(step / 2) * 2}/${q.grow}` : `tuft/${q.kind}/${q.size}/${j % TUFT_VARIANTS}/${Math.round(step)}`)!, px, py, cam.scale, 0, lean * 0.5 - (this.scene.kind === 'field' ? (1 - sun) * 1.1 * (layer.vents.length ? 0.5 : 1) : -0.9), 1, layer.depth);
+      });
+      if (i === 2 && this.scene.kind === 'field' && this.scene.env !== 'vent') this.gusts(b, place, time, slow, detail);
+      if (this.scene.env === 'deep' && i > 0) this.snow(b, i, place, time, detail, layer.depth);
       for (const m of this.motes) {
         if (m.layer !== i || m.k > detail) continue;
         // in the deep the crumbs of the upper world fall like snow
@@ -160,6 +182,31 @@ export class RegionView {
       add(1, 0.75);
     }
     this.gpu.draw(this.root, target);
+  }
+
+  /** Grains that a gust lifts, carries a little and lets go. */
+  private gusts(b: SpriteBatch, place: (x: number, y: number) => [number, number], time: number, slow: number, detail: number): void {
+    const { w: W, h: H } = this.scene, n = Math.round(44 * detail), name = this.scene.env === 'deep' ? 'silt' : 'sand';
+    for (let i = 0; i < n; i++) {
+      const pace = (0.16 + 0.1 * noise2(i, 4, 1)) * slow, p = time * pace + i * 0.618, cyc = Math.floor(p), t = p - cyc;
+      const k = noise2(i * 5.7, cyc * 3.1, 21), y = H - 12 - k * (this.scene.env === 'deep' ? 120 : 170);
+      const x = noise2(i * 9.1, cyc * 1.9, 22) * 1.6 * W + t * (46 + (y / H) * 40), blow = current(x, time, slow);
+      const fade = 1 - smooth(0, 0.25, t) * smooth(1, 0.55, t) * clamp(0.35 + blow * 0.8, 0, 0.92);
+      if (fade > 0.95) continue;
+      const [px, py] = place(x, y - Math.sin(t * Math.PI) * (4 + k * 5));
+      b.add(this.atlas.get(`wisp/${name}/${i % WISPS}`)!, px, py, 1, fade, -0.3, 1, 0.08);
+    }
+  }
+  /** Snow that never melts: it falls through the dark, swings, and is carried by the same current. */
+  private snow(b: SpriteBatch, layer: number, place: (x: number, y: number) => [number, number], time: number, detail: number, depth: number): void {
+    const { w: W, h: H } = this.scene, n = Math.round((layer === 1 ? 70 : layer === 2 ? 90 : 26) * detail);
+    for (let i = 0; i < n; i++) {
+      const a = noise2(i * 7.7, layer, 31), c = noise2(i * 3.3, layer * 5, 32), size = layer === 3 ? 3 + (i % 3) : i % (layer === 1 ? 3 : 5);
+      const fall = 3 + size * 1.7 + c * 3, y = (a * H * 3 + time * fall) % H;
+      const x = c * W * 2.3 + time * (1.5 + size * 0.5) + Math.sin(time * (0.5 + c * 0.6) + i) * (3 + size * 2);
+      const [px, py] = place(x, y);
+      b.add(this.atlas.get(`flake/${size}`)!, px, py, layer === 3 ? 2 : 1, 0, -0.6 + Math.sin(time * 1.1 + i * 2.1) * 0.9 + (layer === 3 ? -1.2 : 0), 1, depth);
+    }
   }
 
   /** Inside the rock warm water shimmers out of the seeps as sparks and tiny bubbles. */

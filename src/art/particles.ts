@@ -81,6 +81,53 @@ export function mote(i: number): Bitmap {
   return b;
 }
 
+/** Streamers of living thread: base colour and the colour of the tips. */
+export const TUFTS: [ramp: number, tip: number][] = [[R.mint, R.mint], [R.coral, R.coral], [R.ochre, R.ember], [R.violet, R.coral], [R.ice, R.ice]];
+export const TUFT_BENDS = 17, TUFT_SIZES = 5, TUFT_VARIANTS = 2;
+const TUFT_LEN = [6, 10, 15, 22, 36];
+/** bend -1..1. Each thread follows the one before it a little late, so the whole tuft rolls instead of tilting. */
+export function tuft(kind: number, size: number, variant: number, bend: number, grow = 0): Bitmap {
+  const len = TUFT_LEN[size]!, S = len * 2 + 9, b = new Bitmap(S, S), c = S >> 1;
+  const rng = Rng.from(`tuft${kind}/${size}/${variant}`);
+  const [ramp, tip] = TUFTS[kind]!, n = [3, 4, 6, 8, 9][size]!, soft = [0.45, 0.6, 0.85, 1, 0.9][size]!; // short threads are stiff
+  const order = Array.from({ length: n }, (_, i) => i).sort((p, q) => Math.abs(q - n / 2) - Math.abs(p - n / 2));
+  for (const i of order) {
+    const q = n > 1 ? (i / (n - 1)) * 2 - 1 : 0, l = len * (i % 2 ? rng.range(0.42, 0.68) : rng.range(0.78, 1)) * (1 - Math.abs(q) * 0.3);
+    const own = bend * soft * rng.range(0.8, 1.1) + q * 0.3 + rng.gauss() * 0.05, curl = rng.range(0.5, 1.3);
+    const wide = q * (1 + size * 0.9);
+    let x = c + Math.cos(grow * 0.6) * wide, y = c + Math.sin(grow * 0.6) * wide;
+    const steps = Math.ceil(l);
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps, a = grow * 0.6 * (1 - t * 0.35) + own * Math.pow(t, 0.75) * 1.45 + Math.sin(t * 4 + variant) * 0.16 * curl;
+      const end = k === steps;
+      b.set(Math.round(x), Math.round(y), end ? tip : ramp, clamp(1.4 + t * 2.9 + (i % 2 ? 0.8 : 0) + (end ? 1.5 : 0), 1, 7));
+      if (size > 3 && t < 0.8 && i % 2 === 0) b.set(Math.round(x) + 1, Math.round(y), ramp, 1 + t * 2.4);
+      else if (size > 1 && t < 0.35) b.set(Math.round(x) + 1, Math.round(y), ramp, 1.4 + t * 2);
+      x += Math.sin(a); y -= Math.cos(a);
+    }
+  }
+  return b;
+}
+/** Grains lifted by a passing gust: a loose streak, never a line. */
+export const WISPS = 4;
+export function wisp(kind: 'sand' | 'silt', v: number): Bitmap {
+  const w = 21 + v * 8, h = 15, b = new Bitmap(w, h), rng = Rng.from('wisp' + kind + v);
+  for (let i = 0; i < w * 0.55; i++) {
+    const t = rng.next(), x = t * w, y = h / 2 + rng.gauss() * (1.4 + t * 2.6) - t * 2;
+    b.set(x, y, kind === 'sand' ? (rng.chance(0.7) ? R.ochre : R.haze) : R.stone, kind === 'sand' ? rng.int(5, 7) : rng.int(3, 6));
+    if (rng.chance(0.3)) b.set(x + 1, y, kind === 'sand' ? R.ochre : R.stone, 5);
+  }
+  return b;
+}
+/** Marine snow: crumbs of everything that lived above, glued together. */
+export const FLAKES = 6;
+export function flake(i: number): Bitmap {
+  const b = new Bitmap(9, 9), rng = Rng.from('flake' + i), n = [2, 3, 4, 6, 8, 11][i]!;
+  let x = 4, y = 4;
+  for (let k = 0; k < n; k++) { b.set(x, y, rng.chance(0.8) ? R.ice : R.stone, rng.int(3, 5) + (k === 0 ? 1 : 0)); x = clamp(x + rng.int(-1, 1), 1, 7); y = clamp(y + rng.int(-1, 1), 1, 7); }
+  return b;
+}
+
 /** Food: a few hand-shaped crumbs of organic matter. */
 export function crumb(i: number, r: number): Bitmap {
   const S = (r * 2 + 5) | 1;

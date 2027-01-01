@@ -1,7 +1,7 @@
 import { BAYER4, Bitmap, clamp, smooth } from './bitmap';
 import { R } from './palette';
 import { Relief, type Glow } from './relief';
-import type { PaintedScene, SceneLayer, Vent } from './vent-field';
+import { rootTuft, type PaintedScene, type SceneLayer, type Tuft, type Vent } from './vent-field';
 import { Rng, hash2, noise2, noise2p } from '../sim/rng';
 
 /**
@@ -115,7 +115,8 @@ function pitAt(wx: number, wy: number, seed: number): number {
 }
 
 /** Paint one foam layer. (ox, oy) is the world position of pixel (0,0) and k the magnification. */
-function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, oy: number, k: number, alive: number): { b: Bitmap; vents: Vent[] } {
+function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, oy: number, k: number, alive: number): { b: Bitmap; vents: Vent[]; tufts: Tuft[] } {
+  const tufts: Tuft[] = [];
   const mats = 0.42 + (1 - alive) * 0.6;
   const f = FOAMS[i]!;
   const seed = seed0 + i * 100;
@@ -185,14 +186,14 @@ function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, o
       }
   }
   if (i === 2) {
-    growFringe(b, seed, ox, oy, k, mats + 0.02);
+    growFringe(b, seed, ox, oy, k, mats + 0.02, tufts);
     growCrystals(b, seed, ox, oy, k);
   }
-  return { b, vents };
+  return { b, vents, tufts };
 }
 
 /** Living threads that hang from the film into the open room. */
-function growFringe(b: Bitmap, seed: number, ox: number, oy: number, k: number, mats: number): void {
+function growFringe(b: Bitmap, seed: number, ox: number, oy: number, k: number, mats: number, tufts: Tuft[]): void {
   const f = FOAMS[2]!;
   const rng = Rng.from('fringe' + seed);
   const near = k === 1 ? (x: number): number => x : nearTo(ox + b.w / 2 / k);
@@ -207,6 +208,11 @@ function growFringe(b: Bitmap, seed: number, ox: number, oy: number, k: number, 
     if (!b.rampAt(sx, Math.round((wy - oy) * k))) continue;
     const ramp = pn(wx, wy, 90, seed + 46) > 0.5 ? R.coral : R.mint;
     let a = room.ang + Math.PI;
+    if (len > 5.6) { // the long ones sway, so they are drawn in motion
+      const X = (wx - ox) * k, Y = (wy - oy) * k;
+      if (k === 1 || (X > -30 && X < b.w + 30 && Y > -30 && Y < b.h + 30)) rootTuft(tufts, X, Y, a, ramp === R.coral ? 1 : 0, k > 1 ? (len > 7 ? 4 : 3) : len > 7.4 ? 3 : 2, k > 1 ? 17 : 11);
+      continue;
+    }
     let x = wx, y = wy;
     const steps = Math.round(len * k);
     for (let i = 0; i <= steps; i++) {
@@ -287,8 +293,8 @@ function frame(seed: number, w: number, h: number, k: number): Bitmap {
 export function paintPore(seed: number, alive = 1): PaintedScene {
   const layers: SceneLayer[] = FOAMS.map((f, i) => {
     const [w, h] = wrapSize(i);
-    const { b, vents } = paintFoam(seed, i, w, h, 0, 0, 1, alive);
-    return { w, h, parallax: f.parallax, depth: f.depth, pixels: b.pack(), vents };
+    const { b, vents, tufts } = paintFoam(seed, i, w, h, 0, 0, 1, alive);
+    return { w, h, parallax: f.parallax, depth: f.depth, pixels: b.pack(), vents, tufts };
   });
   const fr = frame(seed, 1000, 1090, 1);
   layers.push({ w: fr.w, h: fr.h, parallax: 1.36, depth: 0, pixels: fr.pack(), vents: [] });
@@ -303,8 +309,8 @@ export const HERO_ZOOM = 2.2;
 export function paintHero(seed: number, centres: [number, number][], alive = 1, w = 460, h = 800): PaintedScene {
   const layers: SceneLayer[] = FOAMS.map((f, i) => {
     const [cx, cy] = centres[i]!;
-    const { b, vents } = paintFoam(seed, i, w, h, cx - w / 2 / HERO_ZOOM, cy - h / 2 / HERO_ZOOM, HERO_ZOOM, alive);
-    return { w, h, parallax: f.parallax, depth: f.depth, pixels: b.pack(), vents: vents.filter((v) => v.x > -100 && v.x < w + 100 && v.y > -100 && v.y < h + 100) };
+    const { b, vents, tufts } = paintFoam(seed, i, w, h, cx - w / 2 / HERO_ZOOM, cy - h / 2 / HERO_ZOOM, HERO_ZOOM, alive);
+    return { w, h, parallax: f.parallax, depth: f.depth, pixels: b.pack(), tufts, vents: vents.filter((v) => v.x > -100 && v.x < w + 100 && v.y > -100 && v.y < h + 100) };
   });
   const fr = frame(seed, w + 160, h + 120, 2);
   layers.push({ w: fr.w, h: fr.h, parallax: 1.36, depth: 0, pixels: fr.pack(), vents: [] });

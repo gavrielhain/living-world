@@ -5,13 +5,35 @@ import { Rng, fbm2, noise2 } from '../sim/rng';
 
 /** Environment 1, far view: "the garden of chimneys", a shallow warm sea 3.8 billion years ago. */
 export interface Vent { x: number; y: number; r: number; power: number; kind: 'black' | 'white' | 'shimmer' }
-export interface SceneLayer { w: number; h: number; parallax: number; depth: number; pixels: Uint8Array; vents: Vent[] }
+/** Something rooted that leans with the current. kind is a row of TUFTS, size 0..4, grow -2..2 is the way it stands on its wall. */
+export interface Tuft { x: number; y: number; kind: number; size: number; grow?: number }
+/** Roots on walls in the close views. angle points away from the wall, 0 is right and -PI/2 is up. */
+export function rootTuft(list: Tuft[], x: number, y: number, angle: number, kind: number, size: number, gap: number): void {
+  const grow = Math.round(Math.atan2(Math.cos(angle), -Math.sin(angle)) / 0.6);
+  if (Math.abs(grow) > 2 || list.length > 260 || list.some((q) => Math.abs(q.x - x) < gap && Math.abs(q.y - y) < gap)) return;
+  list.push({ x: Math.round(x), y: Math.round(y), kind, size, grow });
+}
+export interface SceneLayer { w: number; h: number; parallax: number; depth: number; pixels: Uint8Array; vents: Vent[]; tufts?: Tuft[] }
 export type Env = 'vent' | 'shoal' | 'deep';
 export interface PaintedScene { kind: 'field' | 'pore' | 'hero'; env: Env; w: number; h: number; layers: SceneLayer[] }
 
 export const MAT = { rock: 0, pale: 1, crust: 2, floor: 3, sand: 4 } as const;
 
 interface ChimneyOpts { x: number; base: number; height: number; r0: number; r1: number; z: number; lean: number; detail: number; mat: number }
+
+/** Plant streamers wherever the painted picture shows a living film that faces up. */
+export function plant(b: Bitmap, rng: Rng, n: number, kinds: Partial<Record<number, number>>, gap: number, size: (y: number) => number, y0 = 0): Tuft[] {
+  const out: Tuft[] = [];
+  for (let t = 0; t < n * 90 && out.length < n; t++) {
+    const x = rng.int(0, b.w - 1), y = rng.int(y0, b.h - 6), i = y * b.w + x;
+    const kind = kinds[b.ramp[i]!];
+    if (kind === undefined || b.up[i]! < 0.12) continue;
+    const s = size(y);
+    if (out.some((q) => Math.abs(q.x - x) < gap * (0.6 + s * 0.3) && Math.abs(q.y - y) < gap * 0.45)) continue;
+    out.push({ x, y: y + 1, kind, size: clamp(Math.round(s + rng.gauss() * 0.6), 0, 3) });
+  }
+  return out.sort((a, c) => a.y - c.y);
+}
 
 /** Grow one chimney out of mineral lumps; returns where its hot mouths are. */
 function chimney(rel: Relief, rng: Rng, o: ChimneyOpts, depthLeft = 1): Vent[] {
@@ -258,7 +280,7 @@ export function paintVentField(seed: number, alive = 1): PaintedScene {
       while (y < H - 12 && (!b.rampAt(x, y) || rng.chance(0.93))) y++;
       crystals(b, rng, x, y, rng.int(3, 7), rng.pick([R.violet, R.violet, R.ice, R.ochre]), rng.range(6, 17));
     }
-    layers.push({ w: W, h: H, parallax: 1, depth: 0.08, pixels: b.pack(), vents });
+    layers.push({ w: W, h: H, parallax: 1, depth: 0.08, pixels: b.pack(), vents, tufts: plant(b, rng, Math.round(alive * 110), { [R.mint]: 0, [R.coral]: 1 }, 9, (y) => lerp(0.2, 1.6, y / H)) });
   }
   { // dark frame close to the lens
     const w = 1180, h = 700;
