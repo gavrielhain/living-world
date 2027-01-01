@@ -42,5 +42,5 @@ export const fromPlace = (seed: number, s: Spot): string => `${FROM[s.env]} ${na
 export const placeTitle = (seed: number, s: Spot): string => (s.env === 'vent' && s.name ? s.name : region(seed, s.lat, s.lon, s.elev <= 0));
 /** The usual slots of one species: {s} them, {o} one of them, {so} that one. */
 export const who = (k: Kin | undefined, key = ''): Slots => (k ? { [`s${key}`]: the(k.many), [`o${key}`]: k.one, [`t${key}`]: the(k.one) } : {});
-for (const k of ['sf', 'sx', 'sh', 'sr', 'sn', 't', 'tx', 'sq', 'region']) DEF.add(k);
+for (const k of ['sf', 'sx', 'sh', 'sr', 'sn', 't', 'tx', 'sq', 'region', 'shunter']) DEF.add(k);
 export const allRegions = (): string[] => [...SEAS, ...LANDS];

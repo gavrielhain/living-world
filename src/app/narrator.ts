@@ -78,11 +78,11 @@ export class Narrator {
     this.wait -= dt;
     if (this.urgent.length && this.wait < 8) return this.say(this.urgent.shift()!);
     if (this.wait > 0) return null;
-    // people are the best story there is
+    // people are the best story there is, but far from any village only their great days are heard
     const f = this.folk.splice(0).sort((a, b) => b.deed.w - a.deed.w);
     if (f.length) {
       let shown: Caption | null = null;
-      for (const q of f.slice(0, 3).filter((w, i) => !i || w.deed.w >= 0.7)) { const t = this.teller.deed(q); if (!t) continue; this.write({ tick: q.deed.tick, kind: 'folk', text: t.text, cell: q.people.villages.find((v) => v.id === q.deed.village)?.cell ?? -1, species: q.species, weight: q.deed.w }); shown ??= { text: t.text, species: q.species }; }
+      for (const q of f.slice(0, 3).filter((w, i) => !i || w.deed.w >= 0.7)) { const t = this.teller.deed(q); if (!t) continue; this.write({ tick: q.deed.tick, kind: 'folk', text: t.text, cell: q.people.villages.find((v) => v.id === q.deed.village)?.cell ?? -1, species: q.species, weight: q.deed.w }); if (!close || q.deed.w >= 0.8 || this.place?.villages.some((v) => v.species === q.species)) shown ??= { text: t.text, species: q.species }; }
       if (shown) return this.say(shown);
     }
     this.news = this.news.filter((q) => this.clock - q.at < 60);

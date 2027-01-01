@@ -562,7 +562,7 @@ export class Stage {
     let px = 0, py = 0;
     for (const o of this.agents) {
       if (o === a || o.dead || o.k.mode === 'fixed' || o.id === a.other || (o.k.mode === 'walk') !== (k.mode === 'walk')) continue;
-      const ox = wrap(a.x - o.x, A.w), oy = a.y - o.y, need = (k.L * a.size + o.k.L * o.size) * (k.mode === 'walk' ? 0.34 : o.k === k && k.v('herd') ? 0.36 : 0.42), q = Math.abs(ox) < need && Math.abs(oy) < need ? Math.hypot(ox, oy) : 1e9;
+      const ox = wrap(a.x - o.x, A.w), oy = a.y - o.y, need = (k.L * a.size + o.k.L * o.size) * (k.mode === 'walk' ? 0.34 : o.k === k && k.v('herd') ? (k.L > 70 ? 0.5 : 0.4) : 0.46), q = Math.abs(ox) < need && Math.abs(oy) < need ? Math.hypot(ox, oy) : 1e9;
       if (q < need && q > 0.01) { const f = (need - q) / need; px += (ox / q) * f; py += (oy / q) * f; }
     }
     const push = 26 * (a.haste > 1 ? 0.4 : 1);

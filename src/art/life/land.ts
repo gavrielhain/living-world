@@ -101,19 +101,38 @@ export function strider(c: Ctx): void {
   if (v('eyes')) { const ga = gaze(act, t); s.eye([L * 0.1, y - fat * 0.3], clamp(eyeSize(k, L) * 1.1, 1.3, fat * 0.5), iris(k), ga.look, ga.lid, k.body); }
 }
 export function flyer(c: Ctx): void {
-  const { s, k, act, w, L } = c, v = k.v, ground = L * 0.3, land = sleepy(act) || act === 'eat' || act === 'idle', y = land ? ground - L * 0.16 : Math.sin(w) * -L * 0.025, fat = L * (0.085 + k.r(1) * 0.055), skin = hide(k, { gloss: 0.2 }), feather = v('fur') > 0, tilt = land ? -0.35 : 0;
-  const body = curve([[-L * 0.16, y - Math.sin(tilt) * L * -0.1], [0, y], [L * 0.12, y + Math.sin(tilt) * L * 0.1]], 8), nk = k.r(5) > 0.66 ? 0.12 : 0, hr = L * (0.062 + k.r(6) * 0.03), hd: V = [L * (0.18 + nk), y + Math.sin(tilt) * L * 0.2 - L * (0.035 + nk * (land ? 1 : 0.2))];
+  const { s, k, act, w, L } = c, v = k.v, land = sleepy(act) || act === 'eat' || act === 'idle', feather = v('fur') > 0, skin = hide(k, { gloss: 0.2 });
+  // every line of fliers settles on its own figure: neck, bill, tail, wing and legs are chosen apart, so hundreds of silhouettes are possible
+  const neck = Math.floor(k.r(5) * 3.999), bill = Math.floor(k.r(4) * 4.999), rear = Math.floor(k.r(3) * 4.999), broad = k.r(2), long = neck > 1 ? 0.07 + k.r(8) * 0.1 : 0, fat = L * (0.08 + k.r(1) * 0.07);
+  const ground = L * 0.3, y = land ? ground - L * (0.16 + long) : Math.sin(w) * -L * 0.025, tilt = land ? -0.35 : 0;
+  const peck = act === 'eat' ? Math.max(0, Math.sin(w)) * 0.8 : 0; // the head goes down to the food and up again to look around
+  const body = curve([[-L * 0.16, y - Math.sin(tilt) * L * -0.1], [0, y], [L * 0.12, y + Math.sin(tilt) * L * 0.1]], 8), nk = [0, 0.03, 0.1, 0.17][neck]!, hr = L * (0.062 + k.r(6) * 0.035), hd: V = [L * (0.17 + nk * (land ? 0.6 : 1)), y + Math.sin(tilt) * L * 0.2 - L * (0.035 + nk * (land ? 1.25 : 0.2)) + peck * (ground - y + L * (0.05 + nk))];
   const wing = (near: boolean): void => {
-    const beat = land ? -0.15 : Math.sin(w), span0 = L * (0.4 + v('wings') * 0.04 + k.r(2) * 0.1), root: V = [L * 0.07, y - fat * 0.5], back: V = [-L * 0.1, y - fat * 0.2], n = 9, tips: V[] = [], base: V[] = [];
-    for (let i = 0; i <= n; i++) { const q = i / n, a = land ? 3.02 + q * 0.2 : Math.PI * 0.5 + 0.25 + q * 1.15, len = span0 * (land ? 0.9 - q * 0.4 : 1 - q * 0.42) * (feather && i % 2 ? 0.93 : 1); base.push([root[0] + (back[0] - root[0]) * q, root[1] + (back[1] - root[1]) * q]); tips.push([root[0] + Math.cos(a) * len * 0.85 * (near ? 1 : 0.9), root[1] - Math.sin(a) * len * (land ? -0.1 : beat) - (land ? 0 : L * 0.02) - Math.abs(Math.cos(beat)) * L * 0.02]); }
-    s.membrane(base, tips, { ramp: near ? k.body : k.body, base: k.tone + 0.4, line: 1.1, paint: (u, vv) => ({ add: (feather ? ((u * n) % 1 < 0.2 ? -1 : 0.2) : (u * 4) % 1 < 0.14 ? 0.9 : -0.2) + (vv < 0.3 ? 0.5 : 0) - (vv > 0.8 ? 0.4 : 0), ...(vv > 0.62 ? { ramp: k.accent } : vv > 0.5 && feather ? { ramp: k.belly } : {}) }) }, 0, 0.3); s.bake({ dim: near ? 0 : 1, shadow: near ? 0.6 : 0 });
+    const beat = land ? -0.15 : Math.sin(w), span0 = L * (0.36 + v('wings') * 0.04 + (1 - broad) * 0.16), depth = 0.1 + broad * 0.07, root: V = [L * 0.07, y - fat * 0.5], back: V = [-L * depth, y - fat * 0.2], n = 9, tips: V[] = [], base: V[] = [];
+    for (let i = 0; i <= n; i++) {
+      const q = i / n, a = land ? 3.02 + q * 0.2 : Math.PI * 0.5 + 0.25 + q * (0.8 + broad * 0.65), notch = feather ? (i % 2 ? 0.93 - broad * 0.06 : 1) : 1 - 0.2 * Math.abs(Math.sin(q * Math.PI * 3)), len = span0 * (land ? 0.9 - q * 0.4 : 1 - q * (0.66 - broad * 0.44)) * notch;
+      base.push([root[0] + (back[0] - root[0]) * q, root[1] + (back[1] - root[1]) * q]); tips.push([root[0] + Math.cos(a) * len * 0.85 * (near ? 1 : 0.9), root[1] - Math.sin(a) * len * (land ? -0.1 : beat) - (land ? 0 : L * 0.02) - Math.abs(Math.cos(beat)) * L * 0.02]);
+    }
+    const bars = k.r(9);
+    s.membrane(base, tips, { ramp: k.body, base: k.tone + 0.4, line: 1.1, paint: (u, vv) => ({ add: (feather ? ((u * n) % 1 < 0.2 ? -1 : 0.2) : (u * 3.02) % 1 < 0.1 ? 1.2 : -0.4) + (vv < 0.3 ? 0.5 : 0) - (vv > 0.8 ? 0.4 : 0), ...(!feather ? { ramp: k.belly } : bars < 0.35 ? (vv > 0.62 ? { ramp: k.accent } : vv > 0.5 ? { ramp: k.belly } : {}) : bars < 0.65 ? (vv < 0.34 ? { ramp: k.accent } : {}) : bars < 0.85 ? (Math.floor(vv * 5) % 2 ? { ramp: k.belly } : {}) : vv > 0.78 ? { ramp: 'abyss' } : {}) }) }, 0, 0.3); s.bake({ dim: near ? 0 : 1, shadow: near ? 0.6 : 0 });
   };
   wing(false);
-  s.membrane([[-L * 0.13, y - 1], [-L * 0.13, y + fat * 0.4]], [[-L * (0.3 + k.r(3) * 0.14), y - L * 0.02 + (land ? L * 0.06 : 0)], [-L * (0.3 + k.r(3) * 0.1), y + L * 0.05 + (land ? L * 0.06 : 0)]], fin(k, 4)); s.bake({ shadow: 0 });
-  if (land) for (const q of [-1, 1]) { s.line([L * 0.01 * q, y + fat * 0.8], [L * 0.02 * q + 1, ground], 'ochre', q > 0 ? 4.6 : 3); s.line([L * 0.02 * q - 1, ground], [L * 0.02 * q + 3, ground], 'ochre', 4.2); } else for (const q of [0, 1]) s.line([-L * 0.03 - q * 2, y + fat * 0.8], [-L * 0.1 - q * 2, y + fat * 1.3], 'ochre', 4.2 - q);
-  s.tube(body, [fat * 0.45, fat * 0.95, fat, fat * 0.72], skin); s.tube([[L * 0.1, y + Math.sin(tilt) * L * 0.1], hd], [fat * (nk ? 0.5 : 0.75), hr * 0.6], skin); s.blob(hd, hr, hr * 0.94, skin); s.bake();
-  const ga = gaze(act, c.t), open = act === 'eat' || act === 'fight' ? 0.5 : 0.08, bl = L * (0.07 + k.r(4) * 0.12), bx = hd[0] + hr * 0.75; s.tube([[bx, hd[1]], [bx + bl, hd[1] + L * 0.02 - open * 2]], [L * 0.026, 0.6], { ramp: 'ochre', base: 4.6 }); s.tube([[bx, hd[1] + L * 0.015], [bx + bl * 0.8, hd[1] + L * 0.03 + open * L * 0.05]], [L * 0.018, 0.55], { ramp: 'haze', base: 3.8 }); s.bake({ shadow: 0.2 });
-  if (v('display')) { for (let i = 0; i < 3; i++) s.tube([[hd[0] - L * 0.02, hd[1] - L * 0.04], [hd[0] - L * (0.07 + i * 0.03), hd[1] - L * (0.13 - i * 0.03)]], [L * 0.012, L * 0.016], { ramp: k.accent, base: 4.8 }); s.bake({ shadow: 0 }); }
+  const ty = land ? L * 0.06 : 0, tx = -L * 0.13, fan = fin(k, 4), sw = Math.sin(w - 1) * L * 0.012;
+  const plume = (x: number, yy: number, wide: number): void => s.membrane([[tx, y - 1], [tx, y + fat * 0.4]], [[x, yy - wide], [x, yy + wide]], fan);
+  if (rear === 0) plume(-L * 0.3, y + L * 0.015 + ty, L * 0.035); // plain
+  else if (rear === 1) { const n = 6, b: V[] = [], e: V[] = []; for (let i = 0; i <= n; i++) { const a = Math.PI + (i / n - 0.5) * (land ? 1 : 1.5) - (land ? 0.25 : 0); b.push([tx, y + (i / n) * fat * 0.3]); e.push([tx + Math.cos(a) * L * 0.2, y + Math.sin(a) * L * 0.2 + ty * 0.4]); } s.membrane(b, e, fan); } // a fan
+  else if (rear === 2) for (const z of [-1, 1]) s.membrane([[tx, y + z], [tx, y + z * 3]], [[-L * 0.37, y + z * L * 0.085 + ty], [-L * 0.27, y + z * L * 0.012 + ty]], fan); // a fork
+  else if (rear === 3) for (const z of [0, 1]) s.tube(curve([[tx, y], [-L * 0.3, y + L * 0.03 * z + ty + sw], [-L * (0.52 - z * 0.08), y + L * (0.07 + z * 0.05) + ty * 1.3 - sw * 2]], 8), [L * 0.02, L * 0.012, L * 0.024], { ramp: z ? k.belly : k.accent, base: k.tone + 1 }); // two streamers
+  else plume(-L * 0.2, y + ty * 0.5, L * 0.05); // a stub
+  s.bake({ shadow: 0 });
+  if (land) for (const q of [-1, 1]) { const knee: V = [L * 0.01 * q - L * long * 0.3, y + fat * 0.8 + (ground - y - fat * 0.8) * 0.5]; s.line([L * 0.01 * q, y + fat * 0.8], knee, 'ochre', q > 0 ? 4.6 : 3); s.line(knee, [L * 0.02 * q + 1, ground], 'ochre', q > 0 ? 4.6 : 3); s.line([L * 0.02 * q - 1, ground], [L * 0.02 * q + 3, ground], 'ochre', 4.2); }
+  else for (const q of [0, 1]) s.line([L * 0.01 - q * 2, y + fat * 0.6], [-L * (0.13 + long * 1.6) - q * 2, y + fat * (long ? 0.72 : 1.15) + q], 'ochre', 4.4 - q);
+  s.tube(body, [fat * 0.45, fat * 0.95, fat, fat * 0.72], skin); s.tube(curve([[L * 0.1, y + Math.sin(tilt) * L * 0.1], [L * 0.1 + (hd[0] - L * 0.1) * (land ? 0.75 : 0.5), (y + hd[1]) / 2 + (neck > 1 && land ? L * 0.03 : 0)], hd], 8), [fat * (neck > 1 ? 0.5 : 0.75), hr * 0.55, hr * 0.6], skin); s.blob(hd, hr, hr * 0.94, skin); s.bake();
+  const ga = gaze(act, c.t), open = act === 'eat' || act === 'fight' ? 0.5 : 0.08, horn: [RampName, number] = k.r(10) < 0.6 ? ['ochre', 4.6] : k.r(10) < 0.85 ? ['ember', 4.6] : ['basalt', 4.4];
+  const bl = L * [0.07, 0.19, 0.11, 0.13, 0.15][bill]!, bt = L * [0.032, 0.02, 0.036, 0.022, 0.05][bill]!, bx = hd[0] + hr * 0.72, by = hd[1], drop = [0, 0.02, 0.05, 0, 0.03][bill]! * L;
+  s.tube(curve([[bx, by], [bx + bl * 0.6, by - (bill === 2 || bill === 4 ? L * 0.008 : 0)], [bx + bl, by + drop - open * 2]], 8), [bt, bt * (bill === 3 ? 0.7 : 0.8), bill === 3 ? bt * 1.5 : 0.6], { ramp: horn[0], base: horn[1] });
+  s.tube([[bx, by + L * 0.018], [bx + bl * 0.8, by + L * 0.02 + drop * 0.5 + open * L * 0.05]], [bt * 0.7, bill === 3 ? bt : 0.55], { ramp: horn[0], base: horn[1] - 1.1 }); s.bake({ shadow: 0.2 });
+  if (v('display') || k.r(11) > 0.72) { for (let i = 0; i < 3; i++) s.tube([[hd[0] - L * 0.02, hd[1] - L * 0.04], [hd[0] - L * (0.07 + i * 0.03), hd[1] - L * (0.13 - i * 0.03)]], [L * 0.012, L * 0.016], { ramp: k.accent, base: 4.8 }); s.bake({ shadow: 0 }); }
   if (v('eyes')) s.eye([hd[0] + L * 0.014, hd[1] - L * 0.014], clamp(eyeSize(k, L) * 0.85, 1.1, hr * 0.62), iris(k), ga.look, ga.lid, k.body);
   wing(true);
 }

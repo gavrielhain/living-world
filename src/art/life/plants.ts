@@ -14,6 +14,50 @@ const figure = (k: Look): number => {
   const v = k.v, w = v('filter') >= 2 ? [2, 5, 9, 7] : v('light') >= 2 ? [3, 5, 6, 8, 9, 2] : v('hunt') >= 2 ? [2, 4, 7, 1] : v('tail') ? [4, 9, 7, 8, 2] : [1, 4, 5, 6, 8, 3];
   return w[Math.floor(hash2(k.id, 1, 911) * w.length)]!;
 };
+/** Many cells with different jobs, one body without a mouth. Each species settled on one way to be whole; false = the hollow globe. */
+function union(s: Ctx['s'], k: Look, body: RampName, r: number, w: number, L: number, pulse: number): boolean {
+  const v = k.v, light = v('light') >= 2, form = Math.floor(hash2(k.id, 4, 517) * (light ? 7 : 6.999)), R = r * pulse, a0 = k.r(5), many = k.r(23), spots = (u: number, vv: number): number => noise2(u * 9, vv * 5, k.id) * 0.8;
+  const hairs = (x: number, y: number, a: number, q: number, i: number): void => { const b = a + Math.sin(w * 2 + i * 0.9) * 0.3; s.line([x, y], [x + Math.cos(b) * q, y + Math.sin(b) * q], k.accent, 5.4); };
+  if (form === 1) { // a float with a sail of cells above and fishing lines below
+    for (let i = 0; i < 4 + Math.round(many * 3); i++) { const x = (i / (3 + many * 3) - 0.5) * R * 1.3, n = L * (0.26 + hash2(i, 2, k.id) * 0.2); s.tube(curve([[x, R * 0.1], [x + Math.sin(w - 0.6) * 2, n * 0.55], [x + Math.sin(w - 1.6) * 4, n]], 8), [L * 0.014, L * 0.018, 0.6], { ramp: i % 2 ? k.accent : body, base: k.tone + 0.5, paint: (u) => ({ add: (u * 7) % 1 < 0.35 ? 1.1 : -0.3 }) }); }
+    s.bake({ dim: 0.3, shadow: 0 });
+    s.tube(curve([[-R * 1.05, -R * 0.1], [0, -R * (0.5 + a0 * 0.35)], [R * 1.05, -R * 0.12]], 12), [R * 0.16, R * (0.5 + a0 * 0.2), R * 0.2], { ramp: body, base: k.tone + 0.7, gloss: 1, line: 1.4, paint: (u, vv) => ({ add: spots(u, vv) * 0.6 + (Math.abs(vv) < 0.14 ? 0.7 : 0), ...(vv < -0.62 ? { ramp: k.accent } : {}) }) });
+    s.bake({ shadow: 0.3 }); return true;
+  }
+  if (form === 2) { // a barrel open at both ends, hoops of cells around it
+    const len = R * (0.8 + a0 * 0.4), hoops = 3 + Math.round(many * 3);
+    for (let i = 0; i < 9; i++) hairs(-len, (i / 8 - 0.5) * R * 1.1, Math.PI + (i / 8 - 0.5) * -0.7, L * 0.08, i);
+    s.tube(curve([[-len, 0], [-len * 0.3, Math.sin(w) * 1], [len * 0.4, 0], [len, 0]], 26), [R * 0.66, R * 0.84, R * 0.8, R * 0.6], { ramp: body, base: k.tone - 0.3, gloss: 1, line: 1.5, paint: (u, vv) => { const q = (u * hoops + 0.15 + vv * vv * 0.18) % 1; return q < 0.2 ? { ramp: k.accent, add: 0.9 } : { add: -0.5 + spots(u, vv) * 0.5, ...(Math.hypot((u - 0.5) * 2.6, (vv + 0.05) * 1.9) < 0.62 ? { ramp: k.belly, add: 1 } : {}) }; } }); s.bake();
+    s.blob([len * 1.18, 0], R * 0.24, R * 0.6, { ramp: body, base: k.tone + 1.2, line: 1.2 }, 0, 20); s.bake({ shadow: 0 }); s.blob([len * 1.22, 0], R * 0.14, R * 0.44, { ramp: 'abyss', base: 1.4 }, 0, 30);
+    s.bake({ shadow: 0.3 }); return true;
+  }
+  if (form === 3) { // a top: pointed below, belts of beating hairs, a tuft
+    const y0 = -R * 0.8, y1 = R * (1 + a0 * 0.5);
+    for (let i = 0; i < 5; i++) hairs((i - 2) * R * 0.1, y0 - R * 0.1, -Math.PI / 2 + (i - 2) * 0.22, L * 0.11, i);
+    for (const q of [0.18, 0.52]) for (let i = 0; i < 12; i++) { const x = (i / 11 - 0.5) * 2, half = R * (q < 0.3 ? 0.86 : 0.74); hairs(x * half, y0 + (y1 - y0) * q + (1 - x * x) * 2, Math.PI / 2 - x * 1.15, L * 0.06, i); }
+    s.tube(curve([[0, y0], [0, y0 + (y1 - y0) * 0.3], [0, y0 + (y1 - y0) * 0.65], [0, y1]], 26), [R * 0.45, R * 0.92, R * 0.66, R * 0.1], { ramp: body, base: k.tone + 0.3, gloss: 0.8, line: 1.3, paint: (u, vv) => (Math.abs(u - 0.2) < 0.045 || Math.abs(u - 0.54) < 0.04 ? { ramp: k.accent, add: 1.2 } : u > 0.72 ? { ramp: k.belly, add: 0.2 } : { add: spots(u, vv) * 0.5 }) });
+    s.bake({ shadow: 0.3 });
+    for (const q of [0.16, 0.5]) { const half = R * (q < 0.3 ? 0.84 : 0.76); for (let x = -half; x <= half; x++) { const y = y0 + (y1 - y0) * q + Math.sqrt(1 - (x / half) ** 2) * R * 0.22; s.pixel([x, y], k.accent, 5.6 - (x / half + 1) * 1.1); s.pixel([x, y + 1], k.accent, 4 - (x / half + 1) * 0.9); } }
+    return true;
+  }
+  if (form === 4) { // a quilt: a flat leaf-shaped cushion of ribs
+    const n = 7 + Math.round(many * 5), tilt = 0.5 + a0 * 0.3;
+    for (let i = n; i >= -n; i--) { const q = i / n, h = Math.sqrt(1 - q * q * 0.92) * R * tilt * (1 + Math.sin(w - q * 4) * 0.05), x = q * R * 1.4; for (const z of [-1, 1]) s.tube([[x * 0.9, z * 1], [x, z * h]], [L * 0.02, R * 0.13], { ramp: (i + 99) % 3 ? body : k.accent, base: k.tone + (z < 0 ? 0.7 : -0.2) + ((i + 90) % 2) * 0.4, line: 0.8 }, n - Math.abs(i)); }
+    s.bake({ shadow: 0.4 }); s.tube(curve([[-R * 1.3, 0], [0, 0], [R * 1.35, Math.sin(w)]], 12), [L * 0.016, L * 0.03, L * 0.024], { ramp: k.belly, base: k.tone + 1.3 });
+    s.bake({ shadow: 0.3 }); return true;
+  }
+  if (form === 5) { // a tower of rings, each ring a family
+    const n = 4 + Math.round(many * 3), high = R * (2.1 + a0 * 0.5);
+    for (let i = n - 1; i >= 0; i--) { const q = i / (n - 1) - 0.5, wide = R * (0.44 + 0.42 * Math.cos(q * 2.6)) * (1 + Math.sin(w - i) * 0.05), x = Math.sin(w * 1 - i * 0.7) * L * 0.02; for (const b of [-1, 1]) for (let j = 0; j < 6; j++) { const u = (j + 0.5) / 6 - 0.5; s.blob([x + u * 2 * wide, q * high + b * (1 - u * u * 4) * wide * 0.3], R * 0.16, R * 0.16, { ramp: (i + j) % 4 === 0 ? k.accent : body, base: k.tone + (b > 0 ? 0.6 : -1), gloss: 1 }, 0, b * 3 + i * 0.1); } }
+    s.bake({ shadow: 0.3 }); return true;
+  }
+  if (form === 6) { // a bunch of bladders on one short stalk, lit from inside
+    const n = 5 + Math.round(many * 4); s.tube(curve([[0, R * 1.3], [Math.sin(w) * 1.5, R * 0.5], [0, 0]], 6), [L * 0.02, L * 0.03], { ramp: k.belly, base: k.tone });
+    for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + (i / (n - 1) - 0.5) * 4.3, q = R * (i % 2 ? 0.86 : 0.6), x = Math.cos(a) * q, y = Math.sin(a) * q * 0.9 + Math.sin(w + i) * 0.8, b = R * (0.3 + hash2(i, 6, k.id) * 0.2); s.tube([[0, R * 0.25], [x, y]], [L * 0.014, L * 0.014], { ramp: body, base: k.tone - 0.4 }); s.blob([x, y], b, b * 1.15, { ramp: body, base: k.tone + 0.5, gloss: 1, line: 1.4, paint: (u, vv) => (Math.hypot((u - 0.5) * 2, vv - 0.25) < 0.42 ? { ramp: k.accent, add: 1 } : { add: 0 }) }, 0, 3 + i % 2 * 2); }
+    s.bake({ shadow: 0.3 }); return true;
+  }
+  return false;
+}
 /** Cells that stay together: balls, chains, stars, plates. The genes choose the figure. */
 export function ball({ s, k, act, t, w, L }: Ctx): void {
   const v = k.v, kind = v('jobs') >= 2 ? 0 : figure(k), body = v('light') >= 2 ? green(k) : k.body, r = L * (kind === 0 ? 0.3 : 0.1 + k.r(2) * 0.05), pulse = 1 + Math.sin(w) * 0.03, gone = act === 'die' ? 1 - t * 0.5 : 1;
@@ -21,10 +65,11 @@ export function ball({ s, k, act, t, w, L }: Ctx): void {
     const gas = v('float') > 0 && hash2(i, 8, k.id) < 0.22; // here and there a cell full of gas, and the whole cluster hangs in the water
     s.blob([x, y], q * (gas ? 1.2 : 1), q * (gas ? 1.14 : 0.95), gas ? { ramp: k.belly, base: k.tone + 1.5, gloss: 1, line: 1.8 } : { ramp: body, base: k.tone + 0.2 + (hash2(i, 3, k.id) - 0.5) * 0.7, gloss: 1, paint: (u, vv) => (Math.hypot((u - 0.56) * 2, vv - 0.1) < 0.36 ? { ramp: k.accent, add: 1.2 } : { add: 0 }) }, 0, lift);
   };
+  if (kind === 0 && union(s, k, body, r, w, L, pulse * gone)) return;
   if (kind === 0) { // a hollow globe, cells on its skin and daughters inside
     const R0 = r * pulse * gone, n = 34 + Math.round(k.r(3) * 20), turn = t * TAU * 0.25;
     s.blob([0, 0], R0, R0 * (0.94 + k.r(4) * 0.1), { ramp: body, base: k.tone - 0.7, gloss: 1, line: 1.4, paint: (u, vv) => ({ add: noise2(u * 7, vv * 4, k.id) * 0.5 }) });
-    for (let i = 0; i < 2 + Math.round(k.r(5) * 2); i++) { const a = i * 2.3 + k.r(6) * 6 + w * 0.06; s.blob([Math.cos(a) * R0 * 0.4, Math.sin(a) * R0 * 0.36], R0 * 0.24, R0 * 0.24, { ramp: k.accent, base: k.tone + 0.9, gloss: 1, line: 1.6 }, 0, R0 * 1.05); }
+    const kids = Math.round(k.r(5) * 7), kr = R0 * (kids < 2 ? 0.46 : kids < 4 ? 0.27 : 0.19), far = kids < 2 ? 0.12 : 0.44; for (let i = 0; i < Math.max(1, kids); i++) { const a = i * 2.3 + k.r(6) * 6 + w * 0.06, q = far * (i % 3 === 2 ? 0.6 : 1); s.blob([Math.cos(a) * R0 * q, Math.sin(a) * R0 * q], kr, kr, { ramp: k.accent, base: k.tone + 0.9, gloss: 1, line: 1.6 }, 0, R0 * 1.05); }
     s.bake({ shadow: 0 });
     for (let i = 0; i < n; i++) { const z = 1 - (2 * (i + 0.5)) / n, a = i * 2.39996 + turn, q = Math.sqrt(1 - z * z), x = Math.cos(a) * q, d = Math.sin(a) * q; if (d < -0.15) continue; s.pixel([x * R0 * 0.95, z * R0 * 0.93], body, 5.2 + d * 1.5); if (L > 30) s.pixel([x * R0 * 0.95 + 1, z * R0 * 0.93], body, 4.2 + d); }
     if (v('tail')) for (let i = 0; i < 26; i++) { const a = (i / 26) * TAU, q = 1 + 0.12 * (0.7 + 0.3 * Math.sin(w * 2 + i * 1.7)); s.line([Math.cos(a) * R0, Math.sin(a) * R0], [Math.cos(a) * R0 * q * 1.04, Math.sin(a) * R0 * q * 1.04], body, 5.6); }

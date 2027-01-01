@@ -19,7 +19,7 @@ export interface Village { id: number; cell: number; name: string; founded: numb
 export type DeedKind = 'gift' | 'quarrel' | 'court' | 'wed' | 'jealous' | 'born' | 'died' | 'taken' | 'theft' | 'caught' | 'peace' | 'lead' | 'feud' | 'village' | 'empty' | 'skill' | 'people' | 'lost' | 'grief' | 'joke';
 export interface Deed { tick: number; kind: DeedKind; a: number; b: number; c: number; village: number; over?: string; gap?: number; hunter?: number; skill?: Skill; w: number }
 interface Secret { a: number; b: number; over: string; tick: number; due: number }
-export interface People { species: number; since: number; name: string; open: string[]; close: string[]; villages: Village[]; persons: Person[]; legends: Person[]; deeds: Deed[]; lead: number; skills: Partial<Record<Skill, number>>; next: number; secrets: Secret[]; gone: number; style: number; wet?: boolean; /** who lived here before them, if anyone */ older?: string }
+export interface People { species: number; since: number; name: string; open: string[]; close: string[]; villages: Village[]; persons: Person[]; legends: Person[]; deeds: Deed[]; lead: number; skills: Partial<Record<Skill, number>>; next: number; secrets: Secret[]; gone: number; style: number; wet?: boolean; /** who lived here before them, if anyone */ older?: string; /** what those before them had already found */ knew?: Skill[] }
 export interface FolkState { list: People[]; rng: [number, number, number, number]; watch: number }
 
 const OPEN = ['קו', 'שא', 'טי', 'מו', 'נה', 'רו', 'לי', 'זו', 'גא', 'דו', 'פי', 'חו', 'סה', 'יו', 'בא', 'אה', 'תמ', 'ער', 'קר', 'שמ'];
@@ -69,7 +69,7 @@ export class Folks {
     const p: People = { species: sp.id, since: this.tick, name: '', open, close, villages: [], persons: [], legends: [], deeds: [], lead: 0, skills: {}, next: 1, secrets: [], gone: -1, style: r.int(0, 4) };
     for (let i = 0; i < 20 && (!p.name || this.s.list.some((q) => q.name === p.name)); i++) p.name = `בני ${r.pick(open)}${r.pick(close)}`;
     const older = [...this.s.list].reverse().find((q) => q.species === sp.id);
-    if (older) { p.older = older.name; p.style = r.chance(0.6) ? older.style : p.style; }
+    if (older) { p.older = older.name; p.knew = Object.keys(older.skills) as Skill[]; p.style = r.chance(0.6) ? older.style : p.style; }
     const first = !this.s.list.length;
     this.s.list.push(p);
     // the first people, the living and the last to fall are kept; the rest is sand

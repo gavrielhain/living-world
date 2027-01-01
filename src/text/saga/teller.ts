@@ -8,7 +8,7 @@ import { yearsAgo } from '../hebrew';
 import { nickname } from '../names';
 import { AFTER_FALL, ANSWER, CHALLENGE, COST, DYNASTY, FAMILY, FAMILY_END, FAMILY_MANY, FAMILY_SAME, FIGHT, GAIN, HOLD, HOOK, LOST, OPEN, QUIET_TIME, REASON, STRUGGLE, SURVIVE, TITLE, TURN, TURN_FALL, TURN_RULE, WIN, WORLD } from './era-lines';
 import { FIRST_STORY, FIRST_TITLE } from './firsts';
-import { DEED, MOURN, MOURN_ALONE, OVER, SKILL, STOLEN, THING } from './folk-lines';
+import { AGAIN, DEED, MOURN, MOURN_ALONE, OVER, SKILL, SKILL_NAME, SKILL_WET, STOLEN, THING } from './folk-lines';
 import { PLAN_WORD } from './names';
 import { EMPTY, KEPT, MOMENT, NEWS, QUIET_TIE, SCENE, SCENE_NEAR } from './news-lines';
 import { atPlace, fill, fromPlace, placeTitle, the, who, type Slots } from './words';
@@ -50,7 +50,7 @@ export class Teller {
     this.usedSet = new Set(s.used);
   }
   /** The freshest line whose conditions hold and whose slots are all known. */
-  say(pool: readonly string[] | undefined, slots: Slots, flags: ReadonlySet<string> = new Set()): string {
+  say(pool: readonly string[] | undefined, slots: Slots, flags: ReadonlySet<string> = new Set(), apart = 0): string {
     if (!pool?.length) return '';
     let best = '', rank = -1, id = 0;
     for (const raw of pool) {
@@ -58,6 +58,7 @@ export class Teller {
       if (!conds.every((c) => flags.has(c))) continue;
       if ([...body.matchAll(/\{(\w+)\}/g)].some((q) => slots[q[1]!] === undefined || slots[q[1]!] === '')) continue;
       const k = h(raw), at = this.usedSet.has(k) ? this.s.used.lastIndexOf(k) : -1;
+      if (at >= 0 && this.s.used.length - at < apart) continue; // better silence than the same words again
       const r = (at < 0 ? KEEP_USED * 2 : KEEP_USED - at) + conds.length * 130 + hash2(k & 0xffff, this.s.n, this.seed & 0xffff) * 260;
       if (r > rank) { rank = r; best = body; id = k; }
     }
@@ -388,12 +389,15 @@ export class Teller {
     const s: Slots = { A: a?.name, B: b?.name, C: c?.name, v: v?.name, v2: v2?.name, p: p.name, hearth, hut: p.wet ? 'מערה' : 'בקתה', over: said(d.over ? OVER[d.over] : undefined), ...(flags.has('before') ? { last: said(OVER[old!.over!]), ago: spanText(Math.max(1440, d.tick - old!.tick)) } : {}), thing: said(pick(THING[d.over ?? (d.kind === 'court' ? 'fish' : '')])), stolen: d.over ? STOLEN[d.over] : undefined, gap: d.gap ? spanText(d.gap) : undefined, hunter: hunter?.one, age: a ? word(Math.max(1, Math.round((a.died >= 0 ? a.died - a.born : d.tick - a.born) / YEAR)), a.sex) : undefined, ...(n.kin ? who(n.kin) : {}) };
     if (d.kind === 'died' || d.kind === 'taken') s.mourn = (b ? gender(this.say(MOURN, s)) : '') || this.say(MOURN_ALONE, s);
     const pool = d.kind === 'skill' ? SKILL[d.skill!] : d.kind === 'grief' ? undefined : DEED[d.kind];
+    if (d.skill) s.what = (p.wet ? SKILL_WET : SKILL_NAME)[d.skill];
+    for (const q of ['songs', 'marks'] as const) if (p.skills[q]) flags.add(q);
     if (d.kind === 'taken' && !hunter) s.hunter = 'משהו גדול';
     // small things of one kind are not told one after another
     const k = `f${d.kind}`, late = this.s.shapes;
     if (d.w < 0.7 && (this.worn(pool, 120) || late.slice(d.kind === 'quarrel' ? -4 : -2).includes(k))) return null;
     late.push(k); if (late.length > 30) late.shift();
-    const text = gender(this.say(pool, s, flags));
+    const all = d.kind === 'skill' && p.knew?.includes(d.skill!) ? [...AGAIN, ...pool!] : pool;
+    const text = gender(this.say(all, s, flags, d.w < 0.9 ? 340 : 200));
     return text ? { text: cap(text) } : null;
   }
 
