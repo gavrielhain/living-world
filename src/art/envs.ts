@@ -377,10 +377,10 @@ function paintCloseHero(env: Env, seed: number, centres: [number, number][], ali
 }
 
 // ---------------------------------------------------------------- far views
-const W = 864, H = 720;
+export const W = 864, H = 720;
 
 /** Rippled sand seen in perspective, laid into a relief as real height. */
-function sandFloor(rel: Relief, top: number, seed: number, scale: number): void {
+export function sandFloor(rel: Relief, top: number, seed: number, scale: number): void {
   const { w, h } = rel;
   for (let y = Math.max(0, Math.floor(top - 26)); y < h; y++)
     for (let x = 0; x < w; x++) {
@@ -399,7 +399,7 @@ function sandFloor(rel: Relief, top: number, seed: number, scale: number): void 
       rel.tone[i] = wave;
     }
 }
-function boulders(rel: Relief, rng: Rng, n: number, y0: number, y1: number, r0: number, r1: number): { x: number; y: number; r: number }[] {
+export function boulders(rel: Relief, rng: Rng, n: number, y0: number, y1: number, r0: number, r1: number): { x: number; y: number; r: number }[] {
   const out: { x: number; y: number; r: number }[] = [];
   for (let i = 0; i < n; i++) {
     const t = rng.next(), x = ((i + rng.range(0.1, 0.9)) / n) * rel.w, y = lerp(y0, y1, t), r = lerp(r0, r1, t * 0.6 + rng.next() * 0.4);
@@ -414,7 +414,7 @@ function boulders(rel: Relief, rng: Rng, n: number, y0: number, y1: number, r0: 
   return out;
 }
 /** One six-sided column between two points, seen from a little above: two or three faces, joints, a worn lid. */
-function prism(rel: Relief, x0: number, y0: number, x1: number, y1: number, size: number, z: number, id: number, bow: number, slant: number, lying = false): void {
+export function prism(rel: Relief, x0: number, y0: number, x1: number, y1: number, size: number, z: number, id: number, bow: number, slant: number, lying = false): void {
   const len = span(x1 - x0, y1 - y0), ax = (x1 - x0) / len, ay = (y1 - y0) / len, half = size / 2, cap = size * 0.3;
   const turn = (hash2(id, 1, 5) - 0.5) * 0.5, a = -0.45 + turn, b = 0.45 + turn, drum = size * (1.1 + hash2(id, 3, 5) * 1.5), phase = hash2(id, 2, 5) * 40;
   const pad = half + cap + Math.abs(bow) + Math.abs(slant) * half + 2;
@@ -439,7 +439,7 @@ function prism(rel: Relief, x0: number, y0: number, x1: number, y1: number, size
     }
 }
 /** Basalt that cooled into columns. They lean together like a fan, bow, break at every height, and some have fallen. */
-function columns(rel: Relief, rng: Rng, x0: number, base: number, width: number, height: number, size: number, z0: number): void {
+export function columns(rel: Relief, rng: Rng, x0: number, base: number, width: number, height: number, size: number, z0: number): void {
   const fan = rng.range(0.1, 0.3), lean = rng.range(-0.12, 0.12), peak = rng.range(-0.45, 0.45), gap = rng.range(-0.7, 0.7);
   for (let row = 0; row < 3; row++) {
     let x = -width / 2 + row * size * rng.range(0.3, 0.7);
@@ -517,7 +517,7 @@ function paintShoal(seed: number, alive: number): PaintedScene {
   layers.push(front(seed, R.basalt));
   return { kind: 'field', env: 'shoal', w: W, h: H, layers };
 }
-function front(seed: number, ramp: number): SceneLayer {
+export function front(seed: number, ramp: number): SceneLayer {
   const w = 1180, h = 700, rel = new Relief(w, h), rng = Rng.from('lens' + seed);
   for (let x = 0; x < w; x += rng.range(190, 380)) {
     const big = rng.chance(0.4);

@@ -14,8 +14,11 @@ export function rootTuft(list: Tuft[], x: number, y: number, angle: number, kind
   list.push({ x: Math.round(x), y: Math.round(y), kind, size, grow });
 }
 export interface SceneLayer { w: number; h: number; parallax: number; depth: number; pixels: Uint8Array; vents: Vent[]; tufts?: Tuft[] }
-export type Env = 'vent' | 'shoal' | 'deep';
-export interface PaintedScene { kind: 'field' | 'pore' | 'hero'; env: Env; w: number; h: number; layers: SceneLayer[] }
+/** The first three are also painted from very close; the others are places for large bodies. */
+export type Env = 'vent' | 'shoal' | 'deep' | 'reef' | 'slope' | 'shore' | 'forest' | 'plain' | 'desert' | 'tundra';
+/** A ledge where something can take root, and a stone to walk around or hide behind. */
+export interface Perch { x: number; y: number; r: number }
+export interface PaintedScene { kind: 'field' | 'pore' | 'hero'; env: Env; w: number; h: number; layers: SceneLayer[]; /** first row of walkable ground for every column */ floor?: Float32Array; perches?: Perch[]; rocks?: Perch[]; back?: Perch[] }
 
 export const MAT = { rock: 0, pale: 1, crust: 2, floor: 3, sand: 4 } as const;
 

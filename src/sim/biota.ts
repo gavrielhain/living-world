@@ -128,6 +128,8 @@ export class Biota {
   readonly rich: Float32Array; // minerals: shores and shallow seas are generous
   readonly slots: (Species | undefined)[] = new Array(KINDS).fill(undefined);
   readonly bodies: (Body | undefined)[] = new Array(KINDS).fill(undefined);
+  /** A longer genome is copied with more mistakes: the chance that one of them falls on this kind. */
+  private readonly slips = new Float32Array(KINDS);
   private readonly E = new Float32Array(KINDS * KINDS);
   private readonly eats = new Uint8Array(KINDS);
   /** A few places where each species was seen in the last step. */
@@ -200,6 +202,9 @@ export class Biota {
     const a = bodyOf(sp.genome), i = sp.slot;
     this.slots[i] = sp;
     this.bodies[i] = a;
+    let long = 0;
+    for (const q of sp.genome) long += q;
+    this.slips[i] = Math.min(1, 0.12 + long / 70);
     let any = 0;
     for (const o of this.s.species) {
       const b = this.bodies[o.slot];
@@ -460,14 +465,14 @@ export class Biota {
   /** Mistakes in copying. Each is tested where it happened, by the same arithmetic as everyone else. */
   private evolve(years: number): void {
     const s = this.s, rng = this.rng, { count, ids, mass } = s;
-    let tries = (years / AGE_YEARS) * 28 * s.pace;
+    let tries = (years / AGE_YEARS) * 76 * s.pace;
     tries = Math.floor(tries) + (rng.next() < tries % 1 ? 1 : 0);
     for (let z = 0; z < tries; z++) {
       let c = -1;
       for (let q = 0; q < 12 && c < 0; q++) { const o = (rng.next() * this.n) | 0; if (count[o]) c = o; }
       if (c < 0) { const any = s.species[(rng.next() * s.species.length) | 0]; if (!any) return; c = this.seenN[any.slot] ? this.seen[any.slot * 6]! : any.cell; if (!count[c]) continue; }
       const at = c * SLOTS, k = (rng.next() * count[c]!) | 0, slot = ids[at + k]!, sp = this.slots[slot]!;
-      if (rng.next() < v(sp.genome, 'copy') * 0.18) continue;
+      if (rng.next() > this.slips[slot]! || rng.next() < v(sp.genome, 'copy') * 0.18) continue;
       const made = mutate(sp.genome, () => rng.next());
       if (!made) continue;
       const body = bodyOf(made.genome), old = this.bodies[slot]!;

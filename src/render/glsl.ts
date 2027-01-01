@@ -43,7 +43,7 @@ float caustic(vec2 q, float t) {
 
 /** Open water behind the field: depth gradient, murk, and the surface seen from below. */
 export const WATER_FRAG = `${HEAD}${NOISE}${CAUSTIC}
-uniform vec2 uView; uniform vec2 uCam; uniform float uScale; uniform float uTime; uniform float uSun; uniform float uH; uniform vec3 uMood;
+uniform vec2 uView; uniform vec2 uCam; uniform float uScale; uniform float uTime; uniform float uSun; uniform float uH; uniform vec4 uMood;
 out vec4 o;
 void main() {
   vec2 sp = floor(gl_FragCoord.xy);
@@ -60,6 +60,7 @@ void main() {
   float s = (mixv < 0.5 ? mix(5.4, 2.9, smoothstep(0.0, 0.44, qq)) : mix(3.7, 1.7, smoothstep(0.42, 0.9, qq)));
   s = floor(s * 3.0 + 0.5) / 3.0 - (1.0 - uSun) * mix(2.6, 0.6, q);
   float ramp = bayer(ivec2(w)) < mixv ? 1.0 : 2.0;
+  if (ramp == 2.0 && uMood.w > 0.0) { float turn = uMood.w * 1.5 - qq * 0.5; if (bayer(ivec2(w) + 2) < turn) { ramp = 1.0; s += 1.15; if (s > 6.1 + 0.5 * bayer(ivec2(w))) { ramp = 10.0; s = 5.0; } } } // iron gone: green water clears to blue
   if (uMood.x > 2.5) { // veils of cold light, made by things too small to see
     float bend = vn(vec2(w.y * 0.011 - uTime * 0.02, 3.0 + w.x * 0.002)) + 0.4 * vn(vec2(w.y * 0.034 + uTime * 0.03, 8.0));
     float veil = 1.0 - abs(vn(vec2(w.x * 0.0066 + bend * 1.25 + uTime * 0.012, w.y * 0.0016)) - 0.5) * 5.2;
@@ -208,6 +209,7 @@ void main() {
       s += r * 1.5;
     }
     if (!water) s -= (1.0 - uSun) * 1.25 * (1.0 - min(1.0, t.b * 1.6)) * (day ? 1.0 : 0.0);
+    if (day && !water && t.b < 0.1 && (ramp == 6.0 || ramp == 11.0) && (1.0 - uSun) * 0.95 > b + 0.12) { ramp = b < 0.34 ? 9.0 : 1.0; s = max(s - 0.3, 1.1); } // moonlight takes the gold out of the sand
     float warm = t.b * fl + halo * (water ? t.a : 0.18);
     if (warm > 0.02) {
       if (water) { // violet, then rose, then fire

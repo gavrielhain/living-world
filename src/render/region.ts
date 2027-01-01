@@ -9,7 +9,7 @@ import { dataTexture, Pass, type Gpu } from './gpu';
 import { SpriteBatch, type Atlas, type Slot } from './sprites';
 
 export interface RegionCam { x: number; y: number; scale: number }
-export interface Extra { batch: number; slot: Slot; x: number; y: number; shade?: number; fade?: number; depth?: number; /** radius of its own light, used in the dark */ lamp?: number }
+export interface Extra { batch: number; slot: Slot; x: number; y: number; shade?: number; fade?: number; depth?: number; /** radius of its own light, used in the dark */ lamp?: number; flip?: boolean; scale?: number }
 
 const BUBBLES = [0.5, 1, 2, 3, 4, 6];
 
@@ -48,16 +48,16 @@ export class RegionView {
   private readonly bubbles: Drifter[] = [];
   readonly lights = new Float32Array(16 * 4);
   private readonly camBuf = new Float32Array(2);
-  /** x: which water, y: ice overhead, z: light left at this depth */
-  readonly mood = new Float32Array(3);
+  /** x: which water, y: ice overhead, z: light left at this depth, w: how far the sea has turned from iron green to blue */
+  readonly mood = new Float32Array(4);
 
   constructor(private readonly gpu: Gpu, private readonly atlas: Atlas, readonly scene: PaintedScene, viewW: number, viewH: number) {
     this.view = new Float32Array([viewW, viewH]);
     this.mood[0] = scene.env === 'deep' ? 3 : scene.kind === 'field' ? 0 : scene.env === 'shoal' ? 2 : 1;
-    if (scene.env === 'shoal') this.mood[2] = 1;
+    if (scene.env === 'shoal' || scene.env === 'reef') this.mood[2] = 1;
     this.water = new Pass('water', WATER_FRAG, {
       uView: { value: this.view, type: 'vec2<f32>' }, uCam: { value: this.camBuf, type: 'vec2<f32>' }, uScale: { value: 1, type: 'f32' }, uTime: { value: 0, type: 'f32' },
-      uSun: { value: 1, type: 'f32' }, uH: { value: scene.h, type: 'f32' }, uMood: { value: this.mood, type: 'vec3<f32>' },
+      uSun: { value: 1, type: 'f32' }, uH: { value: scene.h, type: 'f32' }, uMood: { value: this.mood, type: 'vec4<f32>' },
     }, {});
     this.root.addChild(this.water.mesh);
     scene.layers.forEach((layer) => {
@@ -147,7 +147,7 @@ export class RegionView {
         }
       for (const e of extras) if (e.batch === i) {
         const [px, py] = place(e.x, e.y);
-        b.add(e.slot, px, py, 1, e.fade ?? 0, e.shade ?? 0, 1, e.depth ?? 0);
+        b.add(e.slot, px, py, this.scene.kind === 'field' ? cam.scale * (e.scale ?? 1) : 1, e.fade ?? 0, e.shade ?? 0, 1, e.depth ?? 0, e.flip);
       }
       b.end();
     });

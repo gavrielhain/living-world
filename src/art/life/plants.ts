@@ -36,7 +36,7 @@ export function ball({ s, k, act, t, w, L }: Ctx): void {
 export function film({ s, k, w, L }: Ctx): void {
   const c = k.v('light') ? green(k) : k.body, y = L * GROUND, n = 13, hump = 0.1 + k.r(1) * 0.12;
   const p: V[] = []; for (let i = 0; i <= n; i++) { const q = i / n; p.push([(q - 0.5) * L * 0.96, y - Math.sin(q * 3.14) * L * hump * (0.7 + 0.5 * noise2(i * 0.8, 2, k.id))]); }
-  s.tube(p, (q) => L * (0.03 + 0.075 * Math.sin(q * 3.14)), { ramp: c, base: k.tone, gloss: 1, paint: (u, v) => ({ add: (noise2(u * 16, v * 2 + 4, k.id) - 0.5) * 1.8, ...(noise2(u * 9, v * 3 + 9, k.id + 3) > 0.7 ? { ramp: k.accent, add: 0.8 } : {}) }) });
+  s.soil = s.h / 2 + y + 1; s.tube(p, (q) => L * (0.03 + 0.075 * Math.sin(q * 3.14)), { ramp: c, base: k.tone, gloss: 1, paint: (u, v) => ({ add: (noise2(u * 16, v * 2 + 4, k.id) - 0.5) * 1.8, ...(noise2(u * 9, v * 3 + 9, k.id + 3) > 0.7 ? { ramp: k.accent, add: 0.8 } : {}) }) });
   for (let i = 1; i < n; i++) { const a = p[i]!, h = L * (0.05 + 0.1 * hash2(i, 5, k.id)); s.tube([[a[0], a[1] - L * 0.05], [a[0] + sway(w, a[0], 1) * 1.2, a[1] - L * 0.07 - h]], [L * 0.022, L * 0.016], { ramp: i % 3 ? c : k.accent, base: k.tone + 0.9 }); }
   s.bake();
 }
@@ -61,7 +61,7 @@ export function polyp({ s, k, act, t, w, L }: Ctx): void {
   if (kind === 0) {
     const h = L * (0.26 + k.r(3) * 0.2), r = L * (0.1 + k.r(4) * 0.05), lean = Math.sin(w) * L * 0.015, top: V = [lean, y - h];
     crown(top[0], top[1], L * 0.34, 9 + v('arms') * 2, k.accent); s.bake({ dim: 0.5, shadow: 0 });
-    s.tube(curve([[0, y], [lean * 0.3, y - h * 0.5], top], 8), [r * 1.25, r * 0.8, r * 0.86, r * 1.3].map((q) => q), hide(k, { from: 0.55 })); s.bake();
+    s.tube(curve([[0, y], [lean * 0.3, y - h * 0.5], top], 8), [r * 1.05, r * 0.72, r * 0.8, r * 1.25], hide(k, { from: 0.55 })); s.bake();
     s.blob([top[0], top[1] - r * 0.2], r * 1.22, r * 0.45, { ramp: k.belly, base: k.tone + 0.7 }); s.bake({ shadow: 0 }); s.blob([top[0], top[1] - r * 0.15], r * 0.5, r * 0.18 * (act === 'eat' ? 2 : 1), { ramp: 'abyss', base: 1, line: -1 });
     crown(top[0], top[1] + 1, L * 0.24, 6 + v('arms'), k.accent); s.bake({ shadow: 0.5 });
   } else if (kind === 1) { // antlers
@@ -70,12 +70,13 @@ export function polyp({ s, k, act, t, w, L }: Ctx): void {
     grow([0, y], Math.PI / 2, L * 0.24, L * 0.06, 0, 1); s.bake();
     for (const p of tips) { s.blob(p, L * 0.035, L * 0.032, { ramp: k.belly, base: k.tone + 1.4, line: 2 }); s.bake({ shadow: 0 }); if (L > 26) for (let i = -1; i <= 1; i++) s.pixel([p[0] + i * 1.6, p[1] - L * 0.045 - (i ? 0 : 1)], k.accent, 5.4 + Math.sin(w + p[0]) * 0.8 * shut); }
   } else if (kind === 2) { // a dome with winding valleys
+    s.soil = s.h / 2 + y + 1;
     const r = L * 0.38, hgt = r * (0.7 + k.r(5) * 0.25); s.blob([0, y], r, hgt, { ramp: k.body, base: k.tone, gloss: 0.4, paint: (u, vv) => { const q = noise2(u * 9 + noise2(u * 5, vv * 5, seed) * 3, vv * 7 + noise2(u * 6, vv * 6 + 7, seed) * 3, seed + 2), m = Math.abs(q - 0.5); return m < 0.07 ? { ramp: k.accent, add: 0.6 } : { add: m < 0.13 ? -1.1 : 0.45 }; } }); s.bake();
     for (let i = 0; i < 12; i++) { const a = Math.PI * (0.06 + (i / 11) * 0.88); s.pixel([-Math.cos(a) * r, y - Math.sin(a) * hgt - 1 - (Math.sin(w + i) > 0 ? 1 : 0) * shut], k.belly, 5.8); }
   } else { // a fan against the current
     const r = L * 0.46, lean = Math.sin(w) * 0.04, skin: Skin = { ramp: k.body, base: k.tone + 0.5, line: 1.6, paint: (u, vv) => ({ add: u * 1.1 + ((u * 9 + vv) % 1 < 0.2 ? 0.8 : 0) }) };
-    const branch = (p: V, a: number, len: number, d: number, i: number): void => { const q: V = [p[0] + Math.cos(a + lean * d) * len, p[1] - Math.sin(a + lean * d) * len]; s.tube([p, q], [Math.max(0.65, L * 0.022 * (1 - d * 0.16)), Math.max(0.6, L * 0.018 * (1 - d * 0.18))], skin, d); if (d > 4) return; for (const z of d % 2 ? [-0.3, 0.34] : [-0.42, 0.06, 0.44]) if (hash2(i, d * 7 + Math.round(z * 10), seed) > 0.12) branch(q, a + z * (1.1 - d * 0.1), len * 0.84, d + 1, i * 3 + Math.round(z * 10)); };
-    branch([0, y], Math.PI / 2, r * 0.3, 0, 1); s.bake({ shadow: 0.3 });
+    const branch = (p: V, a: number, len: number, d: number, i: number): void => { const q: V = [p[0] + Math.cos(a + lean * d) * len, p[1] - Math.sin(a + lean * d) * len]; s.tube([p, q], [Math.max(0.65, L * 0.022 * (1 - d * 0.16)), Math.max(0.6, L * 0.018 * (1 - d * 0.18))], skin, d); if (d > 4) return; for (const z of d % 2 ? [-0.3, 0.34] : [-0.42, 0.06, 0.44]) if (hash2(i, d * 7 + Math.round(z * 10), seed) > 0.04) branch(q, a + z * (1.1 - d * 0.1), len * 0.84, d + 1, i * 3 + Math.round(z * 10)); };
+    for (const q of [-0.5, 0, 0.5]) branch([0, y], Math.PI / 2 + q, r * 0.3, 0, 1 + Math.round(q * 2)); s.bake({ shadow: 0.3 });
   }
   if (v('glow')) for (let i = 0; i < 5; i++) s.pixel([(hash2(i, 1, seed) - 0.5) * L * 0.5, y - hash2(i, 2, seed) * L * 0.5], 'mint', 6.8, 0.4);
   void t; void gaze; void iris; void eyeSize;

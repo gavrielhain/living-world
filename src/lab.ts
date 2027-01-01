@@ -13,9 +13,14 @@ import { Container } from 'pixi.js';
 import { PlanetView } from './render/planet';
 import { planetZoom } from './app/camera';
 import { World } from './sim/world';
-import { lookOf } from './art/look';
 import { drawLine, wrap } from './text/font';
 import { toDir } from './sim/grid';
+import { paintHabitat } from './art/habitats';
+import { Cast, paintCreature } from './life/cast';
+import { Stage, type Resident } from './life/stage';
+import { arenaOf } from './life/arena';
+import { genomeOf, mutate, planOf, type Genome, type Trait } from './sim/traits';
+import { bodyOf } from './sim/body';
 
 const canvas = (w: number, h: number, bg = '#0f2438'): [HTMLCanvasElement, CanvasRenderingContext2D] => {
   const c = document.createElement('canvas');
@@ -39,7 +44,51 @@ const gradePass = (gpu: Gpu, src: unknown, w: number, h: number): Pass => new Pa
   uLights: { value: new Float32Array(64), type: 'vec4<f32>', size: 16 }, uKindA: { value: 0, type: 'f32' }, uKindB: { value: 0, type: 'f32' }, uMix: { value: 0, type: 'f32' }, uWipe: { value: 0, type: 'f32' }, uFade: { value: 1, type: 'f32' },
 }, { uA: src, uB: src, uPal: gpu.palette }, SCREEN_VERT);
 
+const gen = (o: Partial<Record<Trait, number>>): Genome => genomeOf(o);
+/** Invented neighbours for looking at a place before a world has them. */
+const CASTS: Record<string, Partial<Record<Trait, number>>[]> = {};
+const base = { core: 2, stick: 2, jobs: 3, sex: 1 }, soft = { ...base, gut: 1, axis: 2, muscle: 2, nerves: 1 };
+CASTS.reef = [
+  { ...base, size: 7, root: 2, shell: 2, arms: 2, hunt: 2, light: 1, pigment: 2, gut: 1, hue: 6, tone: 2, stem: 1, pattern: 1 }, { ...base, size: 7, root: 2, shell: 3, arms: 1, hunt: 1, gut: 1, hue: 9, tone: 2, pattern: 2 }, { ...base, size: 6, root: 2, arms: 3, hunt: 2, gut: 1, hue: 2, tone: 2 },
+  { ...base, size: 7, root: 1, filter: 3, hue: 4, tone: 2, pattern: 3 }, { ...base, size: 7, root: 2, light: 4, pigment: 1, stem: 1, leaf: 2, hue: 7 }, { ...base, size: 7, root: 2, light: 4, pigment: 2, leaf: 1, hue: 1, tone: 2 },
+  { ...soft, size: 7, fins: 2, muscle: 3, spine: 1, eyes: 3, nerves: 2, herd: 3, graze: 2, hue: 5, pattern: 2, tone: 2, smell: 1, brain: 1 }, { ...soft, size: 8, fins: 3, muscle: 3, spine: 1, eyes: 3, nerves: 2, graze: 3, jaws: 1, hue: 1, pattern: 4, tone: 2, display: 2, brain: 1 }, { ...soft, size: 10, fins: 3, muscle: 4, spine: 2, eyes: 4, nerves: 3, hunt: 4, jaws: 3, smell: 2, hue: 8, pattern: 1, tone: 1, brain: 2 },
+  { ...soft, size: 7, shell: 3, graze: 2, hue: 3, pattern: 3, tone: 2, eyes: 1 }, { ...soft, size: 7, plates: 3, legs: 3, segments: 2, scav: 3, jaws: 1, eyes: 2, hue: 0, pattern: 1, tone: 2, arms: 1, smell: 2 }, { ...soft, size: 8, arms: 4, hunt: 3, eyes: 4, nerves: 3, brain: 2, hide: 2, muscle: 3, hue: 10, tone: 2, pattern: 5 }, { ...base, size: 7, float: 2, gut: 1, hunt: 1, arms: 3, glow: 1, hue: 4, tone: 3 },
+];
+const neighbours = (name: string, seed: number): Resident[] => CASTS[name]!.map((o, i) => { let g = gen(o), z = seed * 977 + i * 131; const plan = planOf(g), roll = (): number => { z = (z * 1103515245 + 12345) & 0x7fffffff; return z / 0x7fffffff; }; for (let k = 0; k < 10; k++) { const m = mutate(g, roll); if (m && planOf(m.genome) === plan) g = m.genome; } const b = bodyOf(g); return { id: seed * 40 + i + 1, name: String(i), genome: g, root: seed * 40 + i + 1, mass: b.fixed ? 2.2 : 0.9 / (1 + Math.max(0, b.size - 7)), share: 0.1, main: b.light ? 'light' : b.hunt + b.graze + b.filter > 0 ? 'prey' : 'dead', hunter: 0, prey: 0, born: 0 }; });
+
 const sheets: Record<string, (q: URLSearchParams) => void | Promise<void>> = {
+  /** A living place with everybody in it, after it has run for a while. */
+  async place(q) {
+    const w = Number(q.get('w') ?? 270), h = Number(q.get('h') ?? 585), xs = (q.get('x') ?? '150,420,690').split(',').map(Number), env = (q.get('e') ?? 'reef') as Env, seed = Number(q.get('seed') ?? 1), sun = Number(q.get('sun') ?? 1);
+    const run = Number(q.get('run') ?? 20), every = (q.get('dt') ?? '0').split(',').map(Number), [, g] = canvas(w * xs.length * every.length, h), el = document.createElement('canvas'), gpu = new Gpu();
+    await gpu.init(el, w, h, true);
+    const atlas = new Atlas(gpu);
+    loadParticles(atlas);
+    const t0 = performance.now(), scene = paintHabitat(env, seed, Number(q.get('alive') ?? 0.9)), t1 = performance.now();
+    const arena = arenaOf(scene), stage = new Stage(arena, 'lab' + seed), cast = new Cast(stage, atlas, paintCreature);
+    if (!q.has('bare')) stage.fill(neighbours(q.get('c') ?? env, seed));
+    for (let i = 0; i < run * 30; i++) stage.step(1 / 30, 1 - sun);
+    const view = new RegionView(gpu, atlas, scene, w, h);
+    view.mood[3] = Number(q.get('era') ?? 0.5);
+    const rt = gpu.target(w, h), cam = new Float32Array(2);
+    const grade = gradePass(gpu, rt.source, w, h), stageC = new Container();
+    stageC.addChild(grade.mesh);
+    let i = 0;
+    for (const d of every) {
+      for (let k = 0; k < d * 30; k++) stage.step(1 / 30, 1 - sun);
+      for (const x of xs) {
+        const y = q.has('y') ? Number(q.get('y')) : scene.h - Math.floor(h / 2);
+        view.render(rt, { x, y, scale: 1 }, stage.time, sun, 1, [...cast.behind(stage.time, scene.back ?? [], scene.layers[1]!.w, 1), ...cast.draw(stage.time)]);
+        cam[0] = x; cam[1] = y; (grade.u.uLights as Float32Array).set(view.lights); (grade.u.uCam as Float32Array).set(cam);
+        Object.assign(grade.u, { uTime: stage.time, uSun: sun, uH: scene.h, uKindA: 1 });
+        gpu.draw(stageC);
+        atlas.markUploaded();
+        g.drawImage(el, i++ * w, 0);
+      }
+    }
+    const say = { paint: Math.round(t1 - t0), rest: Math.round(performance.now() - t1), agents: stage.agents.length, perches: scene.perches?.length, why: stage.agents.reduce((o, a) => { if (a.k.mode !== 'fixed') o[a.k.plan + ':' + a.why] = (o[a.k.plan + ':' + a.why] ?? 0) + 1; return o; }, {} as Record<string, number>) };
+    console.error(JSON.stringify(say));
+  },
   /** Planets: seeds x zooms. */
   async planet(q) {
     const w = 270, h = Number(q.get('h') ?? 585);

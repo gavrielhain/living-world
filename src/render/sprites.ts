@@ -5,13 +5,13 @@ import { SPRITE_FRAG, SPRITE_VERT } from './glsl';
 import { dataTexture, Pass, type Gpu } from './gpu';
 
 export interface Slot { x: number; y: number; w: number; h: number; ax: number; ay: number }
-const ATLAS = 2048;
+const ATLAS = 2048, TALL = 3584;
 
 /** Shelf-packed atlas of index sprites. Particles stay for good; cells live on two pages, and when
  * one page fills up only the older one is emptied, so nothing on screen ever blinks. */
 export class Atlas {
-  readonly data = new Uint8Array(ATLAS * ATLAS * 4);
-  readonly source: BufferImageSource = dataTexture(this.data, ATLAS, ATLAS);
+  readonly data = new Uint8Array(ATLAS * TALL * 4);
+  readonly source: BufferImageSource = dataTexture(this.data, ATLAS, TALL);
   private slots = new Map<string, Slot>();
   private x = 0;
   private y = 0;
@@ -19,7 +19,7 @@ export class Atlas {
   private uploaded = false;
   private pinned = 0;
   private page = 0;
-  private end = ATLAS;
+  private end = TALL;
   constructor(private readonly gpu: Gpu) {}
   get(key: string): Slot | undefined {
     return this.slots.get(key);
@@ -65,10 +65,10 @@ export class Atlas {
     this.turn();
   }
   private turn(): void {
-    const mid = (this.pinned + ATLAS) >> 1;
+    const mid = (this.pinned + TALL) >> 1;
     this.page ^= 1;
     const from = this.page ? mid : this.pinned;
-    this.end = this.page ? ATLAS : mid;
+    this.end = this.page ? TALL : mid;
     for (const [k, s] of this.slots) if (s.y >= from && s.y < this.end) this.slots.delete(k);
     this.x = this.row = 0;
     this.y = from;
@@ -103,9 +103,9 @@ export class SpriteBatch {
     this.n = 0;
   }
   /** x,y are screen art-pixels of the anchor. */
-  add(s: Slot, x: number, y: number, scale = 1, fade = 0, shade = 0, warm = 1, depth = 0): void {
+  add(s: Slot, x: number, y: number, scale = 1, fade = 0, shade = 0, warm = 1, depth = 0, flip = false): void {
     if (this.n >= MAX) return;
-    const X = Math.round(x - s.ax * scale), Y = Math.round(y - s.ay * scale);
+    const X = Math.round(x - (flip ? s.w - 1 - s.ax : s.ax) * scale), Y = Math.round(y - s.ay * scale);
     const w = Math.max(1, Math.round(s.w * scale)), h = Math.max(1, Math.round(s.h * scale));
     if (X > this.view[0]! || Y > this.view[1]! || X + w < 0 || Y + h < 0) return;
     const v = this.verts;
@@ -115,7 +115,7 @@ export class SpriteBatch {
       const cy = c >= 2 ? 1 : 0;
       v[o++] = X + cx * w;
       v[o++] = Y + cy * h;
-      v[o++] = s.x + cx * s.w;
+      v[o++] = s.x + (flip ? 1 - cx : cx) * s.w;
       v[o++] = s.y + cy * s.h;
       v[o++] = fade;
       v[o++] = shade;

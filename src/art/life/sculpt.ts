@@ -77,8 +77,11 @@ export class Sculpt {
     if (i < 0) i = this.g.skins.push(k) - 1;
     return i;
   }
+  /** Nothing is drawn below this row: whoever sits on the ground is cut off by it. */
+  soil = 1e9;
   private dot(x: number, y: number, z: number, nx: number, ny: number, u: number, v: number, k: number): void {
     const g = this.g, i = y * this.w + x;
+    if (y > this.soil) return;
     if (z <= g.z[i]!) return;
     g.z[i] = z; g.nx[i] = nx; g.ny[i] = ny; g.u[i] = u; g.v[i] = v; g.skin[i] = k;
     if (x < g.x0) g.x0 = x; if (x > g.x1) g.x1 = x; if (y < g.y0) g.y0 = y; if (y > g.y1) g.y1 = y;
