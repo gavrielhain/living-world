@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the same swimming cell as in the world; drawn by src/lab.ts (sheet "splash") -->
+<animation-list xmlns:android="http://schemas.android.com/apk/res/android" android:oneshot="false">
+    <item android:duration="95"><bitmap android:src="@drawable/splash_0" android:filter="false" /></item>
+    <item android:duration="95"><bitmap android:src="@drawable/splash_1" android:filter="false" /></item>
+    <item android:duration="95"><bitmap android:src="@drawable/splash_2" android:filter="false" /></item>
+    <item android:duration="95"><bitmap android:src="@drawable/splash_3" android:filter="false" /></item>
+    <item android:duration="95"><bitmap android:src="@drawable/splash_4" android:filter="false" /></item>
+    <item android:duration="95"><bitmap android:src="@drawable/splash_5" android:filter="false" /></item>
+    <item android:duration="95"><bitmap android:src="@drawable/splash_6" android:filter="false" /></item>
+    <item android:duration="95"><bitmap android:src="@drawable/splash_7" android:filter="false" /></item>
+</animation-list>

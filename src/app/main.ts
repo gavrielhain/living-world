@@ -19,7 +19,8 @@ import { attachInput } from './input';
 import { Painter } from './painter';
 import { FORMAT, newView, packWorld, unpackWorld, upgradeSave, type Entry, type SaveData, type StoredTerrain, type WorldMeta } from './save';
 import { Store } from './store';
-import { applyUpdate, BUILD, findUpdate, repair, startWorker, type RemoteVersion } from './updates';
+import { allowInstall, BUILD, failed, findUpdates, repair, started, updateApp, updateWorld, type Updates } from './updates';
+import { ask, haptic, hello, inApp, on, say, type Insets } from './native';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const prefs = {
@@ -357,14 +358,21 @@ async function worldsSheet(): Promise<void> {
     ...items, el('div', 'rule'), text('עולם חדש', 'warm'), input,
     el('div', 'row', button({ label: 'צור עולם', hot: true, onTap: () => { const s = input.value.trim() || randomSeed(); input.blur(); closeSheet(); void createWorld(s); } }), button({ icon: 'dice', aria: 'שם אקראי', onTap: () => { input.value = randomSeed(); } }), button({ icon: 'in', label: 'ייבוא', onTap: () => file.click() })), file);
 }
+const base64 = (b: Blob): Promise<string> => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok((r.result as string).split(',')[1]!); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 async function exportWorld(m: WorldMeta): Promise<void> {
   try {
     if (m.id === meta?.id) await saveNow();
     const { terrain, save } = await store!.load(m.id);
     const blob = await packWorld(m, terrain, save);
+    const name = `olam-hai-${m.name.replace(/[^\wא-ת]+/g, '-')}.world`;
+    if (inApp) {
+      const r = await ask<{ saved: boolean; cancelled: boolean }>('export', { name, data: await base64(blob) });
+      if (!r.cancelled) toast(r.saved ? `הגיבוי של "${m.name}" נשמר.` : 'הגיבוי לא הצליח. העולם עצמו לא נפגע.');
+      return;
+    }
     const a = el('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `olam-hai-${m.name.replace(/[^\wא-ת]+/g, '-')}.world`;
+    a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     toast('קובץ הגיבוי ירד לתיקיית ההורדות.');
@@ -399,64 +407,99 @@ function settingsSheet(): void {
     flip('גרפיקה מלאה', 'עננים, עשן ובועות בכמות מלאה', setting.full, () => { setting.full = !setting.full; prefs.set('quality', setting.full ? 'full' : 'low'); }),
     flip('חיסכון בסוללה', 'פחות תמונות בשנייה', setting.battery, () => { setting.battery = !setting.battery; prefs.set('battery', setting.battery ? '1' : '0'); }),
     el('div', 'rule'),
-    el('div', 'row', button({ icon: 'refresh', label: 'בדוק עדכונים', onTap: () => void checkUpdate(true) }), button({ icon: 'wrench', label: 'תיקון', onTap: () => confirmSheet('תיקון', 'התיקון מנקה קבצים ישנים של האפליקציה וטוען אותה מחדש. העולמות לא נמחקים. צריך אינטרנט.', 'לתקן עכשיו', () => void saveNow().catch(() => {}).then(repair)) })),
-    el('div', 'row', button({ icon: 'phone', label: 'התקנה בטלפון', onTap: installSheet }), button({ icon: 'news', label: 'מה חדש', onTap: () => notesSheet() })),
-    text(`גרסה ${VERSION}`, 'soft'), text(lastSaved ? `נשמר ${sinceText(Date.now() - lastSaved)}` : 'עוד לא נשמר בביקור הזה', 'soft'));
-}
-let installPrompt: (Event & { prompt: () => Promise<void> }) | undefined;
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e as never; });
-function installSheet(): void {
-  const inside = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
-  const kids: Node[] = inside ? [text('האפליקציה כבר מותקנת, ואנחנו בתוכה.', 'good', TEXT_W)] : [
-    text('1. פותחים את האתר בכרום.\n2. לוחצים על שלוש הנקודות למעלה.\n3. בוחרים "הוספה למסך הבית" ואז "התקנה".\n4. הסמל של עולם חי יופיע במסך הבית.', 'body', TEXT_W),
-    text('אחרי ההתקנה האפליקציה נפתחת במסך מלא ועובדת גם בלי אינטרנט.', 'soft', TEXT_W),
-  ];
-  if (!inside && installPrompt) kids.push(button({ icon: 'phone', label: 'התקן עכשיו', hot: true, onTap: () => void installPrompt!.prompt() }));
-  openSheet('install', 'התקנה בטלפון', ...kids);
+    el('div', 'row', button({ icon: 'refresh', label: 'בדוק עדכונים', onTap: () => void checkUpdate(true) }), button({ icon: 'wrench', label: 'תיקון', onTap: () => confirmSheet('תיקון', 'התיקון מנקה קבצים ישנים של האפליקציה וטוען אותם מחדש. העולמות לא נמחקים.', 'לתקן עכשיו', () => void saveNow().catch(() => {}).then(repair)) })),
+    el('div', 'row', button({ icon: 'news', label: 'מה חדש', onTap: () => notesSheet() })),
+    text(`גרסת העולם: ${VERSION}`, 'soft'), ...(shell ? [text(`גרסת האפליקציה: ${shell}`, 'soft')] : []), text(lastSaved ? `נשמר ${sinceText(Date.now() - lastSaved)}` : 'עוד לא נשמר בביקור הזה', 'soft'));
 }
 function notesSheet(): void {
   openSheet('notes', 'מה חדש', ...RELEASES.slice(0, 6).flatMap((r) => [text(`גרסה ${r.version}`, 'warm'), ...r.notes.map((n) => text(`· ${n}`, 'body', TEXT_W))]));
 }
 
 // ---- updates
-let found: RemoteVersion | undefined;
+let shell = ''; // version of the Android part
+let found: Updates = {};
+let checking = false;
+let asked = ''; // what was already offered in this visit
+const mega = (n: number): string => `${Math.max(0.1, n / 1048576).toFixed(1)} מגה`;
 async function checkUpdate(loud: boolean): Promise<void> {
-  if (import.meta.env.DEV) return;
+  if (!inApp) { if (loud) toast('זו תצוגה מקדימה. עדכונים יש באפליקציה.'); return; }
+  if (checking || updating) return;
+  checking = true;
   try {
-    const v = await findUpdate();
-    if (!v) { if (loud) toast('זו הגרסה החדשה ביותר.'); return; }
-    if (!loud && found?.build === v.build && sheetName !== 'update') return;
-    found = v;
-    const known = new Set(RELEASES.map((r) => r.version));
-    const fresh = v.releases.filter((r) => !known.has(r.version));
-    const notes = (fresh.length ? fresh : v.releases.slice(0, 1)).flatMap((r) => r.notes);
-    openSheet('update', 'יש עדכון', text(`גרסה ${v.version}`, 'warm'), ...notes.map((n) => text(`· ${n}`, 'body', TEXT_W)), text('העולם יישמר ויגובה לפני העדכון, ונמשיך בדיוק מאותו רגע.', 'soft', TEXT_W),
-      el('div', 'row', button({ label: 'עדכן עכשיו', hot: true, onTap: () => void updateNow() }), button({ label: 'אחר כך', onTap: () => closeSheet() })));
-  } catch (e) { console.warn(e); if (loud) toast('לא הצלחתי לבדוק. אולי אין אינטרנט כרגע.'); }
+    found = await findUpdates();
+    const w = found.world, a = found.app;
+    if (w?.bad && !a) { if (loud) toast('יש גרסה חדשה, אבל היא לא עלתה בטלפון הזה. נחכה לגרסה הבאה.'); return; }
+    const key = w && !w.bad ? w.build : a ? a.version : '';
+    if (!key) { if (loud) toast('זו הגרסה החדשה ביותר.'); return; }
+    // never in the middle of something, and only once a visit
+    if (!loud && (asked === key || (sheet && sheetName !== 'update') || skipping || document.querySelector('.veil'))) return;
+    asked = key;
+    const keep = text('העולם יישמר ויגובה לפני העדכון, ונמשיך בדיוק מאותו רגע.', 'soft', TEXT_W);
+    const row = (go: () => void): HTMLElement => el('div', 'row', button({ label: 'עדכן עכשיו', hot: true, onTap: go }), button({ label: 'אחר כך', onTap: () => closeSheet() }));
+    if (w && !w.bad) {
+      const known = new Set(RELEASES.map((r) => r.version));
+      const fresh = w.releases.filter((r) => !known.has(r.version));
+      const notes = fresh.length ? fresh.flatMap((r) => r.notes) : ['שיפורים ותיקונים קטנים'];
+      openSheet('update', 'יש עדכון', text(`גרסת עולם ${w.version} · ${mega(w.size)}`, 'warm', TEXT_W), ...notes.map((n) => text(`· ${n}`, 'body', TEXT_W)), keep, row(() => void updateNow('world')));
+    } else openSheet('update', 'יש עדכון לאפליקציה', text(`גרסת אפליקציה ${a!.version} · ${mega(a!.size)}`, 'warm', TEXT_W), text('הפעם השתנה גם החלק של אנדרואיד. ההורדה כאן בפנים, ובסופה אנדרואיד יבקש אישור להתקין.', 'body', TEXT_W), keep, row(() => void updateNow('app')));
+    haptic('good');
+  } catch (e) { console.warn(e); if (loud) toast('לא הצלחתי לבדוק. אולי אין אינטרנט כרגע.'); } finally { checking = false; }
 }
-async function updateNow(): Promise<void> {
+/** Save, copy every open world aside, and only then touch the files of the app. */
+async function updateNow(kind: 'world' | 'app'): Promise<void> {
   closeSheet();
-  const wasPaused = paused;
   const line = new Text('שומר ומגבה את העולם…', 'body', TEXT_W, true);
-  const v = el('div', 'veil', line.el);
+  const fill = el('div');
+  const v = el('div', 'veil', text('עולם חי', 'title'), line.el, el('div', 'meter', fill));
   ui.append(v);
+  on('progress', ({ p }) => { fill.style.width = `${Math.round(p * 148)}px`; if (p >= 1) line.set('בודק ומחליף…'); });
   try {
     await saveNow();
-    if (store && meta) {
-      paused = wasPaused;
-      await store.backup(meta.id, await snapshot(), VERSION);
-    }
+    if (store && meta) await store.backup(meta.id, await snapshot(), VERSION);
     line.set('מוריד את הגרסה החדשה…');
-    updating = true;
-    await applyUpdate();
+    if (kind === 'world') { updating = true; await updateWorld(); return; } // the shell reloads us into the new version
+    let r = await updateApp();
+    if (r.permission === false) {
+      v.remove();
+      openSheet('allow', 'צריך אישור אחד', text('אנדרואיד שואל פעם אחת אם מותר לעולם חי להתקין את העדכונים של עצמו.\n\nבמסך שייפתח מדליקים את המתג, וחוזרים לכאן.', 'body', TEXT_W),
+        button({ label: 'לפתוח את ההגדרה', hot: true, onTap: () => { closeSheet(); void allowInstall().then((q) => { if (q.allowed) void updateNow('app'); else toast('בלי האישור אי אפשר להתקין. העולם ממשיך כרגיל.'); }); } }));
+      return;
+    }
+    v.remove();
   } catch (e) {
     console.error(e);
     updating = false;
     v.remove();
-    toast('העדכון לא הושלם. העולם שמור, ואפשר לנסות שוב או ללחוץ על "תיקון" בהגדרות.');
+    haptic('bad');
+    toast(String(e).includes('space') ? 'אין מספיק מקום פנוי בטלפון לעדכון. העולם שמור.' : 'העדכון לא הושלם. העולם שמור, ואפשר לנסות שוב.');
   }
 }
 let updating = false;
+
+// ---- living inside Android
+function setInsets(i: Insets): void {
+  ui.style.setProperty('--inT', `${i.top}px`);
+  ui.style.setProperty('--inB', `${i.bottom}px`);
+  ui.style.setProperty('--keys', `${i.keys}px`);
+}
+/** The back button climbs out the way we came in: close the card, zoom out, and only then leave. */
+function goBack(): void {
+  if (sheet) { closeSheet(); return; }
+  if (updating || document.querySelector('.veil')) return;
+  if (director.goal > 0.5) { director.zoomTo(Math.ceil(director.goal - 1.001)); return; }
+  void saveNow().catch(() => {}).then(() => say('leave'));
+}
+async function meetShell(): Promise<void> {
+  if (!inApp) return;
+  on('insets', (m) => setInsets(m.insets));
+  on('back', goBack);
+  on('pause', () => { void (updating ? Promise.resolve() : saveNow()).catch(() => {}).then(() => say('saved')); });
+  on('resume', () => void checkUpdate(false));
+  const h = await hello();
+  shell = h.app;
+  setInsets(h.insets);
+  if (h.reverted) setTimeout(() => toast('הגרסה החדשה לא הצליחה לעלות, אז חזרנו לקודמת. העולם לא נפגע.', undefined, 9000), 1500);
+}
 
 // ---- tapping the world
 async function placeSheet(lat: number, lon: number): Promise<void> {
@@ -552,6 +595,7 @@ function frame(now: number): void {
     sub.set(`${year < 9999 ? `שנה ${groupDigits(year + 1)} · ` : ''}יום ${(day % DAYS_PER_YEAR) + 1}${local}`); }
     const lv = Math.round(director.goal);
     levelName.set(director.busy ? 'מצייר את המקום…' : director.levelName(lv));
+    if (!pips[lv]?.classList.contains('on')) haptic('tick');
     pips.forEach((p, i) => p.classList.toggle('on', i === lv));
   }
 }
@@ -559,6 +603,7 @@ const stats: number[] = [];
 
 async function main(): Promise<void> {
   installFrames(document.documentElement);
+  await meetShell();
   await gpu.init(canvas, W, H, new URLSearchParams(location.search).has('test'));
   director = new Director(gpu, new Painter(), W, H, newView());
   director.onNoVent = () => toast('כאן יבשה, ועדיין אין בה חיים. אפשר לצלול בכל מקום בים.', { label: 'לארובות הקרובות', onTap: toVent });
@@ -584,7 +629,7 @@ async function main(): Promise<void> {
     if (hit?.kind === 'place') void placeSheet(hit.lat, hit.lon);
     else if (hit?.kind === 'cell') cellSheet(hit.actor);
   });
-  try { store = await Store.open(); } catch (e) { console.error(e); toast('הדפדפן לא מאפשר שמירה כרגע. אפשר לשחק, אבל העולם לא יישמר.'); }
+  try { store = await Store.open(); } catch (e) { console.error(e); toast('הטלפון לא מאפשר שמירה כרגע. אפשר לשחק, אבל העולם לא יישמר.'); }
   void navigator.storage?.persist?.();
   requestAnimationFrame((t) => { last = t; frame(t); });
   const list = store ? await store.worlds() : [];
@@ -592,7 +637,10 @@ async function main(): Promise<void> {
   const order = [...list].sort((a, b) => Number(b.id === lastId) - Number(a.id === lastId));
   let open = false;
   for (const m of order) {
-    try { await openWorld(m); open = true; break; } catch (e) { console.error(e); toast(`לא הצלחתי לפתוח את "${m.name}". הוא לא נמחק.`); }
+    try { await openWorld(m); open = true; break; } catch (e) {
+      console.error(e);
+      if (m.id === lastId) failed('the last world did not open'); // a new version on trial is taken back; otherwise nothing happens
+      toast(`לא הצלחתי לפתוח את "${m.name}". הוא לא נמחק.`); }
   }
   (window as unknown as { __booted: boolean }).__booted = true;
   $('boot').remove();
@@ -601,11 +649,12 @@ async function main(): Promise<void> {
   if (seen && seen !== BUILD) toast(`עודכן לגרסה ${VERSION}. העולם ממשיך מאותו רגע.`);
   prefs.set('version', BUILD);
   setInterval(() => void saveNow(), 30000);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (!updating) void saveNow(); } else void checkUpdate(false); });
-  addEventListener('pagehide', () => { if (!updating) void saveNow(); });
-  await startWorker();
-  void checkUpdate(false);
-  setInterval(() => void checkUpdate(false), 15 * 60000);
+  if (!inApp) { // in the app the shell tells us when to save
+    document.addEventListener('visibilitychange', () => { if (document.hidden) void saveNow(); });
+    addEventListener('pagehide', () => void saveNow());
+  }
+  started();
+  setTimeout(() => void checkUpdate(false), 2500);
 }
 
 // a small handle for the automatic tests

@@ -192,6 +192,40 @@ const sheets: Record<string, (q: URLSearchParams) => void | Promise<void>> = {
     g.clearRect(0, 0, N, N);
     paint(g, b, 0, 0);
   },
+  /** Android launcher icon in layers (72 art px, the middle 48 are always visible): l=bg, fg or mono. */
+  launcher(q) {
+    const N = 72, l = q.get('l') ?? 'bg';
+    const b = new Bitmap(N, N), rng = Rng.from('launcher');
+    const px = 36, py = 104, pr = 56;
+    if (l === 'bg') {
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const d = Math.hypot(x - px, y - py), glow = Math.max(0, 1 - (d - pr) / 27), lean = Math.max(0, 1 - Math.hypot(x - 17, y - 48) / 46);
+        if (d > pr + 3) b.set(x, y, glow > 0.62 ? R.ember : R.abyss, glow > 0.62 ? 0.4 + (glow - 0.62) * 5 + lean * 1.4 : 0.5 + glow * 2.2 + lean);
+        else if (d > pr) b.set(x, y, R.ember, 3.4 + (pr + 3 - d) * 0.5 + lean * 2.6);
+        else {
+          const land = fbm2(x * 0.085 + 3, y * 0.13, 5, 4), isLand = land > 0.53, lit = 5.2 - Math.max(0, (x - 12) * 0.055) - (pr - d) * 0.05;
+          b.set(x, y, isLand ? R.ochre : R.lagoon, isLand ? lit - (land - 0.53) * 4 : lit - 0.6 + (land > 0.5 ? 1 : 0));
+        }
+      }
+      for (let i = 0; i < 34; i++) { const x = rng.int(1, 70), y = rng.int(1, 40); b.set(x, y, rng.chance(0.3) ? R.haze : R.ice, rng.int(3, 6)); }
+    } else { const c = drawCell(firstCell(), 'move', 2, -0.95, 10); b.blit(c, 37 - (c.w >> 1), 33 - (c.h >> 1)); }
+    const [, g] = canvas(N, N);
+    g.clearRect(0, 0, N, N);
+    paint(g, b, 0, 0);
+    if (l === 'mono') { const im = g.getImageData(0, 0, N, N); for (let i = 0; i < im.data.length; i += 4) { const lum = im.data[i]! * 0.3 + im.data[i + 1]! * 0.6 + im.data[i + 2]! * 0.1; im.data[i + 3] = im.data[i + 3]! && lum > 70 ? 255 : 0; im.data[i] = im.data[i + 1] = im.data[i + 2] = 255; } g.putImageData(im, 0, 0); }
+  },
+  /** Opening screen: one cell swimming on the spot, frames in a row, 64 art px each (the middle circle of 42 is visible). */
+  splash(q) {
+    const N = 64, n = FRAMES.move, [, g] = canvas(N * n, N);
+    g.clearRect(0, 0, N * n, N);
+    for (let i = 0; i < n; i++) { const c = drawCell(firstCell(), 'move', i, Number(q.get('h') ?? -0.95), Number(q.get('r') ?? 9)); g.save(); g.beginPath(); g.rect(i * N, 0, N, N); g.clip(); paint(g, c, i * N + 36 - (c.w >> 1), 27 - (c.h >> 1)); g.restore(); }
+  },
+  /** The name of the app in its own letters. */
+  name(q) {
+    const t = q.get('t') ?? 'עולם חי', lines = wrap(t, 400), w = Number(q.get('w') ?? 50), [, g] = canvas(w, 15 * lines.length);
+    g.clearRect(0, 0, w, 99);
+    lines.forEach((l, i) => { g.fillStyle = '#7f4a34'; drawLine(l, w - 2, 2 + i * 15, (x, y) => g.fillRect(x, y, 1, 1)); g.fillStyle = '#fdc660'; drawLine(l, w - 2, 1 + i * 15, (x, y) => g.fillRect(x, y, 1, 1)); });
+  },
   /** Real strains from a real history: each row is one world, oldest ancestor to living cells. */
   strains(q) {
     const r = Number(q.get('r') ?? 15), box = Math.round(cellBox(r) * 0.8), off = Math.round((cellBox(r) - box) / 2);

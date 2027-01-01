@@ -1,0 +1,181 @@
+// Tests the real APK on a running virtual phone. Usage: node tools/apk-test.mjs <folder>
+// <folder> holds: test.apk (debug build), next.apk (same, higher version), LivingWorld.apk (the one people get),
+// and B/ C/ (folders with world.json + package; C is broken on purpose). Screenshots go to <folder>/shots.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import process from 'node:process';
+
+const dir = path.resolve(process.argv[2]), shots = path.join(dir, 'shots'), APP = 'app.livingworld';
+mkdirSync(shots, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 1e8 }).trim();
+const sh = (c) => { const r = spawnSync('adb', ['shell', c], { encoding: 'utf8' }); return (r.stdout + r.stderr).trim(); };
+const shot = (n) => writeFileSync(path.join(shots, n + '.png'), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e8 }));
+let bad = 0;
+const ok = (c, what) => { console.log((c ? 'PASS ' : 'FAIL ') + what); if (!c) bad++; };
+
+// ---- the pretend release page
+let serving = '', offerApp = false;
+const shellPrint = 'another-shell';
+const server = http.createServer((q, r) => {
+  const name = q.url.split('?')[0].slice(1);
+  const send = (o) => r.end(JSON.stringify(o));
+  if (!serving) { r.writeHead(503); return r.end(); }
+  if (name === 'app.json') { const f = path.join(dir, 'next.apk'); return send({ versionCode: offerApp ? 900000 : 1, versionName: '9.9.9', shell: shellPrint, file: 'next.apk', size: statSync(f).size, sha256: readFileSync(path.join(dir, 'next.sha'), 'utf8').trim() }); }
+  if (name === 'world.json' && serving === 'damaged') { const w = JSON.parse(readFileSync(path.join(dir, 'B/world.json'), 'utf8')); return send({ ...w, sha256: '0'.repeat(64) }); }
+  const f = name === 'next.apk' ? path.join(dir, name) : path.join(dir, serving === 'damaged' ? 'B' : serving, name);
+  if (!existsSync(f)) { r.writeHead(404); return r.end(); }
+  r.writeHead(200, { 'content-length': statSync(f).size });
+  createReadStream(f).pipe(r);
+});
+
+// ---- looking inside the page through the debugging port
+let ids = 0;
+async function js(code, wait = 30000) {
+  const end = Date.now() + wait;
+  let last;
+  while (Date.now() < end) {
+    try {
+      const pid = sh(`pidof ${APP}`);
+      if (!pid) throw new Error('not running');
+      adb('forward', 'tcp:9222', `localabstract:webview_devtools_remote_${pid}`);
+      const pages = await (await fetch('http://127.0.0.1:9222/json')).json();
+      const page = pages.find((p) => p.type === 'page' && p.url.startsWith('https://appassets'));
+      if (!page) throw new Error('no page yet');
+      const ws = new WebSocket(page.webSocketDebuggerUrl);
+      await new Promise((y, n) => { ws.onopen = y; ws.onerror = () => n(new Error('socket')); });
+      const id = ++ids;
+      const answer = new Promise((y, n) => { ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === id) m.result?.exceptionDetails ? n(new Error(m.result.exceptionDetails.exception?.description ?? 'page error')) : y(m.result?.result?.value); }; ws.onclose = () => n(new Error('closed')); setTimeout(() => n(new Error('slow')), 20000); });
+      ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: `(async () => { ${code} })()`, awaitPromise: true, returnByValue: true } }));
+      const v = await answer.finally(() => ws.close());
+      return v;
+    } catch (e) { last = e; await sleep(700); }
+  }
+  throw last;
+}
+async function until(code, what, wait = 120000) {
+  const end = Date.now() + wait;
+  while (Date.now() < end) { if (await js(`return !!(${code})`, 15000).catch(() => false)) return; await sleep(600); }
+  shot('stuck'); throw new Error('waited too long for: ' + what);
+}
+const ready = () => until(`window.lw?.state && window.__booted && !document.querySelector('.veil')`, 'an open world');
+const look = () => js('return { seed: lw.state.seed, tick: lw.tick, goal: lw.director.goal, build: localStorage.getItem("lw.version") }');
+const press = (n) => js(`const b = [...document.querySelectorAll('button')].filter((e) => e.getAttribute('aria-label') === ${JSON.stringify(n)}).pop(); if (!b) throw new Error('no button ' + ${JSON.stringify(n)}); b.click();`, 8000);
+const says = (t) => js(`return [...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes(${JSON.stringify(t)}))`);
+const same = (a, b, what, most = 3000) => ok(a.seed === b.seed && b.tick >= a.tick - 1 && b.tick < a.tick + most, `${what} (tick ${Math.floor(a.tick)} -> ${Math.floor(b.tick)})`);
+const start = () => adb('shell', 'am', 'start', '-W', '-n', `${APP}/.MainActivity`);
+const front = () => sh('dumpsys activity activities | grep -m3 -E "topResumedActivity|ResumedActivity"');
+async function offered() { await press('הגדרות'); await press('בדוק עדכונים'); await until(`[...document.querySelectorAll('.sheet button')].some((e) => e.getAttribute('aria-label') === 'עדכן עכשיו')`, 'an offer', 20000); }
+
+try {
+  await new Promise((r) => server.listen(8099, '0.0.0.0', r));
+  sh('wm size 1080x2340; wm density 450; settings put system screen_off_timeout 1800000; settings put global window_animation_scale 1');
+  console.log('android', sh('getprop ro.build.version.release'), '·', sh('dumpsys webviewupdate | grep -m1 "Current WebView package"'));
+  adb('install', '-r', path.join(dir, 'test.apk'));
+  sh(`run-as ${APP} mkdir -p files`); sh(`run-as ${APP} sh -c 'echo http://10.0.2.2:8099/ > files/updates-from.txt'`);
+  const t0 = Date.now();
+  sh(`am start -n ${APP}/.MainActivity`);
+  for (let i = 0; i < 4; i++) shot('splash-' + i);
+  await ready();
+  console.log('first world after', Date.now() - t0, 'ms');
+  ok(true, 'the APK installs, opens, and creates a world');
+  await sleep(1500); shot('1-globe');
+  console.log('screen', JSON.stringify(await js('return { w: innerWidth, h: innerHeight, dpr: devicePixelRatio, ua: navigator.userAgent, top: document.getElementById("ui").style.getPropertyValue("--inT") }')));
+
+  // kept after closing, in every way a phone closes an app
+  await js('const n = lw.director.nearestVent(); lw.director.flyTo(n.lat, n.lon, 3);');
+  await until('lw.director.goal === 3 && Math.abs(lw.director.view.z - 3) < 0.01 && !lw.director.busy', 'the vents');
+  await sleep(1500); shot('2-vents');
+  const first = await look();
+  sh('input keyevent KEYCODE_HOME'); await sleep(4000);
+  let was = await look().catch(() => first);
+  sh(`am kill ${APP}`); await sleep(1500);
+  ok(!sh(`pidof ${APP}`), 'the phone closed the app in the background');
+  start(); await ready();
+  let now = await look(); same(was, now, 'the world is kept after closing'); ok(now.goal === 3, 'at the same place');
+  await js('await lw.saveNow()'); was = await look();
+  sh(`am force-stop ${APP}`); start(); await ready();
+  same(was, await look(), 'and after a forced stop');
+
+  // back: out one level at a time, then out of the app
+  await sleep(1500); sh('input keyevent KEYCODE_BACK'); await sleep(2500);
+  ok((await look()).goal === 2, 'the back button zooms out');
+  await js('lw.director.zoomTo(0)'); await until('lw.director.view.z < 0.01', 'space');
+  sh('input keyevent KEYCODE_BACK'); await sleep(2500);
+  ok(!front().includes(APP), 'back from space leaves the app'); ok(!!sh(`pidof ${APP}`), 'without killing it');
+  start(); await ready();
+
+  // old saves, through the same code the file picker uses
+  for (const f of readdirSync('tests/saves')) {
+    const data = readFileSync(path.join('tests/saves', f)).toString('base64');
+    await press('העולמות שלי');
+    const before = (await look()).seed;
+    await js(`const b = Uint8Array.from(atob(${JSON.stringify(data)}), (c) => c.charCodeAt(0)); const d = new DataTransfer(); d.items.add(new File([b], 'x.world')); const i = document.querySelector('input[type=file]'); i.files = d.files; i.dispatchEvent(new Event('change'));`);
+    await sleep(1000);
+    await until(`!document.querySelector('.sheet') && !document.querySelector('.veil') && [...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes('חזר הביתה'))`, 'the old save ' + f, 60000);
+    ok(true, `an old save opens in the APK: ${f} (${before} -> ${(await look()).seed})`);
+  }
+  await js('await lw.saveNow()');
+
+  // export through Android's own file picker
+  await press('העולמות שלי'); await press('ייצוא לקובץ'); await sleep(5000); shot('3-export');
+  const tree = () => { sh('uiautomator dump /sdcard/ui.xml'); return sh('cat /sdcard/ui.xml'); };
+  const spot = tree().match(/text="(?:SAVE|Save)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+  if (spot) { sh(`input tap ${(+spot[1] + +spot[3]) / 2} ${(+spot[2] + +spot[4]) / 2}`); await sleep(3500); }
+  const files = sh('ls -l /sdcard/Download/ /sdcard/Documents/ | grep world');
+  ok(/\.world/.test(files), 'a backup was saved with the file picker: ' + files.split('\n')[0]);
+  if (!front().includes(APP)) start();
+  await ready(); await js(`document.querySelector('.sheet button[aria-label="סגור"]')?.click()`);
+  await press('העולמות שלי'); await js(`document.querySelector('input[type=file]')`); 
+  await js(`document.querySelector('.sheet button[aria-label="סגור"]')?.click()`);
+
+  // updates from inside: damaged, broken, good
+  was = await look();
+  serving = 'damaged'; await offered(); await press('עדכן עכשיו'); await sleep(4000);
+  ok(await says('העדכון לא הושלם'), 'a damaged package is refused');
+  const old = (await look()).build;
+  serving = 'C'; await offered(); await sleep(400); shot('4-update'); await press('עדכן עכשיו'); await sleep(4000);
+  await ready(); await until(`[...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes('חזרנו לקודמת'))`, 'the notice', 90000); shot('5-returned');
+  now = await look(); ok(now.build === old, 'a version that does not start goes back by itself'); same(was, now, 'with the world intact');
+  await press('הגדרות'); await press('בדוק עדכונים'); await sleep(1500);
+  ok(await says('לא עלתה בטלפון הזה'), 'and it is not offered again');
+  await js(`document.querySelector('.sheet button[aria-label="סגור"]')?.click()`);
+  serving = 'B'; await offered(); await js('await lw.saveNow()'); was = await look(); await press('עדכן עכשיו'); await sleep(4000); await ready();
+  now = await look(); ok(now.build === 'apk-B', `a second version arrived inside the app, with no new APK (${old} -> ${now.build})`); same(was, now, 'and nothing was lost');
+  sh(`am force-stop ${APP}`); start(); await ready(); ok((await look()).build === 'apk-B', 'the new version stays after a restart');
+  await sleep(1000); shot('6-updated');
+
+  // no internet at all
+  serving = ''; sh('svc wifi disable; svc data disable'); await sleep(2000);
+  await js('await lw.saveNow()').catch(() => {}); was = await look();
+  sh(`am force-stop ${APP}`); start(); await ready(); await sleep(4000); same(was, await look(), 'works with no internet');
+  ok(!(await says('לא הצלחתי')), 'and stays silent about it');
+  sh('svc wifi enable; svc data enable'); await sleep(9000);
+
+  // the rare kind: a new APK, downloaded inside, handed to Android's installer
+  serving = 'B'; offerApp = true;
+  await offered(); ok(await says('יש עדכון לאפליקציה'), 'an app update is offered');
+  await press('עדכן עכשיו'); await until(`document.querySelector('button[aria-label="לפתוח את ההגדרה"]')`, 'the permission card', 60000); shot('7-allow'); ok(true, 'it asks for the one permission first');
+  await js(`document.querySelector('.sheet button[aria-label="סגור"]')?.click()`);
+  sh(`appops set ${APP} REQUEST_INSTALL_PACKAGES allow`);
+  await offered(); await press('עדכן עכשיו'); await sleep(12000); shot('8-installer');
+  ok(/packageinstaller/i.test(front()), "Android's installer opened: " + front().split('\n')[0].trim());
+  sh('input keyevent KEYCODE_BACK'); await sleep(1500); start(); await ready(); await js('await lw.saveNow()'); was = await look();
+  adb('install', '-r', path.join(dir, 'next.apk')); start(); await ready();
+  same(was, await look(), 'the world is kept over a new APK');
+  ok((await look()).build !== 'apk-B', 'and the newer files inside it are used');
+
+  // the exact APK people download
+  adb('install', '-r', '-d', path.join(dir, 'LivingWorld.apk')); adb('logcat', '-c'); start(); await sleep(15000); shot('9-release');
+  const log = adb('logcat', '-d', '-s', 'LivingWorld:*', 'AndroidRuntime:E', 'chromium:E');
+  ok(!!sh(`pidof ${APP}`) && !/FATAL|LivingWorld: (page:|missing|new version)/.test(log), 'the release APK runs cleanly');
+  if (log) console.log(log.split('\n').slice(0, 12).join('\n'));
+} catch (e) {
+  ok(false, 'stopped: ' + e.message); try { shot('fail'); } catch { /* no screen */ }
+  console.log(spawnSync('adb', ['logcat', '-d', '-t', '150', '-s', 'LivingWorld:*', 'AndroidRuntime:E', 'chromium:E'], { encoding: 'utf8' }).stdout);
+}
+server.close();
+console.log(bad ? `${bad} FAILED` : 'ALL PASSED');
+process.exit(bad ? 1 : 0);

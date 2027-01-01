@@ -1,3 +1,4 @@
+import { haptic } from '../app/native';
 import { Bitmap } from '../art/bitmap';
 import { css, R, type RampName } from '../art/palette';
 import { drawLine, measure, ROWS, wrap } from '../text/font';
@@ -136,6 +137,6 @@ export function button(opts: { icon?: IconName; ramp?: RampName; label?: string;
   if (opts.icon) b.append(icon(opts.icon, opts.ramp));
   if (opts.label) b.append(text(opts.label, opts.tone ?? 'body'));
   b.setAttribute('aria-label', opts.aria ?? opts.label ?? '');
-  b.addEventListener('click', () => { navigator.vibrate?.(8); opts.onTap(); });
+  b.addEventListener('click', () => { haptic(); opts.onTap(); });
   return b;
 }

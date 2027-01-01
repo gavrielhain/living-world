@@ -1,6 +1,5 @@
-// Whole-app test at the phone's size, on real builds. Usage: node tools/e2e.cjs <workDir>
-// Put an older build in <workDir>/A to test updating from it. Optional second argument: the port.
-// Builds two versions, installs the first, plays, reloads, goes offline, updates, breaks an update on purpose, repairs.
+// Fast test of the page at the phone's size, with a stand-in for the Android shell. Usage: node tools/e2e.cjs <workDir> [port]
+// The real APK is tested on a virtual phone by tools/apk-test.mjs. Put an older build in <workDir>/A to test updating from it.
 const { chromium } = require('playwright');
 const { execSync } = require('child_process');
 const fs = require('fs'), http = require('http'), path = require('path');
@@ -19,13 +18,34 @@ let bad = 0;
 const ok = (c, what) => { console.log((c ? 'PASS ' : 'FAIL ') + what); if (!c) bad++; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
-  for (const v of ['A', 'B']) if (!fs.existsSync(path.join(work, v))) execSync(`npx vite build --outDir ${path.join(work, v)} --emptyOutDir --logLevel error`, { env: { ...process.env, LW_BUILD: 'e2e-' + v }, stdio: 'inherit' });
+  for (const v of ['A', 'B']) if (!fs.existsSync(path.join(work, v))) execSync(`npx vite build --outDir ${path.join(work, v)} --emptyOutDir --logLevel error`, { env: { ...process.env, LW_BUILD: 'e2e-' + v, LW_SEQ: v === 'A' ? '1' : '2' }, stdio: 'inherit' });
   await new Promise((r) => server.listen(port, r));
   const url = `http://localhost:${port}/living-world/`;
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const c = await b.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, hasTouch: true, isMobile: true, acceptDownloads: true });
   const p = await c.newPage();
   const errors = [];
+  // the stand-in shell: same messages as MainActivity.kt, files are switched on the server
+  const shell = { trial: false, reverted: null, said: [], offline: false, saved: null };
+  const info = (v) => JSON.parse(fs.readFileSync(path.join(work, v, 'pack.json'), 'utf8'));
+  await c.exposeFunction('lwShell', async (text) => {
+    const m = JSON.parse(text); shell.said.push(m.cmd);
+    const back = async (why) => { if (!shell.trial) return; shell.trial = false; live = 'A'; shell.reverted = why; setTimeout(() => p.reload().catch(() => {}), 50); };
+    if (m.cmd === 'hello') return { api: 1, app: '0.0.test', insets: { top: 30, bottom: 10, keys: 0 }, trial: shell.trial, reverted: shell.reverted };
+    if (m.cmd === 'check') { if (shell.offline) return { error: 'offline' }; const n = info('B'); return live === 'A' && shell.offer ? { world: { ...n, size: 1e6, bad: false } } : {}; }
+    if (m.cmd === 'updateWorld') { if (shell.damaged) return { error: 'the file is damaged' }; live = 'B'; shell.trial = true; setTimeout(() => p.reload().catch(() => {}), 50); return {}; }
+    if (m.cmd === 'started') { shell.trial = false; shell.reverted = null; }
+    if (m.cmd === 'failed') await back(m.why);
+    if (m.cmd === 'export') { shell.saved = Buffer.from(m.data, 'base64'); return { saved: true, cancelled: false }; }
+    if (m.cmd === 'repair') { setTimeout(() => p.reload().catch(() => {}), 50); return { fresh: false }; }
+    return {};
+  });
+  await c.addInitScript(() => {
+    const l = { onmessage: null, postMessage: (t) => { const m = JSON.parse(t); void window.lwShell(t).then((r) => { if (m.id !== undefined) l.onmessage?.({ data: JSON.stringify({ ...r, id: m.id }) }); }); } };
+    window.lwNative = l;
+    window.shellSays = (event) => l.onmessage({ data: JSON.stringify({ event }) });
+  });
+  const reloaded = (act) => { const n = p.waitForEvent('framenavigated', { timeout: 60000 }); return act().then(() => n); };
   p.on('pageerror', (e) => errors.push(e.message));
   const ready = () => p.waitForFunction(() => window.lw?.state && window.__booted && !document.querySelector('.veil'), null, { timeout: 60000 });
   const look = () => p.evaluate(() => ({ seed: lw.state.seed, tick: lw.tick, view: { ...lw.director.view }, goal: lw.director.goal }));
@@ -37,8 +57,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.goto(url);
     await ready();
     console.log('first world ready in', Date.now() - t0, 'ms');
-    await p.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active && navigator.serviceWorker.controller, null, { timeout: 20000 });
-    ok(true, 'offline copy installed');
+    ok(shell.said.includes('hello') && shell.said.includes('started'), 'the page and the shell have met');
     await p.evaluate(() => { const n = lw.director.nearestVent(); lw.director.flyTo(n.lat, n.lon, 4); });
     await p.waitForFunction(() => lw.director.goal === 4 && Math.abs(lw.director.view.z - 4) < 0.01, null, { timeout: 45000 });
     ok(true, 'flew from space to inside the rock');
@@ -50,11 +69,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     ok(await p.locator('button[aria-label="המשך"]').count() === 1, 'pause is remembered');
     await press('המשך');
 
-    await c.setOffline(true);
-    was = await look(); await p.evaluate(() => lw.saveNow());
-    await p.reload(); await ready();
-    same(was, await look(), 'works with no internet');
-    await c.setOffline(false);
+    // the back button: zooms out step by step, closes a card first, and leaves only from space
+    await press('הגדרות'); await p.evaluate(() => shellSays('back')); await sleep(200);
+    ok(!(await p.locator('.sheet').count()) && (await look()).goal === 4, 'back closes the card');
+    await p.evaluate(() => shellSays('back'));
+    ok((await look()).goal === 3, 'back zooms out one level');
+    await p.evaluate(() => lw.director.zoomTo(0)); await p.waitForFunction(() => lw.director.view.z < 0.01, null, { timeout: 30000 });
+    await p.evaluate(() => shellSays('back')); await sleep(700);
+    ok(shell.said.includes('leave'), 'back from space leaves the app');
+    await p.evaluate(() => shellSays('pause')); await sleep(700);
+    ok(shell.said.includes('saved'), 'leaving saves the world first');
 
     // a second world, then back
     const first = (await look()).seed;
@@ -63,11 +87,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await press('צור עולם');
     await p.waitForFunction(() => lw.state.seed === 'עולם הבדיקה' && !document.querySelector('.veil'), null, { timeout: 60000 });
     ok(true, 'second world created');
-    const pend = p.waitForEvent('download');
     await press('העולמות שלי');
     await p.locator('button[aria-label="ייצוא לקובץ"]').first().click();
+    for (let i = 0; i < 50 && !shell.saved; i++) await sleep(100);
     const file = path.join(work, 'x.world');
-    await (await pend).saveAs(file);
+    fs.writeFileSync(file, shell.saved);
     ok(fs.statSync(file).size > 1e5, 'export file ' + fs.statSync(file).size);
     await p.locator('input[type=file]').setInputFiles(file);
     await sleep(2500);
@@ -78,27 +102,31 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     // an update that breaks half way
     was = await look();
-    live = 'B'; broken = 'paint.worker';
+    shell.offline = true;
+    await press('הגדרות'); await press('בדוק עדכונים'); await sleep(300);
+    ok(await hasText('אין אינטרנט'), 'a loud check says it is offline'); await press('סגור');
+    shell.offline = false; shell.offer = true; shell.damaged = true;
     await press('הגדרות'); await press('בדוק עדכונים');
-    await p.waitForFunction(() => [...document.querySelectorAll('.sheet button')].some((e) => e.getAttribute('aria-label') === 'עדכן עכשיו'), null, { timeout: 10000 });
-    ok(await hasText('יש עדכון'), 'update is offered');
+    await p.locator('button[aria-label="עדכן עכשיו"]').waitFor({ timeout: 10000 });
     await p.screenshot({ path: path.join(work, 'update.png') });
-    await press('עדכן עכשיו');
-    await p.waitForFunction(() => [...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes('העדכון לא הושלם')), null, { timeout: 60000 });
-    ok(true, 'a broken update is refused and the app keeps running');
-    await p.reload(); await ready();
+    await press('עדכן עכשיו'); await sleep(1500);
+    ok(await hasText('העדכון לא הושלם'), 'a damaged download is refused and the app keeps running');
+    shell.damaged = false; broken = 'sim.worker';
+    const main = fs.readdirSync(path.join(work, 'B/assets')).find((n) => /^index.*js$/.test(n)); broken = main;
+    await press('הגדרות'); await press('בדוק עדכונים');
+    await reloaded(() => press('עדכן עכשיו'));
+    await p.waitForFunction(() => window.lw?.state && window.__booted && !document.querySelector('.veil'), null, { timeout: 60000 });
+    ok(live === 'A', 'a version that does not start is taken back');
+    await sleep(1800);
+    ok(await hasText('חזרנו לקודמת'), 'and the player is told');
     same(was, await look(), 'after the broken update the world is intact');
     broken = '';
-    await sleep(800);
-    if (!(await hasText('יש עדכון'))) { await press('הגדרות'); await press('בדוק עדכונים'); }
+    await press('הגדרות'); await press('בדוק עדכונים');
     await p.locator('button[aria-label="עדכן עכשיו"]').waitFor({ timeout: 10000 });
     was = await look();
-    const nav = p.waitForEvent('framenavigated', { timeout: 60000 });
-    await press('עדכן עכשיו');
-    await nav; await ready();
+    await reloaded(() => press('עדכן עכשיו')); await ready();
     same(was, await look(), 'second version installed from inside');
-    ok(await p.evaluate(() => localStorage.getItem('lw.version')) === 'e2e-B', 'running the new build');
-    ok((await p.evaluate(() => caches.keys())).join() === 'lw-e2e-B', 'old files are gone');
+    ok(await p.evaluate(() => localStorage.getItem('lw.version')) === 'e2e-B' && !shell.trial, 'running the new build, and it is confirmed');
     await press('העולמות שלי'); await sleep(400);
     ok((await p.locator('.item').count()) === 3, 'all three worlds survived');
     await press('סגור');

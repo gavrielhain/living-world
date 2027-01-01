@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">עולם חי</string>
+    <string name="old_webview">כדי לצייר את העולם צריך גרסה חדשה יותר של רכיב של אנדרואיד שנקרא Android System WebView.\n\nלוחצים על הכפתור, מעדכנים בחנות, וחוזרים לכאן. העולמות השמורים לא נפגעים.</string>
+    <string name="crashed">העולם נעצר באמצע. הוא שמור מהרגע האחרון שנשמר.\n\nאפשר לנסות שוב.</string>
+    <string name="open_store">לעדכן בחנות</string>
+    <string name="try_again">לנסות שוב</string>
+</resources>

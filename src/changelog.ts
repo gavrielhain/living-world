@@ -2,6 +2,10 @@
 export interface Release { version: string; date: string; notes: string[] }
 export const RELEASES: Release[] = [
   {
+    version: '0.3.0', date: '2027-01-01',
+    notes: ['עולם חי הוא עכשיו אפליקציית אנדרואיד אמיתית, במסך מלא ובלי אינטרנט', 'עדכוני עולם מגיעים ומתחלפים בתוך האפליקציה', 'סמל ומסך פתיחה חדשים', 'כפתור החזרה, רטט עדין, וגיבוי לקובץ דרך בורר הקבצים', 'חול וחושך עשירים יותר מקרוב, ומספר שזוכר מה היה'],
+  },
+  {
     version: '0.2.0', date: '2027-01-01',
     notes: ['החיים התחילו: תאים ששוחים, אוכלים, מתחלקים, משתנים ומתים', 'כרטיס לכל תא ולכל שושלת: דיוקן, גנים, גיל, אנרגיה ואבות קדומים', 'אפשר לצלול בכל מקום בים, ויש שתי סביבות חדשות: חול מואר ולבה קרה', 'מספר שמלווה את העולם, ודברי הימים', 'מהירויות חדשות וכפתור דילוג של עד מיליארדי שנים', 'העולמות הקיימים ממשיכים בדיוק מאותו מקום, ובהם יתחילו חיים'],
   },
@@ -11,3 +15,5 @@ export const RELEASES: Release[] = [
   },
 ];
 export const VERSION = RELEASES[0]!.version;
+/** The Android shell this world needs (BuildConfig.API). Raise only when the web side starts using a new native command. */
+export const NEEDS = 1;

@@ -1,40 +1,109 @@
 name: Publish
+# The run number of this workflow is the versionCode of the app. Never rename or recreate this file: numbers must only grow.
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
-  group: pages
+  group: publish-${{ github.ref }}
   cancel-in-progress: false
+env:
+  LW_SEQ: ${{ github.run_number }}
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        part: ['life save text narrator', 'watch story world', 'eras']
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npm test
+      - run: npx vitest run ${{ matrix.part }}
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v6
+        with: { gradle-version: '9.9.4' }
       - run: npm ci
-      - run: npm run build
-      - uses: actions/upload-pages-artifact@v4
-        with: { path: dist }
-  deploy:
-    needs: [test, build]
+      - name: The world, and the APK people get
+        run: |
+          npm run build
+          node tools/pack.mjs world out/release
+          export LW_SHELL=$(node tools/pack.mjs shell)
+          (cd android && gradle --console=plain testDebugUnitTest assembleRelease assembleDebug)
+          node tools/pack.mjs app android/app/build/outputs/apk/release/app-release.apk out/release
+          mkdir -p out/check && cp out/release/LivingWorld.apk out/check/ && cp android/app/build/outputs/apk/debug/app-debug.apk out/check/test.apk
+      - name: Later versions, only for the test on a virtual phone
+        run: |
+          N=$LW_SEQ
+          LW_BUILD=apk-B LW_SEQ=$((N+1)) npm run build && node tools/pack.mjs world out/check/B
+          LW_BUILD=apk-C LW_SEQ=$((N+2)) npm run build && sed -i '1s/^/throw new Error("broken on purpose");/' dist/assets/index-*.js && node tools/pack.mjs world out/check/C
+          LW_BUILD=apk-next LW_SEQ=$((N+5)) npm run build && node tools/pack.mjs world out/scrap
+          (cd android && LW_SEQ=$((N+5)) gradle --console=plain assembleDebug) && cp android/app/build/outputs/apk/debug/app-debug.apk out/check/next.apk
+          sha256sum out/check/next.apk | cut -d' ' -f1 > out/check/next.sha
+      - uses: actions/upload-artifact@v7
+        with: { name: release, path: out/release, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { name: check, path: out/check, if-no-files-found: error, retention-days: 5 }
+  phone:
+    needs: build
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    timeout-minutes: 40
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v8
+        with: { name: check, path: check }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          cores: 4
+          ram-size: 4096M
+          disk-size: 6G
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: node tools/apk-test.mjs check
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: shots, path: check/shots, retention-days: 14 }
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [test, build, phone]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: release, path: release }
+      - name: Put everything on the release called "latest"
+        run: |
+          git tag -f latest && git push -f origin refs/tags/latest
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "עולם חי" --notes "" --latest
+          node -e '
+            const w = require("./release/world.json"), a = require("./release/app.json");
+            require("fs").writeFileSync("notes.md", "להתקנה: לוחצים על **LivingWorld.apk** כאן למטה.\n\nגרסת העולם " + w.version + " · גרסת האפליקציה " + a.versionName + "\n\n" + w.releases[0].notes.map((n) => "- " + n).join("\n"));'
+          gh release edit latest --title "עולם חי" --notes-file notes.md --latest
+          # packages first, the files that point at them last, so a phone never sees half an update
+          gh release upload latest release/world-*.zip release/LivingWorld.apk --clobber
+          gh release upload latest release/app.json --clobber
+          gh release upload latest release/world.json --clobber
+          # keep the last few packages
+          gh release view latest --json assets --jq '[.assets[] | select(.name | startswith("world-"))] | sort_by(.createdAt) | reverse | .[6:] | .[].name' | while read -r f; do gh release delete-asset latest "$f" -y; done
