@@ -22,9 +22,16 @@ button { all: unset; box-sizing: border-box; cursor: pointer; touch-action: mani
 .pips { display: flex; gap: 3px; direction: ltr; }
 .pip { width: 6px; height: 4px; background: #43304b; box-shadow: 0 0 0 1px #0e0a1a; }
 .pip.on { background: #fdc660; }
-.sheet { position: absolute; left: 4px; right: 4px; bottom: calc(4px + var(--safeB)); max-height: 76%; display: flex; flex-direction: column; border: 8px solid transparent; border-image: var(--card) 8 fill / 8px stretch; box-sizing: border-box; animation: rise .22s steps(5); z-index: 4; }
+.sheet { position: absolute; left: 4px; right: 4px; bottom: calc(4px + var(--safeB)); max-height: 76%; display: flex; flex-direction: column; border: 8px solid transparent; border-image: var(--card) 8 fill / 8px stretch; background: var(--ground) padding-box #1a1329; box-sizing: border-box; animation: rise .26s steps(6); z-index: 4; }
 @keyframes rise { from { transform: translateY(60px); opacity: 0; } to { transform: none; opacity: 1; } }
-.head { display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 4px 0; gap: 6px; }
+.head { display: flex; align-items: center; padding: 1px 1px 11px 0; gap: 7px; background: var(--gem) 50% calc(100% - 3px) no-repeat, linear-gradient(#43304b, #43304b) 50% calc(100% - 6px) / 100% 1px no-repeat; }
+.head > canvas { flex: 1 1 auto; }
+.seal { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: 5px solid transparent; border-image: var(--bar) 5 fill / 5px stretch; box-sizing: border-box; flex: none; }
+.heading, .fact { display: flex; align-items: center; gap: 5px; }
+.fact > canvas:first-child, .heading > canvas:first-child { width: 15px; object-fit: none; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.toggle { padding: 7px 2px; flex: none; }
+.toggle:active { filter: brightness(1.25); }
 .body { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; display: flex; flex-direction: column; gap: 7px; padding: 2px 3px 4px; scrollbar-width: none; }
 .body::-webkit-scrollbar { display: none; }
 .body > * { flex: none; }
@@ -32,7 +39,7 @@ button { all: unset; box-sizing: border-box; cursor: pointer; touch-action: mani
 .row.apart { justify-content: space-between; flex-wrap: nowrap; }
 .item { display: flex; flex-direction: column; gap: 5px; border: 4px solid transparent; border-image: var(--button) 4 fill / 4px stretch; padding: 3px 3px 4px; }
 .item.now { border-image-source: var(--pressed); }
-.rule { height: 2px; background: #2b1f3a; box-shadow: 0 1px 0 #0e0a1a; flex: none; }
+.rule { height: 7px; background: var(--gem) 50% 0 no-repeat, linear-gradient(#43304b, #43304b) 50% 3px / 100% 1px no-repeat; flex: none; }
 .field { all: unset; box-sizing: border-box; width: 100%; height: 28px; background: #0e0a1a; color: #fdedc4; border: 1px solid #7f4a34; padding: 0 7px; font: 600 12px system-ui, sans-serif; direction: rtl; -webkit-user-select: text; user-select: text; }
 .portrait { border: 5px solid transparent; border-image: var(--bar) 5 fill / 5px stretch; }
 .toast { position: absolute; top: calc(48px + var(--safeT)); left: 14px; right: 14px; border: 5px solid transparent; border-image: var(--bar) 5 fill / 5px stretch; padding: 3px 5px; display: flex; flex-direction: column; gap: 5px; align-items: center; animation: rise .2s steps(4); z-index: 6; }
@@ -57,6 +64,10 @@ button { all: unset; box-sizing: border-box; cursor: pointer; touch-action: mani
 .tale { border-right: 2px solid #7f4a34; padding: 0 6px 2px 0; display: flex; flex-direction: column; gap: 3px; }
 .tale.chapter { border-right-color: #fdc660; cursor: pointer; }
 .chips { display: flex; gap: 4px; flex-wrap: wrap; }
-.chips .btn { min-height: 26px; padding: 0 5px 3px; }
+.chips .btn { min-height: 26px; padding: 0 5px 3px; flex: 1 1 auto; }
+.chips .field { flex: 1 1 40px; min-width: 40px; text-align: center; }
+.grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.grid .btn { min-height: 26px; padding: 0 1px 3px; grid-column: span 2; }
+.grid .btn.w3 { grid-column: span 3; }
 .live { display: flex; flex-direction: column; gap: 3px; }
-.veil.thin { inset: auto 20px calc(8px + var(--safeB)); background: none; border: 8px solid transparent; border-image: var(--card) 8 fill / 8px stretch; padding: 6px 0 8px; gap: 8px; }
+.veil.thin { inset: auto 20px calc(8px + var(--safeB)); background: none; border: 8px solid transparent; border-image: var(--card) 8 fill / 8px stretch; background: var(--ground) padding-box #1a1329; padding: 6px 0 8px; gap: 8px; }

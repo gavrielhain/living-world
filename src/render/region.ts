@@ -117,8 +117,10 @@ export class RegionView {
         const [px, py] = place(q.x, q.y);
         if (px < -40 || px > vw + 40 || py < -40 || py > vh + 40) return;
         const lean = current(q.x / near + (q.y / near) * 0.6 + (j % 5) * 3, time, slow) * (this.scene.kind === 'field' ? 1 : 0.8);
+        // in the dark a pale signal runs from one tuft to the next
+        const spark = this.scene.env === 'deep' ? smooth(0.9, 1, Math.sin(((q.x + q.y * 0.5) / near) * 0.02 - time * 0.8 + noise2(j, 3, 8))) * 2.6 : 0;
         const step = ((lean + 1) / 2) * (TUFT_BENDS - 1);
-        b.add(this.atlas.get(q.grow ? `tuft/${q.kind}/${q.size}/0/${Math.round(step / 2) * 2}/${q.grow}` : `tuft/${q.kind}/${q.size}/${j % TUFT_VARIANTS}/${Math.round(step)}`)!, px, py, cam.scale, 0, lean * 0.5 - (this.scene.kind === 'field' ? (1 - sun) * 1.1 * (layer.vents.length ? 0.5 : 1) : -0.9), 1, layer.depth);
+        b.add(this.atlas.get(q.grow ? `tuft/${q.kind}/${q.size}/0/${Math.round(step / 2) * 2}/${q.grow}` : `tuft/${q.kind}/${q.size}/${j % TUFT_VARIANTS}/${Math.round(step)}`)!, px, py, cam.scale, 0, lean * 0.5 - (this.scene.kind === 'field' ? (1 - sun) * 1.1 * (layer.vents.length ? 0.5 : 1) : -0.9) + spark, 1, layer.depth);
       });
       if (i === 2 && this.scene.kind === 'field' && this.scene.env !== 'vent') this.gusts(b, place, time, slow, detail);
       if (this.scene.env === 'deep' && i > 0) this.snow(b, i, place, time, detail, layer.depth);

@@ -10,7 +10,8 @@ import { groupDigits, partOfDay, sinceText, yearsAgo } from '../text/hebrew';
 import { crowd, N, count, years } from '../text/grammar';
 import { newStoryMemory, type StoryMemory } from '../text/story/teller';
 import { KIND_TITLE, describePlace, newPlaceMemory, type PlaceFacts, type PlaceKind, type PlaceMemory } from '../text/places';
-import { button, el, icon, installFrames, text, Text } from '../ui/kit';
+import { fact, heading, toggle, button, el, icon, installFrames, text, Text } from '../ui/kit';
+import type { IconName } from '../ui/icons';
 import type { Actor } from './actors';
 import { callName, cellLines, chronicleBody, dietText, genomeTable, portrait, rosterBody, strainBody, TICKS_YEAR } from './life-ui';
 import { Narrator, type Caption } from './narrator';
@@ -210,22 +211,22 @@ const skipYears = (): number => Math.min(amount * UNITS[unit]![1], 4e9);
 const skipName = (): string => (unit === 0 ? count(amount, N.day) : years(skipYears()));
 function timeSheet(): void {
   const chip = (label: string, on: boolean, onTap: () => void): HTMLElement => { const b = button({ label, tone: on ? 'title' : 'soft', onTap }); b.classList.toggle('on', on); return b; };
-  const pick = (from: number, to: number): HTMLElement => el('div', 'chips', ...SPEEDS.slice(from, to).map((s, i) => chip(s.label, speed === from + i, () => { setSpeed(from + i); closeSheet(); })));
+  const wide = (b: HTMLElement, on: boolean): HTMLElement => { b.classList.toggle('w3', on); return b; };
+  const pick = (from: number, to: number): HTMLElement => el('div', 'grid', ...SPEEDS.slice(from, to).map((s, i) => wide(chip(s.label, speed === from + i, () => { setSpeed(from + i); closeSheet(); }), to - from === 4)));
   const field = el('input', 'field');
   field.inputMode = 'numeric';
   field.value = String(amount);
   field.maxLength = 4;
-  field.style.width = '52px';
   field.setAttribute('aria-label', 'כמה');
   const go = el('div', 'row');
   const show = (): void => go.replaceChildren(button({ icon: 'skip', label: `דלג ${skipName()}`, hot: true, onTap: () => { closeSheet(); void skip(skipYears()); } }));
   field.oninput = () => { amount = Math.max(1, Math.min(9999, Math.round(Number(field.value.replace(/\D/g, '')) || 1))); show(); };
   show();
   openSheet('time', 'זמן',
-    text('לראות תאים חיים', 'warm'), pick(0, 3),
-    text('לראות אבולוציה: שנים בכל שנייה', 'warm', TEXT_W), pick(3, SPEEDS.length), el('div', 'rule'),
-    text('לדלג קדימה', 'warm'), el('div', 'chips', ...[1, 10, 100, 500].map((n) => chip(String(n), amount === n, () => { amount = n; timeSheet(); })), field),
-    el('div', 'chips', ...UNITS.map(([u], i) => chip(u, unit === i, () => { unit = i; timeSheet(); }))), go);
+    heading('cell', 'לראות תאים חיים'), pick(0, 3),
+    heading('genes', 'לראות אבולוציה: שנים בכל שנייה', TEXT_W - 22), pick(3, SPEEDS.length), el('div', 'rule'),
+    heading('skip', 'לדלג קדימה'), el('div', 'chips', ...[1, 10, 100, 500].map((n) => chip(String(n), amount === n, () => { amount = n; timeSheet(); })), field),
+    el('div', 'grid', ...UNITS.map(([u], i) => wide(chip(u, unit === i, () => { unit = i; timeSheet(); }), i > 2))), go);
 }
 /** Jump ahead. The simulation really lives through all of it. */
 async function skip(ys: number): Promise<void> {
@@ -281,7 +282,7 @@ async function strainSheet(id: number): Promise<void> {
   const card = await askSim<StrainCard | null>({ type: 'strain', id });
   if (!card) { toast('השושלת הזאת נעלמה מזמן, ולא נשאר ממנה רישום.'); return; }
   const home = card.home.cell, at = cellMap;
-  openSheet('strain', card.strain.name, ...strainBody(card, TEXT_W, state!.startYearsAgo, (q) => void strainSheet(q), card.died < 0 && at && home >= 0 ? () => { closeSheet(); director.flyTo(at.lat[home]!, at.lon[home]!, 4); } : undefined));
+  openSheet('strain', card.strain.name, ...strainBody(card, TEXT_W, state!.startYearsAgo, (q) => void strainSheet(q), card.died < 0 && at && home >= 0 ? () => { closeSheet(); director.flyTo(at.lat[home]!, at.lon[home]!, 4); } : undefined, at && home >= 0 ? { lat: at.lat[home]!, lon: at.lon[home]! } : undefined));
 }
 let cellMap: CellMap | undefined;
 
@@ -311,9 +312,11 @@ function closeSheet(fromBack = false): void {
   if (!fromBack && history.state?.sheet) history.back();
 }
 addEventListener('popstate', () => closeSheet(true));
+const SEALS: Record<string, IconName> = { time: 'clock', roster: 'cell', chronicle: 'news', worlds: 'worlds', settings: 'gear', notes: 'star', era: 'news', update: 'refresh', allow: 'phone', place: 'map', strain: 'tree', cell: 'cell' };
 function openSheet(name: string, title: string, ...kids: Node[]): HTMLElement {
   const body = el('div', 'body', ...kids);
-  const next = el('div', 'sheet', el('div', 'head', text(title, 'title', TEXT_W - 40), button({ icon: 'close', aria: 'סגור', onTap: () => closeSheet() })), body);
+  const face = SEALS[name];
+  const next = el('div', 'sheet', el('div', 'head', face ? el('div', 'seal', icon(face)) : null, text(title, 'title', TEXT_W - (face ? 74 : 40)), button({ icon: 'close', aria: 'סגור', onTap: () => closeSheet() })), body);
   if (sheet) sheet.replaceWith(next); else { ui.append(next); history.pushState({ sheet: true }, ''); }
   sheet = next;
   sheetName = name;
@@ -355,7 +358,7 @@ async function worldsSheet(): Promise<void> {
     return el('div', `item${here ? ' now' : ''}`, text(m.name, here ? 'title' : 'body', TEXT_W - 14), text(here ? 'העולם הפתוח עכשיו' : `ביקור אחרון: ${sinceText(Date.now() - m.played)}`, 'soft', TEXT_W - 14), row);
   });
   openSheet('worlds', 'העולמות שלי',
-    ...items, el('div', 'rule'), text('עולם חדש', 'warm'), input,
+    ...items, el('div', 'rule'), heading('star', 'עולם חדש'), input,
     el('div', 'row', button({ label: 'צור עולם', hot: true, onTap: () => { const s = input.value.trim() || randomSeed(); input.blur(); closeSheet(); void createWorld(s); } }), button({ icon: 'dice', aria: 'שם אקראי', onTap: () => { input.value = randomSeed(); } }), button({ icon: 'in', label: 'ייבוא', onTap: () => file.click() })), file);
 }
 const base64 = (b: Blob): Promise<string> => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok((r.result as string).split(',')[1]!); r.onerror = () => no(r.error); r.readAsDataURL(b); });
@@ -400,12 +403,13 @@ async function removeWorld(m: WorldMeta): Promise<void> {
 
 // ---- settings
 const setting = { full: prefs.get('quality') !== 'low', battery: prefs.get('battery') === '1' };
+const named = (face: IconName, t: string): HTMLElement => el('div', 'heading', icon(face), text(t));
 function settingsSheet(): void {
-  const flip = (label: string, info: string, on: boolean, act: () => void): HTMLElement =>
-    el('div', 'row apart', el('div', '', text(label), text(info, 'soft', TEXT_W - 66)), button({ label: on ? 'פועל' : 'כבוי', tone: on ? 'good' : 'soft', onTap: () => { act(); settingsSheet(); } }));
+  const flip = (face: IconName, label: string, info: string, on: boolean, act: () => void): HTMLElement =>
+    el('div', 'row apart', el('div', '', named(face, label), text(info, 'soft', TEXT_W - 50)), toggle(label, on, () => { act(); settingsSheet(); }));
   openSheet('settings', 'הגדרות',
-    flip('גרפיקה מלאה', 'עננים, עשן ובועות בכמות מלאה', setting.full, () => { setting.full = !setting.full; prefs.set('quality', setting.full ? 'full' : 'low'); }),
-    flip('חיסכון בסוללה', 'פחות תמונות בשנייה', setting.battery, () => { setting.battery = !setting.battery; prefs.set('battery', setting.battery ? '1' : '0'); }),
+    flip('brush', 'גרפיקה מלאה', 'כל העננים, העשן והצמחייה', setting.full, () => { setting.full = !setting.full; prefs.set('quality', setting.full ? 'full' : 'low'); }),
+    flip('battery', 'חיסכון בסוללה', 'פחות תמונות בשנייה', setting.battery, () => { setting.battery = !setting.battery; prefs.set('battery', setting.battery ? '1' : '0'); }),
     el('div', 'rule'),
     el('div', 'row', button({ icon: 'refresh', label: 'בדוק עדכונים', onTap: () => void checkUpdate(true) }), button({ icon: 'wrench', label: 'תיקון', onTap: () => confirmSheet('תיקון', 'התיקון מנקה קבצים ישנים של האפליקציה וטוען אותם מחדש. העולמות לא נמחקים.', 'לתקן עכשיו', () => void saveNow().catch(() => {}).then(repair)) })),
     el('div', 'row', button({ icon: 'news', label: 'מה חדש', onTap: () => notesSheet() })),
@@ -520,10 +524,10 @@ async function placeSheet(lat: number, lon: number): Promise<void> {
   const f: PlaceFacts = { kind, temp: p.temp, metres: Math.abs(p.elev), night: up < -0.02, polar: Math.abs(lat) > 1.1, tropic: Math.abs(lat) < 0.4, windy: Math.abs(lat) > 0.7 && Math.abs(lat) < 1.05 };
   const kids: Node[] = [
     text(describePlace(p.cell, f, places), 'body', TEXT_W), el('div', 'rule'),
-    text(`${sea ? 'פני המים' : 'טמפרטורה'}: ${Math.round(p.temp)}°`, 'soft'),
-    text(`${sea ? 'עומק' : 'גובה'}: ${groupDigits(Math.round(Math.abs(p.elev) / 10) * 10)} מטר`, 'soft'),
+    el('div', 'facts', fact('thermo', `${sea ? 'פני המים' : 'טמפרטורה'}: ${Math.round(p.temp)}°`),
+      fact(sea ? 'depth' : 'peak', `${sea ? 'עומק' : 'גובה'}: ${groupDigits(Math.round(Math.abs(p.elev) / 10) * 10)} מטר`),
+      p.ice > 0.02 ? fact('snow', `קרח: ${Math.round(p.ice * 100)}%`) : null),
   ];
-  if (p.ice > 0.02) kids.push(text(`קרח: ${Math.round(p.ice * 100)}%`, 'soft'));
   if (p.sea) {
     kids.push(el('div', 'rule'));
     if (!p.names.length) kids.push(text(tick > 0 ? 'אף תא לא חי כאן כרגע.' : 'כאן עוד אין איש.', 'body', TEXT_W));
@@ -552,7 +556,7 @@ function cellSheet(a: Actor): void {
     el('div', 'row', button({ icon: 'star', label: mine ? 'להיפרד' : 'ללוות אותו', hot: !mine, onTap: () => { follow(a, !mine); if (mine || kept.has(a.id)) cellSheet(a); } }), ...(director.view.z < 4.5 ? [button({ icon: 'eye', label: 'להתקרב', onTap: () => { closeSheet(); director.focusCell(a); } })] : [])),
     text(dietText(g), 'body', TEXT_W),
     button({ icon: 'cell', label: `כל ${a.strain.name}`.length > 22 ? 'כל המשפחה שלו' : `כל ${a.strain.name}`, onTap: () => void strainSheet(a.strain.id) }),
-    el('div', 'rule'), text('הגנים', 'warm'), genomeTable(g, undefined, TEXT_W),
+    el('div', 'rule'), heading('genes', 'הגנים'), genomeTable(g, undefined, TEXT_W),
   ];
   openSheet('cell', callName(a), ...kids);
 }

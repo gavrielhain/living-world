@@ -147,12 +147,13 @@ function pose(g: CellGenome, anim: CellAnim, f: number): Pose {
       one.b = lerp(b, 0.95, 0.7) * (1 + 0.025 * s1);
       base.dim = -1.05;
       base.bend = 0.05;
-      base.spikes = 0.35;
+      base.spikes = 0.35 + 0.12 * s1;
       // the motor is off: the tail hangs, and the water moves it
-      base.tailAmp = 0.07;
-      base.tailWaves = 0.55;
-      base.curl = 0.95 + 0.2 * Math.sin(p * TAU - 1.1);
-      base.shiftV = 0.06 * Math.sin(p * TAU - 0.5);
+      base.tailAmp = 0.1;
+      base.tailWaves = 0.8;
+      base.curl = 1.3 + 0.5 * Math.sin(p * TAU - 1.1); // it curls up and lets go, like a cat's tail in a dream
+      base.shiftV = 0.09 * Math.sin(p * TAU - 0.5);
+      base.bend = 0.05 + 0.07 * Math.sin(p * TAU - 0.9);
       base.corePulse = 0.15 + 0.25 * (s1 * 0.5 + 0.5);
       break;
     case 'fight': { // coil back, then lunge with every hair standing

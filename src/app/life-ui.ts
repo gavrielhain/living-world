@@ -1,5 +1,5 @@
 import { cellBox, drawCell, type CellAnim } from '../art/cell';
-import { Bitmap } from '../art/bitmap';
+import { Bitmap, clamp } from '../art/bitmap';
 import { lookOf } from '../art/look';
 import { R } from '../art/palette';
 import { G, INFO, type Gene, type Genome } from '../sim/genes';
@@ -9,18 +9,32 @@ import { shareOf } from '../text/story/teller';
 import { yearsAgo } from '../text/hebrew';
 import { nickname } from '../text/names';
 import { CHANGE_LINE, GENE_LABEL } from '../text/story/genes';
-import { button, el, text, toCanvas } from '../ui/kit';
+import { button, el, heading, text, toCanvas } from '../ui/kit';
 import type { Actor } from './actors';
 import type { Entry } from './save';
 
 /** Cards about living things: a cell, its family, everyone alive, and the chronicle. */
 export const TICKS_YEAR = 525600;
 
+/** The water behind a face: light from above, a ray, and a few crumbs. */
+function waterBack(size: number, id: number): Bitmap {
+  const b = new Bitmap(size, size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const ray = Math.abs(((x + y * 0.5 + (id % 7) * 5) % (size * 0.9)) - size * 0.45) < size * 0.1 ? 0.7 * (1 - y / size) : 0;
+    b.set(x, y, R.abyss, 2.9 - (y / size) * 2 + ray);
+  }
+  for (let i = 0; i < size / 6; i++) { const n = (id * 7 + i * 131) * 2654435761 >>> 0; b.set(n % size, (n >>> 12) % size, i % 3 ? R.lagoon : R.ember, 4); }
+  return b;
+}
 /** A framed face, drawn from the genes. It moves a little, because it is alive. */
 export function portrait(genome: Genome, id: number, radius: number, size: number, anim: CellAnim = 'idle', dead = false): HTMLElement {
   const win = el('div', `portrait${dead ? ' gone' : ''}`);
   const box = cellBox(radius), inner = size - 10, off = Math.round((inner - box) / 2);
   win.style.width = win.style.height = `${size}px`;
+  const back = toCanvas(waterBack(inner, id));
+  back.style.position = 'absolute';
+  back.style.left = back.style.top = '0';
+  win.append(back);
   const g = lookOf(genome, id);
   const draw = (f: number): HTMLCanvasElement => { const c = toCanvas(drawCell(g, anim, f, -0.5, radius)); c.style.position = 'absolute'; c.style.left = c.style.top = `${off}px`; return c; };
   let face = draw(1);
@@ -96,32 +110,41 @@ export function family(card: StrainCard, width: number, open: (id: number) => vo
   });
   return box;
 }
-function spreadMap(card: StrainCard): HTMLElement {
-  const [w, h] = CARD_MAP, b = new Bitmap(w, h);
+function spreadMap(card: StrainCard, at?: { lat: number; lon: number }): HTMLElement {
+  const [mw, mh] = CARD_MAP, w = mw * 2, h = mh * 2, b = new Bitmap(w, h);
+  const is = (x: number, y: number): number => card.map[clamp(Math.floor(y / 2), 0, mh - 1) * mw + clamp(Math.floor(x / 2), 0, mw - 1)]!;
+  const edgeOf = (x: number, y: number): number => ((x - w / 2 + 0.5) / (w / 2)) ** 2 + ((y - h / 2 + 0.5) / (h / 2)) ** 2;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const v = card.map[y * w + x]!;
-    if ((x - w / 2 + 0.5) ** 2 / (w * w) + (y - h / 2 + 0.5) ** 2 / (h * h) > 0.25) continue;
-    const land = v === 1, edge = land && (card.map[(y - 1) * w + x] ?? 1) !== 1;
-    b.set(x, y, land ? R.basalt : v === 2 ? R.abyss : v === 3 ? R.mint : v === 4 ? R.mint : R.ember, land ? (edge ? 4 : 3) : v === 2 ? 2 + ((x + y) & 1 ? 0 : 0.2) : v === 3 ? 2 : v === 4 ? 4 : 6);
+    const q = edgeOf(x, y);
+    if (q > 1) continue;
+    if (q > 0.945) { b.set(x, y, R.ochre, y < h / 2 ? 4 : 2); continue; }
+    const v = is(x, y), rim = q > 0.86 ? -0.7 : 0;
+    if (v === 1) b.set(x, y, R.basalt, is(x, y - 1) !== 1 || is(x - 1, y) !== 1 ? 5 : is(x, y + 1) !== 1 ? 2 : 3.2 + rim + (((x * 73856093) ^ (y * 19349663)) % 9 === 0 ? 0.9 : 0));
+    else if (v === 2) b.set(x, y, R.abyss, 2.1 + rim + (is(x, y - 2) === 1 || is(x + 2, y) === 1 || is(x - 2, y) === 1 || is(x, y + 2) === 1 ? 1 : 0) + ((x - w / 2) % 24 === 0 || (y - h / 2) % 16 === 0 ? 0.35 : 0));
+    else b.set(x, y, v === 5 ? R.ember : R.mint, v === 3 ? 2.5 : v === 4 ? 4.3 : (x + y) % 3 ? 5 : 7);
   }
-  const c = toCanvas(b);
-  c.style.width = `${w * 2}px`;
-  c.style.height = `${h * 2}px`;
-  return el('div', 'mapbox', c);
+  if (at) { // a small pin where most of them live
+    const X = Math.round((at.lon / (Math.PI * 2) + 0.5) * w), Y = Math.round((0.5 - at.lat / Math.PI) * h);
+    for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) {
+      const d = Math.hypot(x, y);
+      if (d > 3.4 && d < 4.5) b.set(X + x, Y + y, R.ember, x + y < 0 ? 7 : 5); else if ((d > 4.5 && d < 5.5) || (d > 2.4 && d <= 3.4)) b.set(X + x, Y + y, R.basalt, 0);
+    }
+  }
+  return el('div', 'mapbox', toCanvas(b));
 }
 /** "הם" card: one family of cells, wherever it lives. */
-export function strainBody(card: StrainCard, width: number, startYearsAgo: number, open: (id: number) => void, visit?: () => void): Node[] {
+export function strainBody(card: StrainCard, width: number, startYearsAgo: number, open: (id: number) => void, visit?: () => void, at?: { lat: number; lon: number }): Node[] {
   const { strain } = card, dead = card.died >= 0;
   const since = yearsAgo(startYearsAgo - card.born / TICKS_YEAR);
   const now = dead ? `נעלמו ${yearsAgo(startYearsAgo - card.died / TICKS_YEAR)}. בשיאם היו ${shareOf(card.peak)}.` : `${crowd(card.total)}, ${shareOf(strain.share)}.`;
   const kids: Node[] = [
     el('div', 'row apart top', el('div', '', text(dietText(strain.genome), 'body', width - 84), text(now, dead ? 'bad' : 'good', width - 84), text(`התחילו ${since}.`, 'soft', width - 84)), portrait(strain.genome, strain.id, 22, 78, 'idle')),
   ];
-  if (!dead) kids.push(text('איפה הם חיים', 'warm'), spreadMap(card), text('בירוק: מעטים. בזהב: המונים.', 'soft', width, true));
+  if (!dead) kids.push(heading('map', 'איפה הם חיים'), spreadMap(card, at), text('בטבעת: הבית. ירוק: מעטים. זהב: המונים.', 'soft', width, true));
   if (visit) kids.push(button({ icon: 'dive', label: 'לבקר אותם', hot: true, onTap: visit }));
-  kids.push(el('div', 'rule'), text(`אילן היוחסין (${card.line.length === 1 ? 'הם הראשונים' : `${count(card.line.length - 1, N.step)} מהתא הראשון`})`, 'warm', width), family(card, width, open));
+  kids.push(el('div', 'rule'), heading('tree', `אילן היוחסין (${card.line.length === 1 ? 'הם הראשונים' : `${count(card.line.length - 1, N.step)} מהתא הראשון`})`, width - 22), family(card, width, open));
   if (card.heirs.length) { kids.push(text('יצאו מהם', 'warm')); for (const h of card.heirs) { const row = el('div', 'kin', portrait(h.genome, h.id, 8, 38), el('div', '', text(h.name, 'body', width - 50), text(h.changes.map((k) => CHANGE_LINE[k.gene][k.to > k.from ? 1 : 0]).join(', '), 'soft', width - 50))); row.addEventListener('click', () => open(h.id)); kids.push(row); } }
-  kids.push(el('div', 'rule'), text('הגנים', 'warm'), ...(card.line.length > 1 ? [text('בירוק מה שגדל ובאדום מה שקטן, לעומת השושלת שממנה יצאו.', 'soft', width)] : []), genomeTable(strain.genome, card.line[1]?.genome, width));
+  kids.push(el('div', 'rule'), heading('genes', 'הגנים'), ...(card.line.length > 1 ? [text('בירוק מה שגדל ובאדום מה שקטן, לעומת השושלת שממנה יצאו.', 'soft', width)] : []), genomeTable(strain.genome, card.line[1]?.genome, width));
   return kids;
 }
 /** Everyone alive, largest first. */

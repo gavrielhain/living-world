@@ -107,7 +107,7 @@ function frameBitmap(kind: 'card' | 'button' | 'pressed' | 'hot' | 'bar'): Bitma
         else if (edge === 1) b.set(x, y, R.ochre, lit ? 5 : 2);
         else if (edge === 2) b.set(x, y, R.ochre, lit ? 3 : 1);
         else if (edge === 3) b.set(x, y, R.basalt, 0);
-        else b.set(x, y, R.basalt, 1);
+        else if (kind === 'bar' || e < 8) b.set(x, y, R.basalt, 1); // the middle of a card is left open for its woven ground
       } else {
         const hot = kind === 'hot';
         const ramp = hot ? R.ember : R.basalt;
@@ -128,7 +128,53 @@ function frameBitmap(kind: 'card' | 'button' | 'pressed' | 'hot' | 'bar'): Bitma
   return b;
 }
 
+/** Woven ground of the cards: a faint lattice, almost not there. */
+function groundBitmap(): Bitmap {
+  const b = new Bitmap(16, 16);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) b.set(x, y, R.basalt, 1);
+  for (const [x, y] of [[0, 0], [8, 8]] as const) { b.set(x, y, R.basalt, 2); for (const [a, d] of [[2, 2], [14, 2], [2, 14], [14, 14]] as const) b.set((x + a) % 16, (y + d) % 16, R.violet, 1); }
+  return b;
+}
+/** The end of a carved line, and the stone set in its middle. */
+function gemBitmap(): Bitmap {
+  const b = new Bitmap(31, 7);
+  for (let x = 0; x < 31; x++) { const d = Math.abs(x - 15); if (d > 4) { b.set(x, 3, R.ochre, d > 12 ? 1 : d > 8 ? 2 : 3); b.set(x, 4, R.basalt, 0); } }
+  for (const s of [-1, 1]) { b.set(15 + s * 6, 2, R.ochre, 4); b.set(15 + s * 6, 4, R.ochre, 2); b.set(15 + s * 10, 3, R.ember, 5); }
+  for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) { const q = Math.abs(x) + Math.abs(y); if (q <= 3) b.set(15 + x, 3 + y, q === 3 ? R.basalt : R.coral, q === 3 ? 0 : x + y < 0 ? 6 : x + y > 0 ? 3 : 5); }
+  return b;
+}
+/** A switch with a real knob: lit on the side where it is on. */
+export function toggle(label: string, on: boolean, act: () => void): HTMLButtonElement {
+  const W = 34, H = 16, b = new Bitmap(W, H), kx = on ? 9 : W - 10;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const d = Math.hypot(Math.max(0, 7.5 - x, x - (W - 8.5)), y - 7.5);
+    if (d > 7.9) continue;
+    if (d > 6.9) { b.set(x, y, R.basalt, 0); continue; }
+    if (d > 5.9) { b.set(x, y, R.ochre, y < 7 ? 2 : 4); continue; }
+    b.set(x, y, on ? R.mint : R.basalt, on ? (y < 5 ? 2 : (x + y) % 2 && y < 7 ? 2 : 3) : y < 4 ? 0 : 1);
+  }
+  const mark = on ? W - 12 : 11;
+  for (let y = -2; y <= 2; y++) { if (on) b.set(mark, 7 + y, R.mint, 6); else for (const x of [-2, 2]) b.set(mark + (Math.abs(y) === 2 ? 0 : x), 7 + y, R.basalt, 3); }
+  for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) {
+    const d = Math.hypot(x, y), l = (-x * 0.55 - y * 0.85) / 6;
+    if (d > 6.4) continue;
+    b.set(kx + x, 7 + y, d > 5.4 ? R.basalt : on ? R.ember : R.stone, d > 5.4 ? 0 : Math.max(2, Math.min(7, Math.round(4.6 + l * 2.6 - (d < 2 ? 0.8 : 0)))));
+  }
+  const e = el('button', 'toggle', toCanvas(b));
+  e.setAttribute('role', 'switch');
+  e.setAttribute('aria-checked', String(on));
+  e.setAttribute('aria-label', label);
+  e.addEventListener('click', () => { haptic('tick'); act(); });
+  return e;
+}
+/** A heading inside a card: a small icon and a warm line. */
+export const heading = (name: IconName, t: string, width = 0): HTMLElement => el('div', 'heading', icon(name), text(t, 'warm', width));
+/** A fact with its own icon. */
+export const fact = (name: IconName, t: string): HTMLElement => el('div', 'fact', icon(name), text(t, 'soft'));
+
 export function installFrames(root: HTMLElement): void {
+  root.style.setProperty('--ground', `url(${toCanvas(groundBitmap()).toDataURL()})`);
+  root.style.setProperty('--gem', `url(${toCanvas(gemBitmap()).toDataURL()})`);
   for (const k of ['card', 'button', 'pressed', 'hot', 'bar'] as const) root.style.setProperty(`--${k}`, `url(${toCanvas(frameBitmap(k)).toDataURL()})`);
 }
 

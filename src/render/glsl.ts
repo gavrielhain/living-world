@@ -62,7 +62,7 @@ void main() {
   float ramp = bayer(ivec2(w)) < mixv ? 1.0 : 2.0;
   if (uMood.x > 2.5) { // veils of cold light, made by things too small to see
     float bend = vn(vec2(w.y * 0.011 - uTime * 0.02, 3.0 + w.x * 0.002)) + 0.4 * vn(vec2(w.y * 0.034 + uTime * 0.03, 8.0));
-    float veil = 1.0 - abs(vn(vec2(w.x * 0.0066 + bend * 1.25 + uTime * 0.004, w.y * 0.0016)) - 0.5) * 5.2;
+    float veil = 1.0 - abs(vn(vec2(w.x * 0.0066 + bend * 1.25 + uTime * 0.012, w.y * 0.0016)) - 0.5) * 5.2;
     veil *= (0.4 + 0.75 * smoothstep(0.25, 0.8, vn(vec2(w.y * 0.012 + 4.0, w.x * 0.006 + uTime * 0.02)))) * (1.0 - uMood.z * 0.9);
     veil *= 0.55 + 0.45 * vn(vec2(w.x * 0.05 + uTime * 0.05, w.y * 0.006));
     if (veil > 0.16) { if (bayer(ivec2(w)) < veil * 1.1) ramp = 9.0; s += veil * 1.2; }
@@ -291,7 +291,7 @@ float cloudAt(vec3 d, float wet, float fine) {
   vec3 q = vec3(d.x * cos(spin) - d.z * sin(spin), d.y, d.x * sin(spin) + d.z * cos(spin));
   vec3 o = q * 2.6 + uSky;
   vec3 w = vec3(vn3(o + 3.0), vn3(o + 11.0), vn3(o + 19.0)) - 0.5;
-  vec3 p = q * vec3(3.0, 5.2, 3.0) + w * 2.3 + vec3(uSky, uSky * 0.7, uTime * 0.004);
+  vec3 p = q * vec3(3.0, 5.2, 3.0) + w * 2.3 + vec3(uSky, uSky * 0.7, uTime * 0.012);
   float n = vn3(p) * 0.5 + vn3(p * 2.1 + 5.0) * 0.27 + vn3(p * 4.3 + 9.0) * 0.15;
   if (fine > 0.0) n += (vn3(p * 9.0) - 0.5) * 0.14 * fine + (vn3(p * 21.0) - 0.5) * 0.09 * fine;
   float belt = 0.07 * cos(lat * 9.0) - 0.05 * smoothstep(0.35, 0.5, abs(lat)) * smoothstep(0.7, 0.55, abs(lat));
