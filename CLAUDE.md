@@ -7,9 +7,10 @@ Download page: https://github.com/gavrielhain/living-world/releases/tag/latest
 The APK itself: https://github.com/gavrielhain/living-world/releases/latest/download/LivingWorld.apk
 
 ## Exact next step
-1. Stage 1 (first cells) is in progress; the owner wrote "המשך, אבל תשפר כל מה שאתה חושב שלא 10 מ10". Left: art review rounds (new environments to at least 5 rounds, older ones below 10), writing review rounds, docs. See "Status".
-2. The owner changed the plan (2027-01-01): a real Android app instead of a website, and approved it ("אישור"). Built; waiting for the owner to install it once and to see one world update arrive inside the app.
-3. When stage 1 is finished: report, then stop until they write "המשך".
+1. The APK is published (2027-01-01, app 0.3.0.15) and stage 1 is reported. Waiting for the owner to install it on the A35.
+2. When the owner says it is installed: publish a second world version (new entry in `RELEASES`) and ask them to confirm that it arrived inside the app with the world intact. Only then is stage 0 done.
+3. Ask how smooth it is on the phone, and whether the art style is approved.
+4. Do not start stage 2 until they write "המשך".
 
 ## Who we build for, and how to talk
 - The owner does not write code and has only a phone (Samsung Galaxy A35, Android 16, Chrome). Never ask them to run commands.
@@ -101,11 +102,12 @@ Art scores and rounds: `docs/art/reviews.md`. Writing: `docs/writing/stage1-narr
 
 ### How it is checked
 - `npm test` (28 tests; run in groups, in parallel), `npm run build`.
-- `node tools/e2e.cjs <dir>`: 26 checks of the page with a stand-in shell.
+- `node tools/e2e.cjs <dir>`: 27 checks of the page with a stand-in shell, including a slow phone.
 - `cd android && gradle testDebugUnitTest`: 9 tests of installing, trial and return of versions.
 - `tools/apk-test.mjs`, in the workflow: the real APK on a virtual phone. Nothing is published to `main`'s release unless it passes.
 
 ### Known problems and limits
+- The virtual phone downloads updates from a local stand-in server. The real release page was checked by hand (addresses, sizes, hashes, signature), not yet from inside the app.
 - Never run on a real Galaxy A35. Smoothness is unknown; ask the owner.
 - Skipping 100 million years took about 3 s on the build machine, not measured on the phone (target: under 20 s).
 - Uninstalling the app, or "clear data" in Android's settings, deletes the worlds; the backup button saves a file.
