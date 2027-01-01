@@ -152,7 +152,7 @@ export function chronicleBody(list: Entry[], width: number, startYearsAgo: numbe
     const when = yearsAgo(Math.round(startYearsAgo - e.tick / TICKS_YEAR));
     const kids: Node[] = when === last ? [] : [text(when, 'soft')];
     last = when;
-    const row = el('div', `tale${e.kind === 'era' ? ' chapter' : ''}`, e.title ? text(e.title, 'title', width - 8) : null, text(e.kind === 'era' ? `${e.text.split('\n')[0]} …` : e.text, 'body', width - 8));
+    const row = el('div', `tale${e.kind === 'era' ? ' chapter' : ''}`, e.title ? text(e.title, 'title', width - 8) : null, text(e.kind === 'era' ? e.text.split('\n')[0]! : e.text, 'body', width - 8));
     row.addEventListener('click', () => open(e));
     return [...kids, row];
   });

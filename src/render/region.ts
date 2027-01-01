@@ -206,8 +206,10 @@ export class RegionView {
   }
 
   destroy(): void {
-    const textures = this.layers.map(({ pass }) => (pass.mesh.shader as unknown as { resources: { uTex: { destroy(): void } } }).resources.uTex);
+    const shaders = this.layers.map(({ pass }) => pass.mesh.shader as unknown as { destroy(): void; resources: { uTex: { destroy(): void } } });
+    const textures = shaders.map((s) => s.resources.uTex);
     this.root.destroy({ children: true });
+    for (const s of shaders) s.destroy(); // let go of the texture first, then free it
     for (const t of textures) t.destroy();
   }
 }

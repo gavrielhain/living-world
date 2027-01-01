@@ -282,7 +282,9 @@ export class Teller {
     for (const shape of this.order(k === 'empty' ? ['F', 'FF'] : k === 'quiet' ? ['F', 'FT', 'FF', 'NF', 'FN', 'NFT', 'FFT', 'FNT'] : ['F', 'FT', 'LF', 'LFT', 'NF', 'FTT', 'FN', 'LFN'], k)) {
       const said: number[] = [];
       const parts: string[] = [];
-      for (const s of shape) {
+      for (const [i, s] of [...shape].entries()) {
+        // it is read over a living picture, so it stays short: once the point is made, stop
+        if (shape.indexOf('F') < i && parts.join(' ').length > 72) return this.finish(`${k}:${shape}`, said, parts);
         const line = s === 'F' ? this.pick(`m/${k}`, MOMENT[k], tags, fill, said, 20) : s === 'T' ? this.pick(`mt/${k}`, MOMENT_TURN[k] ?? [], tags, fill, said, 20)
           : s === 'L' ? this.pick('l', LEADS.filter((q) => q.startsWith(`#${m.place.band}|`)), tags, fill, said, 25) : this.pick('n', SENSES.filter((q) => q.startsWith(`#${m.place.band}|`)), tags, fill, said, 25);
         if (!line) break;

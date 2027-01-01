@@ -50,7 +50,7 @@ function makeStone(env: Env, s: Style, seed: number, c: number, j: number, cw: n
   const q = y / PORE_H;
   // sand lies in heaps with open water above; clay plates fill the dark loosely everywhere
   const heap = 0.34 + 0.34 * pn(x, 40, 260, seed + 3);
-  const there = env === 'shoal' ? (q > heap ? 0.94 : q > heap - 0.16 ? 0.3 : 0.05) : 0.42 + 0.4 * smooth(0.3, 1, q);
+  const there = env === 'shoal' ? (q > heap ? 0.94 : q > heap - 0.16 ? 0.3 : 0.05) : 0.56 + 0.36 * smooth(0.2, 0.9, q);
   if (h(3) > there) return null;
   const r = cw * lerp(s.r[0], s.r[1], h(4)) * (env === 'shoal' && q < heap - 0.02 ? 0.55 : 1);
   const flat = lerp(s.flat[0], s.flat[1], h(5));
@@ -110,7 +110,7 @@ export function placeSolid(env: Env, seed: number, x: number, y: number): boolea
 const LX = -0.56, LY = -0.83;
 const SANDS = [
   // ramp, base shade, glassy
-  [R.haze, 4.3, 1], [R.ochre, 4, 0], [R.ice, 4.2, 1], [R.basalt, 3, 0], [R.haze, 3.7, 1], [R.coral, 3.5, 0], [R.leaf, 3.4, 1], [R.stone, 3.7, 0],
+  [R.haze, 4.3, 1], [R.ochre, 4.2, 0], [R.ochre, 4.5, 1], [R.ice, 4.2, 1], [R.haze, 3.9, 0], [R.ochre, 4, 0], [R.basalt, 3.5, 0], [R.haze, 4, 1], [R.coral, 3.6, 0], [R.ochre, 4.3, 1], [R.leaf, 3.5, 1], [R.stone, 3.9, 0],
 ] as const;
 const CLAYS = [[R.basalt, 2.9, 0], [R.abyss, 3.1, 0], [R.violet, 2.5, 0], [R.stone, 2.8, 0], [R.basalt, 2.4, 0]] as const;
 
@@ -162,16 +162,31 @@ function paintStones(env: Env, seed0: number, i: number, w: number, h: number, o
       if (hit.e < px * 1.1) v = lit > 0.25 ? Math.max(v, base + 2.3) : Math.min(v, 1.1 + lit * 0.3);
       if (glass && front && hit.dx * LX + hit.dy * LY > st.r * 0.28 && hit.e - bevel < px * 2.6 && hash2(st.id, 9, seed) > 0.35) v = 7;
       if (hit.shade > 0) v -= hit.shade * 2.1;
+      if (sand && !s.haze) {
+        // sand throws warm light back up at the undersides, so no face is ever dead black
+        const low = clamp(-lit, 0, 1);
+        if (!front && low > 0.2) { v = Math.max(v, 1.5 + low * 0.9 + (pn(wx, wy, 7, seed + 9) - 0.5) * 1.2); if (low * 0.8 > by) ramp = glass ? r0 : R.haze; }
+        // thin bands: the stone was mud once, and mud comes in layers
+        if (front && !glass) {
+          const t = hash2(st.id, 6, seed) * 3.1416, band = Math.sin((hit.dx * Math.cos(t) + hit.dy * Math.sin(t)) * 0.42 + pn(wx, wy, 34, seed + 11) * 7 + st.id);
+          v += band > 0.55 ? 0.6 : band < -0.72 ? -0.7 : 0;
+        }
+        // light gathers inside clear grains, low on the side away from the sun
+        if (front && glass) { const q = Math.hypot(hit.dx + LX * st.r * 0.3, hit.dy + LY * st.r * 0.26) / st.r; if (q < 0.3) v += (0.3 - q) * 7; }
+      }
+      if (!sand && !s.haze && !front && lit < -0.2 && by < 0.5) ramp = R.violet; // cold glow of the dark under each plate
       // what lives here coats the upper faces
       const film = alive > 0 && !s.haze && ny < 0.25 && hit.e < (sand ? 3.4 : 2.6) + 5 * pn(wx, wy, 13, seed + 44) && pn(wx, wy, 52, seed + 45) > 0.98 - alive * 0.5;
       if (film) {
-        ramp = pn(wx, wy, 110, seed + 46) > 0.5 ? R.mint : R.coral;
+        ramp = pn(wx, wy, 110, seed + 46) > 0.5 ? (sand ? R.mint : R.ochre) : sand ? R.coral : pn(wx, wy, 70, seed + 47) > 0.5 ? R.mint : R.coral;
         v = 2.5 + clamp(lit, -0.4, 1) * 2 + (pn(wx, wy, 2.6, seed) > 0.66 ? 1.2 : 0) + (hit.e < px * 1.1 ? 1 : 0);
       }
       if (s.haze) { // farther stones dissolve into the water colour
         const target = sand ? (s.haze > 0.8 ? 4.1 : 3.7) : s.haze > 0.8 ? 1.25 : 1.6;
         v = lerp(v, target, sand ? 0.5 + s.haze * 0.32 : 0.42 + s.haze * 0.3);
         if (by < s.haze * (sand ? 1.1 : 1.3)) ramp = sand ? (s.haze > 0.8 ? R.lagoon : R.abyss) : R.abyss;
+        // faint colonies on far plates, like windows of a town at night
+        if (!sand && alive > 0.2 && hit.e < 3 && lit > 0 && s.haze < 0.9 && pn(wx, wy, 40, seed + 48) > 0.62 && pn(wx, wy, 3, seed + 49) > 0.6) { ramp = pn(wx, wy, 90, seed + 50) > 0.5 ? R.lagoon : R.violet; v = 4.2; }
         up *= 0.5;
       }
       b.set(x, y, ramp, clamp(v, 0, 7), 0, clamp(up, 0, 1));

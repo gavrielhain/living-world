@@ -546,7 +546,7 @@ function frame(now: number): void {
     const day = Math.floor(tick / TICKS_PER_DAY);
     const year = Math.floor(day / DAYS_PER_YEAR);
     when.set(yearsAgo(state.startYearsAgo - year));
-    if (now2.years || skipping) { sub.set(`עברו ${years(Math.max(1, year))} מאז תחילת העולם`); } else {
+    if (now2.years || skipping) { sub.set(`אחרי ${years(Math.max(1, year))}`); } else {
     const z = director.view.z;
     const local = z > 0.8 ? ` · ${partOfDay(director.hour(tick))}` : '';
     sub.set(`${year < 9999 ? `שנה ${groupDigits(year + 1)} · ` : ''}יום ${(day % DAYS_PER_YEAR) + 1}${local}`); }
