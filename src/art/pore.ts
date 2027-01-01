@@ -83,6 +83,37 @@ function hotSpots(seed: number, i: number): Vent[] {
 /** The scene repeats sideways; picks the copy of x closest to where we look. */
 export const nearTo = (c: number) => (x: number): number => x - Math.round((x - c) / PORE_W) * PORE_W;
 
+/** Broken stone: flat plates at different tilts, with a crack between neighbours. Repeats sideways like everything here. */
+interface Plate { lift: number; crack: number; tone: number }
+function plateAt(wx: number, wy: number, size: number, seed: number): Plate {
+  const n = Math.round(PORE_W / size), c = PORE_W / n;
+  const bx = pn(wx, wy, 15, seed + 1) - 0.5, by = pn(wx, wy, 15, seed + 2) - 0.5; // edges are never ruler-straight
+  const X = wx + bx * size * 0.55, Y = wy + by * size * 0.55;
+  const gx = Math.floor(X / c), gy = Math.floor(Y / c);
+  let d1 = 1e9, d2 = 1e9, id = 0, px = 0, py = 0;
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const a = (((gx + i) % n) + n) % n, b = gy + j;
+    const qx = (gx + i + 0.15 + 0.7 * hash2(a, b, seed)) * c - X, qy = (b + 0.15 + 0.7 * hash2(a, b, seed + 1)) * c - Y;
+    const d = Math.hypot(qx, qy * 1.25);
+    if (d < d1) { d2 = d1; d1 = d; id = a * 131 + b; px = qx; py = qy; } else if (d < d2) d2 = d;
+  }
+  const t = hash2(id, 5, seed) * 6.283, k = 0.16 + 0.3 * hash2(id, 6, seed);
+  return { lift: (px * Math.cos(t) + py * Math.sin(t)) * k + hash2(id, 7, seed) * 2.4, crack: d2 - d1, tone: hash2(id, 8, seed) - 0.5 };
+}
+/** Little round holes where gas once bubbled out of the stone: depth 0..1, and how far we are from the rim. */
+function pitAt(wx: number, wy: number, seed: number): number {
+  const n = Math.round(PORE_W / 23), c = PORE_W / n;
+  const gx = Math.floor(wx / c), gy = Math.floor(wy / c);
+  let best = 9;
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const a = (((gx + i) % n) + n) % n, b = gy + j;
+    if (hash2(a, b, seed + 9) < 0.45) continue;
+    const qx = (gx + i + 0.2 + 0.6 * hash2(a, b, seed + 10)) * c - wx, qy = (b + 0.2 + 0.6 * hash2(a, b, seed + 11)) * c - wy;
+    best = Math.min(best, Math.hypot(qx, qy * 1.2) / (1.3 + 3.1 * hash2(a, b, seed + 12) ** 2));
+  }
+  return best;
+}
+
 /** Paint one foam layer. (ox, oy) is the world position of pixel (0,0) and k the magnification. */
 function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, oy: number, k: number, alive: number): { b: Bitmap; vents: Vent[] } {
   const mats = 0.42 + (1 - alive) * 0.6;
@@ -101,7 +132,11 @@ function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, o
       const idx = y * w + x;
       const round = Math.sqrt(1 - (1 - e) * (1 - e));
       const lumps = (Math.abs(pn(wx, wy, 21, seed + 7) - 0.5) * -15 + (knob - 0.5) * 9 + (pn(wx, wy, 4, seed + 8) - 0.5) * 1.5) * Math.min(1, th / 20);
-      rel.z[idx] = (round * th * 0.9 + lumps) * k;
+      if (i === 2) {
+        const big = plateAt(wx, wy, 27, seed + 60), small = plateAt(wx, wy, 11, seed + 70), pit = pitAt(wx, wy, seed + 80);
+        const inside = Math.min(1, th / 20) * clamp(e * 3, 0, 1);
+        rel.z[idx] = (round * th * 0.9 + (knob - 0.5) * 7 + (big.lift * 1.5 + small.lift * 0.55 - (big.crack < 1.3 ? 1.6 : 0) - (pit < 1 ? 2.6 * (1 - pit * pit) : 0)) * inside) * k;
+      } else rel.z[idx] = (round * th * 0.9 + lumps) * k;
       rel.tone[idx] = e;
       rel.mat[idx] = room.id & 255;
     }
@@ -115,9 +150,17 @@ function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, o
     let ramp: number = f.ramp;
     let s = f.lo + light * f.range + (pn(wx, wy, 5, seed + 21) + pn(wx, wy, 11, seed + 22) - 1) * (i === 2 ? 0.8 : 0.3);
     if (i < 2) return [ramp, crease > 0.3 ? f.lo - 0.8 : s];
-    // pyrite seams
-    const vein = Math.abs(pn(wx, wy, 24, seed + 40) - 0.5);
-    if (vein < 0.018 && e > 0.3) { ramp = R.ochre; s = 2.6 + light * 3.4; }
+    const big = plateAt(wx, wy, 27, seed + 60), small = plateAt(wx, wy, 11, seed + 70), pit = pitAt(wx, wy, seed + 80);
+    s = f.lo + light * f.range * 1.06 + big.tone * 0.7 + small.tone * 0.45 + (k > 1 && noise2(x * 0.5, y * 0.5, seed) > 0.8 ? 0.45 : 0);
+    if (e > 0.12) {
+      const line = k > 1 ? 0.62 : 0.5; // cracks stay one or two pixels wide at any magnification
+      if (big.crack < line * 1.5) s = Math.min(s, 1.1); else if (big.crack < line * 2.9 && light > 0.45) s += 0.9;
+      else if (k > 1 && small.crack < line * 0.8) s -= 0.9;
+      if (pit < 0.82) s = Math.min(s, 0.9); else if (pit < 1.3 && light > 0.35) s += 0.8;
+    }
+    // pyrite fills some of the cracks
+    const vein = pn(wx, wy, 60, seed + 40) > 0.56 && big.crack < 1.15 ? 0 : 1;
+    if (vein < 0.5 && e > 0.3) { ramp = R.ochre; s = 2.4 + light * 3.2 + (hash2(Math.round(wx * 2), Math.round(wy * 2), seed) > 0.86 ? 2 : 0); }
     // living film along the inner lip of the walls
     const film = e < 0.2 + 0.22 * pn(wx, wy, 11, seed + 44) && pn(wx, wy, 45, seed + 45) > mats;
     if (film) {

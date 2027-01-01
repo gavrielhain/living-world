@@ -118,6 +118,9 @@ export class Director {
     for (let i = 0; i < c.lat.length; i++) { if (sea && c.elev[i]! >= 0) continue; const q = Math.sin(lat) * Math.sin(c.lat[i]!) + Math.cos(lat) * Math.cos(c.lat[i]!) * Math.cos(lon - c.lon[i]!); if (q > d) { d = q; best = i; } }
     return best;
   }
+  ventAt(cell: number): number {
+    return this.ventOf.get(cell) ?? -1;
+  }
   private spotAt(cell: number): Spot | undefined {
     const c = this.cells!;
     if (!(cell >= 0 && cell < c.lat.length)) return undefined;
@@ -178,7 +181,7 @@ export class Director {
       this.loading = this.loading.replace(key + ';', '');
       const view = new RegionView(this.gpu, this.atlas, s, this.w, this.h);
       this[kind] = view;
-      if (env !== 'vent' || kind === 'field') view.mood[1] = ice > 0.5 ? 1 : 0;
+      if (kind === 'field') view.mood[1] = ice > 0.5 ? 1 : 0;
       if (env === 'deep') view.mood[2] = spot.dim;
       if (kind === 'field' && !this.view.fy) {
         // open on the tallest chimney

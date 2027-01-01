@@ -60,10 +60,19 @@ void main() {
   float s = (mixv < 0.5 ? mix(5.4, 2.9, smoothstep(0.0, 0.44, qq)) : mix(3.7, 1.7, smoothstep(0.42, 0.9, qq)));
   s = floor(s * 3.0 + 0.5) / 3.0 - (1.0 - uSun) * mix(2.6, 0.6, q);
   float ramp = bayer(ivec2(w)) < mixv ? 1.0 : 2.0;
+  if (uMood.x > 2.5) { // veils of cold light, made by things too small to see
+    float bend = vn(vec2(w.y * 0.011 - uTime * 0.02, 3.0 + w.x * 0.002)) + 0.4 * vn(vec2(w.y * 0.034 + uTime * 0.03, 8.0));
+    float veil = 1.0 - abs(vn(vec2(w.x * 0.0066 + bend * 1.25 + uTime * 0.004, w.y * 0.0016)) - 0.5) * 5.2;
+    veil *= (0.4 + 0.75 * smoothstep(0.25, 0.8, vn(vec2(w.y * 0.012 + 4.0, w.x * 0.006 + uTime * 0.02)))) * (1.0 - uMood.z * 0.9);
+    veil *= 0.55 + 0.45 * vn(vec2(w.x * 0.05 + uTime * 0.05, w.y * 0.006));
+    if (veil > 0.16) { if (bayer(ivec2(w)) < veil * 1.1) ramp = 9.0; s += veil * 1.2; }
+    float spark = vn(w * 0.91 + 17.0); if (veil > 0.3 && spark > 0.965) { ramp = 10.0; s = 4.0 + 2.0 * sin(uTime * 1.3 + w.x); }
+  }
   // surface seen from below: a trembling skin of hazy light
   float wave = sin(w.x * 0.05 + uTime * 0.9) * 2.0 + sin(w.x * 0.021 - uTime * 0.55) * 3.0 + vn(vec2(w.x * 0.12, uTime * 0.7)) * 5.0;
+  bool under = uMood.y > 0.5 && (open || uMood.x > 2.5);
   float d = !open ? 99.0 : w.y - 22.0 - wave * (1.0 - uMood.y);
-  if (open && uMood.y > 0.5) { // a ceiling of ice: hanging keels, green light leaking through the thin places
+  if (under) { // a ceiling of ice: hanging keels, green light leaking through the thin places
     vec2 c = vec2(w.x * 0.018, 3.0);
     float keel = 26.0 + 62.0 * vn(c) * vn(c * 2.7 + 4.0) + 10.0 * vn(vec2(w.x * 0.11, 8.0));
     float e = keel - w.y;
@@ -106,6 +115,9 @@ void main() {
     float high = 1.0 - smoothstep(0.35, 1.0, w.y / uSize.y) * 0.55;
     s += step(0.2, c) * (c > 0.4 ? 1.7 : 0.9) * smoothstep(0.12, 0.55, up) * high * uSun * (1.0 - uDepth);
   }
+  // living films (mint and coral) pass a slow pulse of light from one end to the other
+  float rp = floor(t.r * 255.0 + 0.5);
+  if (rp == 8.0 || rp == 7.0) s += 0.9 * step(0.86, sin(w.x * 0.045 + w.y * 0.06 + 2.0 * vn(w * 0.03) - uTime * 0.9)) * (1.0 - uDepth);
   o = px(t.r * 255.0, s, t.b, uDepth);
 }`;
 
@@ -364,7 +376,7 @@ void main() {
     float snow = ice * 0.9 + grain * 0.24 + smoothstep(0.55, 0.95, alt) * smoothstep(14.0, -6.0, temp) * 0.6;
     if (snow > 0.46) { ramp = 10.0; s = 5.35 - relief * 3.0 + (vn3(d * min(uR * 0.09, 260.0)) - 0.5) * 1.6; }
   }
-  float warm = 0.0;
+  float warm = 0.0, storm = 0.0, alive = sea ? cl.a : 0.0;
   // volcanoes and vents
   for (int i = 0; i < 56; i++) {
     vec4 v = uSpots[i];
@@ -402,7 +414,7 @@ void main() {
       float side = (c - cloudAt(normalize(d - E * 0.02 + Nn * 0.02), wet, fine)) * 9.0;
       float cr = b < smoothstep(0.02, 0.3, oxy) ? 10.0 : 11.0;
       ramp = cr; s = clamp(floor(4.5 + k * 1.9 + side + (b - 0.5) * 0.45), 3.0, 7.0); if (k < 0.1) s = 4.0;
-      warm *= 0.25;
+      warm *= 0.25; storm = k; alive = 0.0;
     }
   }
   // daylight: the terminator, and a warm band where the sun is low
@@ -410,10 +422,31 @@ void main() {
   float light = smoothstep(-0.16, 0.4, day);
   float dusk = smoothstep(-0.2, 0.0, day) * (1.0 - smoothstep(0.02, 0.3, day));
   float flatten = uMorph * 0.5;
-  float drop = (1.0 - light) * mix(4.4, 2.5, uMorph);
+  float drop = (1.0 - light) * mix(3.3, 2.5, uMorph);
   s = s - drop * (1.0 - warm * 0.9);
   if (dusk > 0.25 + b * 0.75 && ramp != 3.0) { ramp = 11.0; s = min(s + 0.35, 5.0); }
   if (light < 0.35 + b * 0.25 && warm < 0.2) { if (ramp != 10.0) ramp = 1.0; s = max(s, 0.55) + uMorph * 0.9; }
+  if (light < 0.4) {
+    // crowded water glimmers in the dark wherever a wave stirs it
+    if (alive > 0.35 && ice < 0.3) {
+      float stir = vn3(d * 52.0 + vec3(uTime * 0.05, 0.0, uTime * 0.03)) * 0.55 + vn3(d * 17.0 - uTime * 0.02) * 0.45;
+      float gl = (alive - 0.35) * 0.9 + stir - 0.86;
+      if (gl > 0.0) { ramp = b < gl * 7.0 ? 8.0 : ramp; s = max(s, 1.5 + gl * 11.0); }
+      if (gl > 0.06 && h21(fp + floor(uTime * 1.5 + h21(fp) * 9.0)) > 0.985) { ramp = 8.0; s = 6.4; }
+    }
+    // thunder inside the thick clouds
+    if (storm > 0.12) {
+      vec3 cell = floor(d * 9.0); float id = h21(cell.xy * 3.1 + cell.z * 17.0);
+      float beat = uTime * 0.55 + id * 31.0, when = fract(beat);
+      if (h21(vec2(id * 91.0, floor(beat))) > 0.72 && when < 0.16 && fract(when * 19.0) < 0.62) {
+        vec3 c0 = (cell + 0.38 + 0.24 * vec3(h21(vec2(id, floor(beat) + 1.0)), h21(vec2(id, floor(beat) + 2.0)), h21(vec2(id, floor(beat) + 3.0)))) / 9.0;
+        float reach = 1.0 - length(d - c0) / 0.04 + (vn3(d * 40.0) - 0.5) * 0.5;
+        float fork = uR > 260.0 ? abs(vn3(d * 48.0 + id * 9.0) - 0.5) * uR : 99.0; // from close by, the bolt itself
+        if (reach > 0.1 && fork < 2.2) { ramp = 10.0; s = 7.0; }
+        else if (reach > 0.05 + b * 0.45) { ramp = reach > 0.6 && uR < 260.0 ? 10.0 : 9.0; s = (uR > 260.0 ? 1.8 : 3.2) + reach * 4.0; }
+      }
+    }
+  }
   // sun glitter on open water
   if (sea && ice < 0.3 && uMorph < 0.9 && uSunView.z > -0.1) {
     vec2 q = (gl_FragCoord.xy - uCenter) / uR; q.y = -q.y;

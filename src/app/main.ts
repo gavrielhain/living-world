@@ -163,6 +163,7 @@ async function createWorld(seed: string): Promise<void> {
     if (store) await store.addWorld(m, { id: m.id, ...r.terrain }, await snapshot());
     void askSim<Roster>({ type: 'roster' }).then(async ({ list }) => {
       const c = await askSim<StrainCard>({ type: 'strain', id: list[0]!.strain.id });
+      if (skipping || tick > 9000) return; // the player is already somewhere else in time
       toast(`תאים ראשונים נולדו בים, ב${c.home.name || 'מים'}.`, { label: 'קחו אותי אליהם', onTap: () => director.flyTo(r.cells.lat[c.home.cell]!, r.cells.lon[c.home.cell]!, 4) }, 14000);
     });
   } catch (e) { console.error(e); toast('לא הצלחתי ליצור את העולם. אפשר לנסות שוב.'); } finally { v.done(); }
@@ -231,6 +232,7 @@ async function skip(ys: number): Promise<void> {
   flushTicks();
   hush();
   if (ys >= 1000 && director.goal > 2) director.goal = 1;
+  toastBox?.remove();
   const line = new Text('', 'body', TEXT_W, true), when = new Text('', 'title', TEXT_W, true), fill = el('div');
   const from = tick;
   const draw = (p: number, y: number): void => { fill.style.width = `${Math.round(p * 148)}px`; when.set(yearsAgo(Math.round(state!.startYearsAgo - from / TICKS_YEAR - y))); line.set(y < 1 ? 'הימים עוברים' : `עברו ${years(Math.max(1, Math.round(y)))}`); };
@@ -607,5 +609,5 @@ async function main(): Promise<void> {
 }
 
 // a small handle for the automatic tests
-Object.assign(window, { lw: { get director() { return director; }, get tick() { return tick; }, get state() { return state; }, stats, saveNow, icon, skip, cellSheet, strainSheet, setSpeed, life: () => ({ kept: [...kept.keys()], chronicle: chronicle.length, speed }), home: async () => { const r = await askSim<Roster>({ type: 'roster' }); const c = (await askSim<StrainCard>({ type: 'strain', id: r.list[0]!.strain.id })).home.cell; return { lat: cellMap!.lat[c]!, lon: cellMap!.lon[c]! }; } } });
+Object.assign(window, { lw: { get director() { return director; }, get tick() { return tick; }, get state() { return state; }, stats, saveNow, icon, skip, askSim, get cells() { return cellMap; }, cellSheet, strainSheet, setSpeed, life: () => ({ kept: [...kept.keys()], chronicle: chronicle.length, speed }), home: async () => { const r = await askSim<Roster>({ type: 'roster' }); const c = (await askSim<StrainCard>({ type: 'strain', id: r.list[0]!.strain.id })).home.cell; return { lat: cellMap!.lat[c]!, lon: cellMap!.lon[c]! }; } } });
 main().catch((e) => { console.error(e); window.dispatchEvent(new Event('error')); });

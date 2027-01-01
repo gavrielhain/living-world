@@ -142,6 +142,7 @@ export class RegionView {
       }
     };
     if (this.scene.env === 'deep') {
+      if (this.scene.kind === 'field') add(2, 0.9);
       // no sun and no fire: the cells themselves are the lamps
       const [lx, ly] = this.layerCam(2, cam);
       for (const e of extras) {
@@ -170,7 +171,7 @@ export class RegionView {
       const cyc = Math.floor(time * 0.11 + i / n + v.x * 0.01);
       const a = noise2(i * 3.1, cyc * 1.7, 5) - 0.5;
       const [px, py] = place(v.x + (a * 34 * p + Math.sin(time * 1.3 + i * 2 + p * 6) * 4 * p) * k, v.y - p * (46 + 30 * noise2(i, cyc, 8)) * k);
-      const name = i % 3 === 0 ? `bubble/${Math.min(3, (i % 4) + (k > 1 ? 1 : 0))}` : `mote/${i % 3 === 1 ? 7 : 8}`;
+      const name = i % 3 === 0 && this.scene.env !== 'deep' ? `bubble/${Math.min(3, (i % 4) + (k > 1 ? 1 : 0))}` : `mote/${i % 3 === 1 ? 7 : 8}`;
       b.add(this.atlas.get(name)!, px, py, 1, smooth(0.6, 1, p) * 0.9, -p * 2.5, 1, depth);
     }
   }

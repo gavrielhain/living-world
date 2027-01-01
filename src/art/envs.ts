@@ -337,14 +337,14 @@ const wall = rng.range(0, W); // one tall stand of basalt gives the place a land
     columns(rel, rng, wall + rng.range(300, 520), H - 112, 150, rng.range(60, 130), 24, 40);
     // pebbles gather in front of the big stones
     for (let i = 0; i < 150; i++) { const q = big[i % big.length]!, x = q.x + rng.gauss() * q.r * 1.7, y = clamp(q.y + rng.range(-2, 26), H - 200, H - 8), r = rng.range(1.6, 6.5); rel.lump(x, y, r * 1.2, r * 0.8, 2 + ((y - H + 212) / 212) * 96 + 4, r * 0.8, MAT.rock, 0.12, rng.int(1, 1e6), rng.range(-0.3, 0.7)); }
-    const warmSand = (x: number, y: number): boolean => loopFbm(x, y, 0.008, 0.02, seed + 8, 2, W) > 0.47;
+    const warmSand = (x: number, y: number): boolean => loopFbm(x, y, 0.008, 0.02, seed + 8, 2, W) + (BAYER4[(y & 3) * 4 + (x & 3)]! - 0.5) * 0.09 > 0.47;
     const b = rel.shade((x, y, m, l, u, c, t) => {
       const by = BAYER4[(y & 3) * 4 + (x & 3)]!;
       if (m === MAT.sand) {
         let ramp: number = warmSand(x, y) ? R.ochre : R.haze;
         let s = (ramp === R.ochre ? 3.9 : 3.3) + l * 1.7 + t * 0.5 + (noise2(x * 0.9, y * 0.9, seed) > 0.8 ? 0.8 : 0) - (noise2(x * 0.7 + 9, y * 0.7, seed) > 0.86 ? 1 : 0);
         if (l < 0.3 && by < 0.5) { ramp = R.violet; s = Math.min(s, 3); } // cool shade in the troughs
-        if (c > 0) s = Math.min(s, 1.6);
+        if (c > 0) s -= 0.5;
         // wrinkled films of living slime over quiet sand
         const mat = loopFbm(x, y * 2, 0.02, 0.022, seed + 9, 3, W);
         if (alive > 0 && mat > 0.84 - alive * 0.19) { const edge = mat < 0.852 - alive * 0.19; ramp = R.mint; s = edge ? 5.2 : 2.2 + l * 2 + (Math.sin(x * 0.35 + Math.sin(y * 0.5 + x * 0.05) * 3) > 0.5 ? 0.9 : 0); }
@@ -386,9 +386,13 @@ function pillows(rel: Relief, rng: Rng, x0: number, base: number, width: number,
 function paintDeep(seed: number, alive: number): PaintedScene {
   const rng = Rng.from('deep' + seed);
   const layers: SceneLayer[] = [];
+  const glows: PaintedScene['layers'][number]['vents'] = [];
   const sizes: [number, number, number, number, number][] = [[512, 520, 0.35, 0.8, 9], [640, 600, 0.62, 0.45, 15]];
   sizes.forEach(([w, h, parallax, depth, size], i) => {
     const rel = new Relief(w, h);
+    // an old fault: a cliff of stacked lava that loses itself in the dark above
+    const cliff = rng.range(0.1, 0.9) * w, tall = i ? 330 : 400;
+    for (let step = 0, y = h - 84; step < 9; step++) { const k = step / 9; pillows(rel, rng, cliff + rng.range(-16, 16) * (1 + k), y, (i ? 210 : 180) * (1 - k * 0.72), 64, size * 1.05); y -= tall / 9; }
     for (let x = rng.range(20, 110); x < w - 20; x += rng.range(120, 240)) pillows(rel, rng, x, h - 84, rng.range(70, 190), rng.range(30, i ? 150 : 190), size);
     floorLumps(rel, rng, h - 96, h, 22, 32, 0, MAT.floor);
     const mud = (x: number, y: number, u: number): boolean => u > 0.3 && loopFbm(x, y, 0.05, 0.07, seed + 3, 2, w) > 0.42;
@@ -400,6 +404,8 @@ function paintDeep(seed: number, alive: number): PaintedScene {
     for (let i = 0; i < n; i++) pillows(rel, rng, ((i + rng.range(0.25, 0.75)) / n) * W, H - 96 + rng.range(-8, 20), i === 0 ? rng.range(280, 340) : rng.range(170, 260), i === 0 ? rng.range(240, 320) : rng.range(60, 150), rng.range(19, 25));
     sandFloor(rel, H - 150, seed + 51, 0.42);
     for (let i = 0; i < 9; i++) pillows(rel, rng, rng.range(0, W), H - rng.range(14, 90), rng.range(34, 90), rng.range(8, 26), rng.range(12, 22));
+    const mats = Array.from({ length: Math.round(alive * 9) }, (_, i) => ({ x: ((i + rng.range(0.15, 0.85)) / (alive * 9)) * W, y: H - rng.range(26, 138), r: rng.range(13, 40), ramp: i % 3 ? R.ochre : R.violet, rim: i % 3 ? R.ember : R.coral }));
+    glows.push(...mats.filter((q) => q.r > 22).map((q) => ({ x: q.x, y: q.y, r: 3.5, power: 0.55 * alive, kind: 'shimmer' as const })));
     const b = rel.shade((x, y, m, l, u, c, t) => {
       const by = BAYER4[(y & 3) * 4 + (x & 3)]!;
       let ramp: number = R.basalt;
@@ -412,14 +418,31 @@ function paintDeep(seed: number, alive: number): PaintedScene {
       }
       // pale mud settles on everything that faces up
       const mud = clamp(u, 0, 0.8) + loopFbm(x, y, 0.04, 0.06, seed + 6, 3, W) * 0.6 + (m === MAT.sand ? 9 : -0.3);
-      if (mud > 0.74) { ramp = m === MAT.sand && l < 0.45 && by < 0.6 ? R.violet : R.stone; s = (m === MAT.sand ? 1.7 + smooth(H - 150, H, y) * 0.9 : 2.1) + l * 1.9 + (noise2(x * 0.6, y * 0.6, seed) > 0.72 ? 0.7 : 0) - (noise2(x * 0.5, y * 0.9 + 7, seed) > 0.78 ? 0.8 : 0); if (mud < 0.77) s -= 0.9; }
-      // in the dark, whatever lives here lives on iron and crumbs: rusty tufts
-      const grow = loopFbm(x, y, 0.06, 0.08, seed + 31, 3, W) + clamp(u, 0, 0.5) * 0.3;
-      if (alive > 0 && grow > 0.98 - alive * 0.17 && c < 0.3) { ramp = noise2((x / W) * 7, y * 0.01, seed + 7) > 0.5 ? R.coral : R.ochre; s = 1.5 + l * 2.6 + (noise2(x * 0.8, y * 0.8, seed) > 0.62 ? 1 : 0); }
-      if (c > 0) s = Math.min(s, 1.2);
+      if (mud > 0.74) {
+        const soft = loopFbm(x, y * 2.2, 0.014, 0.02, seed + 17, 2, W) - 0.5; // slow dunes of ooze
+        ramp = m === MAT.sand && l + soft * 0.9 < 0.44 && by < 0.6 ? R.violet : R.stone;
+        s = (m === MAT.sand ? 1.5 + smooth(H - 150, H, y) * 1.1 : 2.1) + l * 1.9 + soft * 1.6;
+if (m === MAT.sand && noise2(x * 0.5, y * 0.5, seed + 23) > 0.9) s += 0.8; // pale grains
+        if (mud < 0.77) s -= 0.9;
+      }
+      // in the dark, whatever lives here lives on iron and crumbs: films that spread in rings from where they began
+      for (const q of mats) {
+        let dx = x - q.x;
+        dx -= Math.round(dx / W) * W;
+        const d = Math.hypot(dx, (y - q.y) * (m === MAT.sand ? 2.3 : 1.2)) / q.r + (fbm2(x * 0.07, y * 0.1, seed + q.r, 3) - 0.5) * 1.15;
+        if (d > 1.25 || c > 0.35) continue;
+        // thick in the middle, and only scattered tufts where it still grows outward
+        const tuft = noise2(x * 0.42, y * 0.62, seed + 41), thick = 1.25 - d;
+        if (thick < 0.95 && tuft + thick * 0.75 < 0.72 + by * 0.28) continue;
+        const ring = Math.abs(((d * 3.4) % 1) - 0.5);
+        ramp = q.ramp;
+        s = 1.3 + l * 2 + (tuft > 0.68 ? 1.5 : 0) + (ring > 0.4 ? 0.7 : 0) + clamp(0.5 - d, 0, 0.5) * 2.2;
+        if (tuft > 0.84 && d < 0.9) { ramp = q.rim; s = 4.3 + l; }
+      }
+      if (c > 0) s = m === MAT.sand ? s - 0.4 : Math.min(s, 1.2);
       return [ramp, s];
     }, []);
-    layers.push({ w: W, h: H, parallax: 1, depth: 0.08, pixels: b.pack(), vents: [] });
+    layers.push({ w: W, h: H, parallax: 1, depth: 0.08, pixels: b.pack(), vents: glows });
   }
   layers.push(front(seed, R.basalt));
   return { kind: 'field', env: 'deep', w: W, h: H, layers };
