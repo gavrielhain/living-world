@@ -18,6 +18,8 @@ export interface CellGenome {
   vesicles: number; // 1..5
   granules: number; // 2..9
   thick: number; // 0..1 membrane thickness
+  slime?: number; // 0..1 soft coat around the body
+  spore?: number; // 0..1 a sleeping seed inside
 }
 
 export const ANIMS = ['idle', 'move', 'eat', 'divide', 'sleep', 'fight', 'fear', 'die'] as const;
@@ -74,6 +76,7 @@ interface Pose {
   shiftU: number;
   shiftV: number;
   bend: number; // curve of the long axis
+  curl: number; // how far a limp tail hangs to one side
 }
 
 const TAU = Math.PI * 2;
@@ -87,7 +90,7 @@ function pose(g: CellGenome, anim: CellAnim, f: number): Pose {
   const b = 1 / Math.sqrt(g.elong);
   const base: Pose = {
     lobes: [{ u: 0, v: 0, a, b }], blend: 0.3, dent: 0, spikes: 1, tailAmp: 0.22, tailWaves: 1.15, tailPhase: p,
-    corePulse: 0.5 + 0.5 * s1, coreSplit: 0, dim: 0, rupture: 0, meal: -1, jitter: 0, shiftU: 0, shiftV: 0, bend: 0.13 + 0.05 * c1,
+    corePulse: 0.5 + 0.5 * s1, coreSplit: 0, dim: 0, rupture: 0, meal: -1, jitter: 0, shiftU: 0, shiftV: 0, bend: 0.13 + 0.05 * c1, curl: 0,
   };
   const one = base.lobes[0]!;
   switch (anim) {
@@ -95,6 +98,7 @@ function pose(g: CellGenome, anim: CellAnim, f: number): Pose {
       one.a *= 1 + 0.035 * s1;
       one.b *= 1 - 0.035 * s1;
       base.shiftV = 0.05 * c1;
+      base.curl = 0.22 * Math.sin(p * TAU - 0.9);
       break;
     case 'move': { // squash, then a long stretch forward on the power stroke
       const k = Math.sin(p * TAU) * 0.5 + 0.5;
@@ -144,8 +148,11 @@ function pose(g: CellGenome, anim: CellAnim, f: number): Pose {
       base.dim = -1.05;
       base.bend = 0.05;
       base.spikes = 0.35;
-      base.tailAmp = 0.05;
-      base.tailWaves = 0.7;
+      // the motor is off: the tail hangs, and the water moves it
+      base.tailAmp = 0.07;
+      base.tailWaves = 0.55;
+      base.curl = 0.95 + 0.2 * Math.sin(p * TAU - 1.1);
+      base.shiftV = 0.06 * Math.sin(p * TAU - 0.5);
       base.corePulse = 0.15 + 0.25 * (s1 * 0.5 + 0.5);
       break;
     case 'fight': { // coil back, then lunge with every hair standing
@@ -179,6 +186,7 @@ function pose(g: CellGenome, anim: CellAnim, f: number): Pose {
       base.dim = -1.9 * smooth(0.3, 1, p);
       base.corePulse = Math.max(0, 1 - p * 1.5);
       base.tailAmp = 0.16 * (1 - sag);
+      base.curl = 1.1 * sag;
       base.spikes = 1 - 0.8 * sag;
       base.shiftV = 0.35 * sag;
       break;
@@ -303,7 +311,11 @@ export function drawCell(g: CellGenome, anim: CellAnim, frame: number, heading: 
     for (let i = 0; i <= n; i++) {
       const t = i / n;
       const wave = Math.sin((t * P.tailWaves - P.tailPhase) * TAU + seedPhase + k * 1.3) * amp * Math.pow(t, 0.75);
-      pts.push(toPx(baseU + dirU * t * len * (1 - amp * 0.35), baseV + wave + spread * t));
+      const hang = P.curl * (k % 2 ? -1 : 1);
+      const th = hang * 1.9 * Math.pow(t, 1.35); // a relaxed tail bends more and more toward its tip
+      const reach = t * len * (1 - amp * 0.35);
+      const ru = hang ? (Math.sin(th) / (th || 1)) * reach : reach, rv = hang ? ((1 - Math.cos(th)) / (th || 1)) * reach : 0;
+      pts.push(toPx(baseU + dirU * ru, baseV + wave + rv + spread * t));
     }
     const w = hero ? 1.75 : tiny ? 0.55 : 0.95;
     drawLine(pts, w, hero ? 0.62 : 0.55, body, 5.6 + P.dim, 2.2 + P.dim * 0.5);
@@ -363,6 +375,24 @@ export function drawCell(g: CellGenome, anim: CellAnim, frame: number, heading: 
   const at = (x: number, y: number): number => D[clamp(y, 0, S - 1) * S + clamp(x, 0, S - 1)]!;
   const membrane = hero ? 1.6 + g.thick * 1.6 : 1.25;
   const inside = (x: number, y: number): boolean => at(x, y) > 0;
+
+  // the coat of slime: a soft see-through shell, brightest where the light enters it
+  const coat = (g.slime ?? 0) * (1 - P.rupture);
+  if (coat > 0.1) {
+    const wide = Math.max(1.6, rad * (0.07 + 0.17 * coat));
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const d = -D[y * S + x]!;
+        if (d <= 0) continue;
+        const edgeAt = wide * (0.86 + 0.28 * noise2(U[y * S + x]! * 3 + 7, V[y * S + x]! * 3 + f * 0.0, g.seed & 511) + 0.05 * Math.sin(f * TAU + U[y * S + x]! * 4));
+        if (d > edgeAt) continue;
+        const gx = at(x - 1, y) - at(x + 1, y), gy = at(x, y - 1) - at(x, y + 1);
+        const lit = (gx * LX + gy * LY) / (Math.hypot(gx, gy) || 1);
+        const rim = d > edgeAt - 1.05;
+        if (rim) { if (lit > -0.55 || ((x + y) & 1) === 0) bm.set(x, y, body, 3.4 + lit * 2.1 + P.dim); }
+        else if (BAYER4[(y & 3) * 4 + (x & 3)]! < 0.3 + 0.2 * lit) bm.set(x, y, body, 2.6 + lit + P.dim);
+      }
+  }
 
   // torn openings when dying
   const torn = (x: number, y: number): boolean => {
@@ -503,6 +533,14 @@ export function drawCell(g: CellGenome, anim: CellAnim, frame: number, heading: 
       if (i < g.vesicles) innerDot(u, v, hero ? 2.4 + s.q * 1.5 : 1.1, body, 3.2, 6.6);
       else innerDot(u, v, hero ? 1.1 + s.q * 0.5 : 0.4, R.ochre, 3.2, 6.2);
     });
+
+  // --- a sleeping seed: a small thick-walled room at the tail end, ready to be locked
+  if ((g.spore ?? 0) > 0.1 && !tiny && P.rupture < 0.6) {
+    const l = P.lobes[P.lobes.length - 1]!;
+    const r = rad * (0.13 + 0.07 * g.spore!);
+    innerDot(l.u - l.a * 0.52 + lag, l.v + 0.12, r + 1.2, R.basalt, 1, 2.4);
+    innerDot(l.u - l.a * 0.52 + lag, l.v + 0.12, r, R.ochre, 2.6, 6.8);
+  }
 
   // --- the core: a coiled thread of heredity
   const coil = (cu: number, cv: number, r: number, spin: number): void => {

@@ -3,8 +3,7 @@ import { ANIMS, FRAMES, cellBox, drawCell, firstCell, varyCell, type CellAnim } 
 import { Bitmap } from './art/bitmap';
 import { R, RAMPS, RAMP_NAMES } from './art/palette';
 import { fbm2, Rng } from './sim/rng';
-import { paintVentField } from './art/vent-field';
-import { paintHero, paintPore } from './art/pore';
+import { paintNear, paintScene, type Env } from './art/envs';
 import type { Extra } from './render/region';
 import { Gpu, Pass } from './render/gpu';
 import { Atlas } from './render/sprites';
@@ -14,6 +13,7 @@ import { Container } from 'pixi.js';
 import { PlanetView } from './render/planet';
 import { planetZoom } from './app/camera';
 import { World } from './sim/world';
+import { lookOf } from './art/look';
 import { drawLine, wrap } from './text/font';
 import { toDir } from './sim/grid';
 
@@ -83,11 +83,12 @@ const sheets: Record<string, (q: URLSearchParams) => void | Promise<void>> = {
     const t0 = performance.now();
     const kind = q.get('k') ?? 'field';
     const seed = Number(q.get('seed') ?? 1);
-    let scene = kind === 'field' ? paintVentField(seed) : paintPore(seed);
+    const env = (q.get('e') ?? 'vent') as Env, alive = Number(q.get('alive') ?? 1);
+    let scene = paintScene(kind === 'field' ? 'field' : 'pore', env, seed, alive);
     if (kind === 'hero') {
       const probe = new RegionView(gpu, atlas, scene, w, h);
       const c = { x: xs[0]!, y: Number(q.get('y') ?? 450), scale: 1 };
-      scene = paintHero(seed, [0, 1, 2].map((i) => probe.layerCam(i, c)));
+      scene = paintNear(env, seed, [0, 1, 2].map((i) => probe.layerCam(i, c)), alive);
       xs.fill(scene.w / 2);
     }
     const extras: Extra[] = [];
@@ -97,17 +98,18 @@ const sheets: Record<string, (q: URLSearchParams) => void | Promise<void>> = {
       const n = kind === 'hero' ? 1 : 26;
       for (let i = 0; i < n; i++) {
         const a = ANIMS[i % 8]!;
-        extras.push({ batch: 2, slot: atlas.add('c' + i, drawCell(i ? varyCell(firstCell(), rng) : firstCell(), n > 1 ? a : 'idle', 3, rng.range(0, 6), cellR)), x: n === 1 ? scene.w / 2 : rng.range(0, 720), y: n === 1 ? scene.h / 2 : rng.range(100, 850) });
+        extras.push({ batch: 2, slot: atlas.add('c' + i, drawCell(i ? varyCell(firstCell(), rng) : firstCell(), n > 1 ? a : 'idle', 3, rng.range(0, 6), cellR)), x: n === 1 ? scene.w / 2 : rng.range(0, 720), y: n === 1 ? scene.h / 2 : rng.range(100, 850), lamp: 56 });
       }
     }
     console.info('paint ms', performance.now() - t0);
     const view = new RegionView(gpu, atlas, scene, w, h);
+    view.mood[1] = Number(q.get('ice') ?? 0); if (env === 'deep') view.mood[2] = Number(q.get('dim') ?? 0);
     const rt = gpu.target(w, h);
     const size = new Float32Array([w, h]);
     const cam = new Float32Array(2);
     const grade = new Pass('grade', GRADE_FRAG, {
       uView: { value: size, type: 'vec2<f32>' }, uTime: { value: 0, type: 'f32' }, uSun: { value: 1, type: 'f32' }, uCam: { value: cam, type: 'vec2<f32>' }, uScale: { value: 1, type: 'f32' }, uH: { value: scene.h, type: 'f32' },
-      uLights: { value: view.lights, type: 'vec4<f32>', size: 16 }, uKindA: { value: scene.kind === 'field' ? 1 : 2, type: 'f32' }, uKindB: { value: 0, type: 'f32' }, uMix: { value: 0, type: 'f32' }, uWipe: { value: 0, type: 'f32' }, uFade: { value: 1, type: 'f32' },
+      uLights: { value: view.lights, type: 'vec4<f32>', size: 16 }, uKindA: { value: scene.kind === 'field' ? 1 : env === 'shoal' ? 3 : 2, type: 'f32' }, uKindB: { value: 0, type: 'f32' }, uMix: { value: 0, type: 'f32' }, uWipe: { value: 0, type: 'f32' }, uFade: { value: 1, type: 'f32' },
     }, { uA: rt.source, uB: rt.source, uPal: gpu.palette }, SCREEN_VERT);
     const stage = new Container();
     stage.addChild(grade.mesh);
@@ -189,6 +191,22 @@ const sheets: Record<string, (q: URLSearchParams) => void | Promise<void>> = {
     if (!mask) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = Math.min(x, N - 1 - x) + Math.min(y, N - 1 - y); if (k < 7 && !(k > 4 && Math.min(x, N - 1 - x, y, N - 1 - y) > 1)) b.ramp[y * N + x] = 0; }
     g.clearRect(0, 0, N, N);
     paint(g, b, 0, 0);
+  },
+  /** Real strains from a real history: each row is one world, oldest ancestor to living cells. */
+  strains(q) {
+    const r = Number(q.get('r') ?? 15), box = Math.round(cellBox(r) * 0.8), off = Math.round((cellBox(r) - box) / 2);
+    const seeds = (q.get('seeds') ?? 'c,e5,2').split(','), cols = Number(q.get('n') ?? 7);
+    const [, g] = canvas(box * cols, box * seeds.length);
+    seeds.forEach((seed, j) => {
+      const w = World.create(seed);
+      for (let i = 0; i < Number(q.get('age') ?? 1500); i++) w.age();
+      const live = [...w.life.s.strains].sort((a, b) => b.total - a.total).slice(0, cols - 1);
+      [w.life.find(w.life.line(live[0]!.id).at(-1)!.id)!, ...live].forEach((s, i) => {
+        g.save(); g.beginPath(); g.rect(i * box, j * box, box, box); g.clip();
+        paint(g, drawCell(lookOf(s.genome, s.id), (q.get('a') as CellAnim) ?? 'idle', 2, Number(q.get('h') ?? -0.5), r), i * box - off, j * box - off);
+        g.restore();
+      });
+    });
   },
   cellfamily(q) {
     const r = Number(q.get('r') ?? 15);

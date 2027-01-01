@@ -6,9 +6,10 @@ import { Rng, fbm2, noise2 } from '../sim/rng';
 /** Environment 1, far view: "the garden of chimneys", a shallow warm sea 3.8 billion years ago. */
 export interface Vent { x: number; y: number; r: number; power: number; kind: 'black' | 'white' | 'shimmer' }
 export interface SceneLayer { w: number; h: number; parallax: number; depth: number; pixels: Uint8Array; vents: Vent[] }
-export interface PaintedScene { kind: 'field' | 'pore' | 'hero'; w: number; h: number; layers: SceneLayer[] }
+export type Env = 'vent' | 'shoal' | 'deep';
+export interface PaintedScene { kind: 'field' | 'pore' | 'hero'; env: Env; w: number; h: number; layers: SceneLayer[] }
 
-const MAT = { rock: 0, pale: 1, crust: 2, floor: 3, sand: 4 } as const;
+export const MAT = { rock: 0, pale: 1, crust: 2, floor: 3, sand: 4 } as const;
 
 interface ChimneyOpts { x: number; base: number; height: number; r0: number; r1: number; z: number; lean: number; detail: number; mat: number }
 
@@ -111,13 +112,15 @@ function crystals(b: Bitmap, rng: Rng, x: number, y: number, n: number, ramp: nu
 }
 
 /** Noise that closes on itself at the scene edge, so panning around never shows a seam. */
-const loopFbm = (x: number, y: number, fx: number, fy: number, seed: number, oct: number, w: number): number => {
+export const loopFbm = (x: number, y: number, fx: number, fy: number, seed: number, oct: number, w: number): number => {
   const a = fbm2(x * fx, y * fy, seed, oct);
   const k = smooth(w - 90, w - 1, x);
   return k > 0 ? lerp(a, fbm2((x - w) * fx, y * fy, seed, oct), k) : a;
 };
 
-const rockPaint = (seed: number, vents: Vent[], w: number, hh: number) => {
+/** `alive` 0..1: bare rock where nothing lives, full mats where the sea is crowded. */
+export const rockPaint = (seed: number, vents: Vent[], w: number, hh: number, alive = 1) => {
+  const bare = 0.8 + (1 - alive) * 0.5;
   const nearVent = (x: number, y: number): number => {
     let m = 0;
     for (const v of vents) {
@@ -138,11 +141,11 @@ const rockPaint = (seed: number, vents: Vent[], w: number, hh: number) => {
     // living crusts drape over warm, upward faces; one kind rules each neighbourhood
     const v = nearVent(x, y);
     const grow = loopFbm(x, y, 0.05, 0.085, seed + 31, 3, w) * 0.72 + v * 0.2 + clamp(up, 0, 0.75) * 0.5 + (mat === MAT.pale ? 0.1 : 0) - (mat === MAT.floor ? 0.06 : 0);
-    if (grow > 0.8 && crease < 0.4) {
+    if (grow > bare && crease < 0.4) {
       const zone = lerp(noise2((x / w) * 9, y * 0.004, seed + 77), noise2((x / w) * 9 - 9, y * 0.004, seed + 77), smooth(w * 0.85, w - 1, x));
       ramp = zone > 0.6 ? R.mint : zone > 0.36 ? R.coral : R.ochre;
-      s = 2 + light * 2.9 + (noise2(x * 0.75, y * 0.75, seed) > 0.64 ? 0.9 : 0) + clamp((grow - 0.8) * 5, 0, 0.7);
-      if (grow < 0.825) s = Math.min(s, 1.7); // a shaded lip where the mat ends
+      s = 2 + light * 2.9 + (noise2(x * 0.75, y * 0.75, seed) > 0.64 ? 0.9 : 0) + clamp((grow - bare) * 5, 0, 0.7);
+      if (grow < bare + 0.025) s = Math.min(s, 1.7); // a shaded lip where the mat ends
     } else if (v > 0.8 && fbm2(x * 0.12, y * 0.12, seed + 3, 3) + (v - 0.8) * 1.4 > 0.66) {
       // sulphur bloom right around the mouths
       ramp = R.ochre;
@@ -159,16 +162,16 @@ const rockPaint = (seed: number, vents: Vent[], w: number, hh: number) => {
   };
 };
 
-const farPaint = (ramp: number, lo: number, range: number, seed: number) =>
+export const farPaint = (ramp: number, lo: number, range: number, seed: number) =>
   (x: number, y: number, _m: number, light: number, _u: number, crease: number): [number, number] => {
     const s = lo + clamp(light, -0.2, 1) * range + stoneGrain(x, y, seed) * 0.3;
     return [ramp, crease > 0.3 ? lo - 0.45 : s];
   };
 
 /** Height of the sea floor at screen row y: nearer rows rise toward the viewer and bury whatever stands behind. */
-const floorZ = (h: number, y: number): number => 2 + smooth(h - 112, h - 8, y) * 86;
+export const floorZ = (h: number, y: number): number => 2 + smooth(h - 112, h - 8, y) * 86;
 
-function floorLumps(rel: Relief, rng: Rng, y0: number, y1: number, size0: number, size1: number, z: number, mat: number): void {
+export function floorLumps(rel: Relief, rng: Rng, y0: number, y1: number, size0: number, size1: number, z: number, mat: number): void {
   const seed = rng.int(1, 1e6);
   const rows = Math.max(3, Math.round((y1 - y0) / (size0 * 0.62)));
   for (let r = 0; r <= rows; r++) {
@@ -188,7 +191,7 @@ function floorLumps(rel: Relief, rng: Rng, y0: number, y1: number, size0: number
 
 const toGlow = (v: Vent, k = 1): Glow => ({ x: v.x, y: v.y - v.r, r: 36 + v.r * 11, power: (0.85 + v.power * 0.75) * k });
 
-export function paintVentField(seed: number): PaintedScene {
+export function paintVentField(seed: number, alive = 1): PaintedScene {
   const rng = Rng.from('field' + seed);
   const layers: SceneLayer[] = [];
 
@@ -215,7 +218,7 @@ export function paintVentField(seed: number): PaintedScene {
       x += rng.range(120, 210);
     }
     floorLumps(rel, rng, h - 100, h, 24, 36, 0, MAT.floor);
-    const paint = rockPaint(seed + 5, vents, w, h);
+    const paint = rockPaint(seed + 5, vents, w, h, alive);
     const b = rel.shade((X, Y, m, l, u, c, t) => {
       const [r, s] = paint(X, Y, m, l, u, c, t);
       // sink into the blue: compress contrast, shift basalt to water colour
@@ -238,7 +241,7 @@ export function paintVentField(seed: number): PaintedScene {
       }
     });
     floorLumps(rel, rng, H - 112, H - 8, 15, 38, 4, MAT.floor);
-    const b = rel.shade(rockPaint(seed, vents, W, H), vents.map((v) => toGlow(v)));
+    const b = rel.shade(rockPaint(seed, vents, W, H, alive), vents.map((v) => toGlow(v)));
     // glowing throats
     for (const v of vents) {
       const rx = Math.max(1, v.r * 1.1), ry = Math.max(1, v.r * 0.44);
@@ -275,5 +278,5 @@ export function paintVentField(seed: number): PaintedScene {
     }, []);
     layers.push({ w, h, parallax: 1.38, depth: 0, pixels: b.pack(), vents: [] });
   }
-  return { kind: 'field', w: W, h: H, layers };
+  return { kind: 'field', env: 'vent', w: W, h: H, layers };
 }

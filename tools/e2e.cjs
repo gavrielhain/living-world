@@ -1,9 +1,10 @@
 // Whole-app test at the phone's size, on real builds. Usage: node tools/e2e.cjs <workDir>
+// Put an older build in <workDir>/A to test updating from it. Optional second argument: the port.
 // Builds two versions, installs the first, plays, reloads, goes offline, updates, breaks an update on purpose, repairs.
 const { chromium } = require('playwright');
 const { execSync } = require('child_process');
 const fs = require('fs'), http = require('http'), path = require('path');
-const work = path.resolve(process.argv[2]);
+const work = path.resolve(process.argv[2]), port = Number(process.argv[3] || 4180);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 let live = 'A', broken = '';
 const server = http.createServer((q, r) => {
@@ -19,8 +20,8 @@ const ok = (c, what) => { console.log((c ? 'PASS ' : 'FAIL ') + what); if (!c) b
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   for (const v of ['A', 'B']) if (!fs.existsSync(path.join(work, v))) execSync(`npx vite build --outDir ${path.join(work, v)} --emptyOutDir --logLevel error`, { env: { ...process.env, LW_BUILD: 'e2e-' + v }, stdio: 'inherit' });
-  await new Promise((r) => server.listen(4180, r));
-  const url = 'http://localhost:4180/living-world/';
+  await new Promise((r) => server.listen(port, r));
+  const url = `http://localhost:${port}/living-world/`;
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const c = await b.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, hasTouch: true, isMobile: true, acceptDownloads: true });
   const p = await c.newPage();
@@ -30,7 +31,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const look = () => p.evaluate(() => ({ seed: lw.state.seed, tick: lw.tick, view: { ...lw.director.view }, goal: lw.director.goal }));
   const press = (name) => p.locator(`button[aria-label="${name}"]`).last().click();
   const hasText = (t) => p.evaluate((t) => [...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes(t)), t);
-  const same = (a, z, what) => ok(a.seed === z.seed && z.tick >= a.tick - 1 && z.tick < a.tick + 400 && Math.abs(a.view.lat - z.view.lat) < 0.05 && z.view.vent === a.view.vent && Math.round(z.view.z) === Math.round(a.goal), `${what} (tick ${a.tick | 0} -> ${z.tick | 0}, z ${a.goal} -> ${z.view.z.toFixed(2)})`);
+  const same = (a, z, what) => ok(a.seed === z.seed && z.tick >= a.tick - 1 && z.tick < a.tick + 400 && Math.abs(a.view.lat - z.view.lat) < 0.05 && z.view.vent === a.view.vent && Math.round(z.view.z) === Math.round(a.goal), `${what} (tick ${Math.floor(a.tick)} -> ${Math.floor(z.tick)}, z ${a.goal} -> ${z.view.z.toFixed(2)})`);
   try {
     const t0 = Date.now();
     await p.goto(url);
@@ -101,6 +102,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await press('העולמות שלי'); await sleep(400);
     ok((await p.locator('.item').count()) === 3, 'all three worlds survived');
     await press('סגור');
+
+    // life: see it, follow one, skip ahead, and find it all again after a reload
+    const life = () => p.evaluate(() => lw.life());
+    await p.evaluate(async () => { const c = await lw.home(); lw.director.flyTo(c.lat, c.lon, 4); });
+    await p.waitForFunction(() => lw.director.goal === 4 && Math.abs(lw.director.view.z - 4) < 0.01 && lw.director.cast.length > 0, null, { timeout: 60000 });
+    ok(true, `cells on stage: ${await p.evaluate(() => lw.director.cast.length)}`);
+    await p.evaluate(() => lw.cellSheet(lw.director.cast.find((a) => a.anim !== 'die')));
+    await press('ללוות אותו'); await sleep(600);
+    await p.evaluate(() => lw.saveNow());
+    const followed = (await life()).kept;
+    await p.reload(); await ready(); await sleep(1500);
+    ok(followed.length === 1 && (await life()).kept.join() === followed.join(), `the followed cell is still followed (${followed})`);
+    await p.evaluate(() => lw.skip(2e6));
+    await p.waitForFunction(() => !document.querySelector('.veil') && document.querySelector('.sheet'), null, { timeout: 60000 });
+    ok(await hasText('מה קרה בינתיים'), 'a skip ends with its story');
+    await press('סגור'); await p.evaluate(() => lw.saveNow());
+    const told = (await life()).chronicle;
+    await p.reload(); await ready();
+    ok(told > 0 && (await life()).chronicle === told, `the chronicle is kept (${told})`);
 
     was = await look();
     await press('הגדרות'); await press('תיקון');

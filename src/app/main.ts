@@ -1,18 +1,23 @@
 import '../ui/style.css';
-import { cellBox, drawCell } from '../art/cell';
 import { RELEASES, VERSION } from '../changelog';
 import { Gpu } from '../render/gpu';
 import { sunDirection } from '../render/planet';
-import type { FromSim, PlaceNumbers, ToSim } from '../sim/sim.worker';
+import type { CellMap, CrewReport, FromSim, PlaceNumbers, Roster, SkipReport, StrainCard, ToSim } from '../sim/sim.worker';
+import { worldNumber } from '../sim/report';
 import { DAYS_PER_YEAR, TICKS_PER_DAY, TICKS_PER_SECOND_X1, TILT, type WorldState } from '../sim/world';
 import type { Terrain } from '../sim/terrain';
 import { groupDigits, partOfDay, sinceText, yearsAgo } from '../text/hebrew';
+import { crowd, N, count, years } from '../text/grammar';
+import { newStoryMemory, type StoryMemory } from '../text/story/teller';
 import { KIND_TITLE, describePlace, newPlaceMemory, type PlaceFacts, type PlaceKind, type PlaceMemory } from '../text/places';
-import { button, el, icon, installFrames, text, Text, toCanvas } from '../ui/kit';
+import { button, el, icon, installFrames, text, Text } from '../ui/kit';
+import type { Actor } from './actors';
+import { callName, cellLines, chronicleBody, dietText, genomeTable, portrait, rosterBody, strainBody, TICKS_YEAR } from './life-ui';
+import { Narrator, type Caption } from './narrator';
 import { Director, LEVELS, SUN_SIDE } from './director';
 import { attachInput } from './input';
 import { Painter } from './painter';
-import { FORMAT, newView, packWorld, unpackWorld, upgradeSave, type SaveData, type StoredTerrain, type WorldMeta } from './save';
+import { FORMAT, newView, packWorld, unpackWorld, upgradeSave, type Entry, type SaveData, type StoredTerrain, type WorldMeta } from './save';
 import { Store } from './store';
 import { applyUpdate, BUILD, findUpdate, repair, startWorker, type RemoteVersion } from './updates';
 
@@ -51,7 +56,7 @@ const sim = new Worker(new URL('../sim/sim.worker.ts', import.meta.url), { type:
 const tell = (m: ToSim, move: Transferable[] = []): void => sim.postMessage(m, move);
 let asks = 0;
 const waiting = new Map<number, (v: unknown) => void>();
-const askSim = <T>(m: { type: 'state' } | { type: 'place'; lat: number; lon: number }): Promise<T> => new Promise((ok) => { const ask = ++asks; waiting.set(ask, ok as never); tell({ ...m, ask } as ToSim); });
+const askSim = <T>(m: { type: 'state' } | { type: 'roster' } | { type: 'strain'; id: number } | { type: 'place'; lat: number; lon: number }): Promise<T> => new Promise((ok) => { const ask = ++asks; waiting.set(ask, ok as never); tell({ ...m, ask } as ToSim); });
 
 let director: Director;
 let store: Store | undefined;
@@ -61,6 +66,21 @@ let places: PlaceMemory = newPlaceMemory();
 let tick = 0; // smooth clock shown on screen
 let sent = 0; // whole ticks already given to the simulation
 let paused = false;
+let story: StoryMemory = newStoryMemory();
+let chronicle: Entry[] = [];
+let narrator: Narrator | undefined;
+/** Life speeds count ticks per second; evolution speeds count years per second. */
+interface Speed { label: string; short: string; ticks?: number; years?: number }
+const SPEEDS: Speed[] = [
+  { label: 'x1', short: 'x1', ticks: TICKS_PER_SECOND_X1 }, { label: 'x10', short: 'x10', ticks: TICKS_PER_SECOND_X1 * 10 }, { label: 'x100', short: 'x100', ticks: TICKS_PER_SECOND_X1 * 100 },
+  { label: 'אלף שנה', short: 'אלף', years: 1e3 }, { label: '100 אלף', short: '100 אלף', years: 1e5 }, { label: 'מיליון', short: 'מיליון', years: 1e6 }, { label: '10 מיליון', short: '10 מיליון', years: 1e7 },
+];
+let speed = 0;
+let owed = 0; // years of evolution still to run
+let aging = false; // the simulation is busy with a long step
+let skipping: { set: (p: number, y: number) => void } | undefined;
+let onSkipped: ((r: SkipReport) => void) | undefined;
+let clock = 0; // seconds since start, for pacing
 let saving: Promise<void> = Promise.resolve();
 let onReady: ((r: Extract<FromSim, { type: 'ready' }>) => void) | undefined;
 let onProgress: (p: number) => void = () => {};
@@ -70,17 +90,22 @@ sim.onmessage = (e: MessageEvent<FromSim>) => {
   const m = e.data;
   if (m.type === 'progress') onProgress(m.p);
   else if (m.type === 'ready') onReady?.(m);
-  else if (m.type === 'climate') director.setClimate(m.map);
+  else if (m.type === 'climate') { director.setClimate(m.map); if (state) state.air = m.air; }
+  else if (m.type === 'clock') { tick = sent = m.tick; aging = false; }
+  else if (m.type === 'events') narrator?.tales(m.events);
+  else if (m.type === 'crew') { narrator?.crew(m.crew, clock); director.setCrew(m.crew); onCrew(m.crew); }
+  else if (m.type === 'skipping') skipping?.set(m.p, m.years);
+  else if (m.type === 'skipped') onSkipped?.(m.report);
   else if (m.type === 'answer') { waiting.get(m.ask)?.(m.value); waiting.delete(m.ask); }
-  else { console.error(m.message); onSimError(m.message); }
+  else if (m.type === 'error') { console.error(m.message); onSimError(m.message); }
 };
 
 // ---- saving
-const flushTicks = (): void => { const n = Math.floor(tick) - sent; if (n > 0) { tell({ type: 'advance', ticks: n }); sent += n; } };
+const flushTicks = (): void => { if (skipping) return; const n = Math.floor(tick) - sent; if (n > 0) { tell({ type: 'advance', ticks: n }); sent += n; } };
 async function snapshot(): Promise<SaveData> {
   flushTicks();
   const world = await askSim<WorldState>({ type: 'state' });
-  return { format: FORMAT, app: VERSION, savedAt: Date.now(), world, view: { ...director.view, z: Math.min(director.goal, director.view.z > 2 ? director.goal : 5) }, paused, places };
+  return { format: FORMAT, app: VERSION, savedAt: Date.now(), world, view: { ...director.view, z: director.goal }, paused, places, story, chronicle, speed };
 }
 let lastSaved = 0;
 function saveNow(): Promise<void> {
@@ -106,14 +131,24 @@ function veil(title: string): { set: (p: number) => void; done: () => void } {
     done: () => v.remove(),
   };
 }
-function begin(m: WorldMeta, s: WorldState, terrain: Terrain, climate: Uint8Array, save?: SaveData): void {
+function begin(m: WorldMeta, r: Extract<FromSim, { type: 'ready' }>, save?: SaveData): void {
+  const { state: s, terrain, climate } = r;
   meta = m;
   state = s;
   tick = sent = s.tick;
   paused = save?.paused ?? false;
   places = save?.places ?? newPlaceMemory();
+  story = save?.story ?? newStoryMemory();
+  chronicle = save?.chronicle ?? [];
+  narrator = new Narrator(story, chronicle, worldNumber(s.seed) % 9973);
+  speed = Math.max(0, Math.min(SPEEDS.length - 1, save?.speed ?? 0));
+  owed = 0;
+  aging = false;
+  kept.clear();
+  for (const c of [...s.crew.list, ...s.crew.kept]) if (c.kept) kept.set(c.id, c.cell);
+  hush();
   const view = save?.view ?? { ...newView(), lat: -0.12, lon: sunDirection(s.tick, 0, TILT).lon + SUN_SIDE };
-  director.setWorld(s.seed, terrain, climate, view);
+  director.setWorld(s.seed, terrain, climate, view, r.cells);
   prefs.set('world', m.id);
   drawPause();
 }
@@ -124,8 +159,12 @@ async function createWorld(seed: string): Promise<void> {
   try {
     const r = await new Promise<Extract<FromSim, { type: 'ready' }>>((ok, no) => { onReady = ok; onSimError = no; tell({ type: 'create', seed }); });
     const m: WorldMeta = { id: `w${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`, name: seed, seed, created: Date.now(), played: Date.now() };
-    begin(m, r.state, r.terrain, r.climate);
+    begin(m, r);
     if (store) await store.addWorld(m, { id: m.id, ...r.terrain }, await snapshot());
+    void askSim<Roster>({ type: 'roster' }).then(async ({ list }) => {
+      const c = await askSim<StrainCard>({ type: 'strain', id: list[0]!.strain.id });
+      toast(`תאים ראשונים נולדו בים, ב${c.home.name || 'מים'}.`, { label: 'קחו אותי אליהם', onTap: () => director.flyTo(r.cells.lat[c.home.cell]!, r.cells.lon[c.home.cell]!, 4) }, 14000);
+    });
   } catch (e) { console.error(e); toast('לא הצלחתי ליצור את העולם. אפשר לנסות שוב.'); } finally { v.done(); }
 }
 async function openWorld(m: WorldMeta): Promise<void> {
@@ -137,7 +176,7 @@ async function openWorld(m: WorldMeta): Promise<void> {
     const { id: _id, ...t } = terrain;
     tell({ type: 'load', state: save.world as WorldState, terrain: t });
   });
-  begin(m, r.state, r.terrain, r.climate, save);
+  begin(m, r, save);
   const from = Date.now();
   while (director.restoring && Date.now() - from < 20000) await new Promise((ok) => setTimeout(ok, 40));
   if (skipped) toast('השמירה האחרונה לא נקראה, אז חזרתי לזו שלפניה. הישנה נשמרה בצד.');
@@ -148,10 +187,116 @@ const when = new Text('', 'title');
 const sub = new Text('', 'soft');
 const levelName = new Text('', 'body');
 const pips = LEVELS.map(() => el('div', 'pip'));
-const pauseBox = el('div');
+const pauseBox = el('div', 'row');
+pauseBox.style.flexWrap = 'nowrap';
 function drawPause(): void {
-  pauseBox.replaceChildren(button({ icon: paused ? 'play' : 'pause', aria: paused ? 'המשך' : 'עצור', onTap: () => { paused = !paused; drawPause(); } }));
+  pauseBox.replaceChildren(button({ label: SPEEDS[speed]!.short, aria: 'מהירות ודילוג', onTap: timeSheet }), button({ icon: paused ? 'play' : 'pause', aria: paused ? 'המשך' : 'עצור', onTap: () => { paused = !paused; drawPause(); } }));
 }
+function setSpeed(i: number): void {
+  flushTicks();
+  const s = SPEEDS[i]!;
+  if (s.years && !SPEEDS[speed]!.years && director.goal > 2) { director.goal = 1; }
+  speed = i;
+  owed = 0;
+  paused = false;
+  director.rush = s.ticks ? Math.max(1, Math.min(5, Math.sqrt(s.ticks / TICKS_PER_SECOND_X1))) : 1;
+  drawPause();
+}
+let amount = 1, unit = 3;
+const UNITS: [string, number][] = [['ימים', 1 / 365], ['שנים', 1], ['אלפי שנים', 1e3], ['מיליוני שנים', 1e6], ['מיליארדי שנים', 1e9]];
+const skipYears = (): number => Math.min(amount * UNITS[unit]![1], 4e9);
+const skipName = (): string => (unit === 0 ? count(amount, N.day) : years(skipYears()));
+function timeSheet(): void {
+  const chip = (label: string, on: boolean, onTap: () => void): HTMLElement => { const b = button({ label, tone: on ? 'title' : 'soft', onTap }); b.classList.toggle('on', on); return b; };
+  const pick = (from: number, to: number): HTMLElement => el('div', 'chips', ...SPEEDS.slice(from, to).map((s, i) => chip(s.label, speed === from + i, () => { setSpeed(from + i); closeSheet(); })));
+  const field = el('input', 'field');
+  field.inputMode = 'numeric';
+  field.value = String(amount);
+  field.maxLength = 4;
+  field.style.width = '52px';
+  field.setAttribute('aria-label', 'כמה');
+  const go = el('div', 'row');
+  const show = (): void => go.replaceChildren(button({ icon: 'skip', label: `דלג ${skipName()}`, hot: true, onTap: () => { closeSheet(); void skip(skipYears()); } }));
+  field.oninput = () => { amount = Math.max(1, Math.min(9999, Math.round(Number(field.value.replace(/\D/g, '')) || 1))); show(); };
+  show();
+  openSheet('time', 'זמן',
+    text('לראות תאים חיים', 'warm'), pick(0, 3),
+    text('לראות אבולוציה: שנים בכל שנייה', 'warm', TEXT_W), pick(3, SPEEDS.length), el('div', 'rule'),
+    text('לדלג קדימה', 'warm'), el('div', 'chips', ...[1, 10, 100, 500].map((n) => chip(String(n), amount === n, () => { amount = n; timeSheet(); })), field),
+    el('div', 'chips', ...UNITS.map(([u], i) => chip(u, unit === i, () => { unit = i; timeSheet(); }))), go);
+}
+/** Jump ahead. The simulation really lives through all of it. */
+async function skip(ys: number): Promise<void> {
+  if (skipping || !narrator) return;
+  flushTicks();
+  hush();
+  if (ys >= 1000 && director.goal > 2) director.goal = 1;
+  const line = new Text('', 'body', TEXT_W, true), when = new Text('', 'title', TEXT_W, true), fill = el('div');
+  const from = tick;
+  const draw = (p: number, y: number): void => { fill.style.width = `${Math.round(p * 148)}px`; when.set(yearsAgo(Math.round(state!.startYearsAgo - from / TICKS_YEAR - y))); line.set(y < 1 ? 'הימים עוברים' : `עברו ${years(Math.max(1, Math.round(y)))}`); };
+  if (director.goal < 2.1 && ys >= 1000) director.goal = Math.min(director.goal, 1);
+  const v = el('div', 'veil thin', when.el, line.el, el('div', 'meter', fill), button({ icon: 'close', label: 'לעצור כאן', onTap: () => tell({ type: 'cancel' }) }));
+  ui.append(v);
+  skipping = { set: draw };
+  draw(0, 0);
+  const r = await new Promise<SkipReport>((ok) => { onSkipped = ok; tell({ type: 'skip', years: ys }); });
+  skipping = undefined;
+  v.remove();
+  tick = sent = r.to;
+  if (director.spot) tell({ type: 'open', cell: director.spot.cell });
+  for (const id of [...kept.keys()]) kept.delete(id);
+  if (r.years < 0.02) return;
+  const e = narrator.era(r);
+  eraSheet(e.title, e.paras, r);
+  void saveNow();
+}
+function eraSheet(title: string, paras: string[], r?: SkipReport): void {
+  openSheet('era', title, ...(r ? [text(r.stopped ? `עצרנו אחרי ${years(Math.max(1, Math.round(r.years)))}` : `מה קרה בינתיים: ${r.years < 1 ? count(Math.round(r.years * 365), N.day) : years(Math.round(r.years))}`, 'warm', TEXT_W)] : []), ...paras.map((p) => text(p, 'body', TEXT_W)),
+    ...(r ? [el('div', 'row', button({ label: 'להמשיך לחיות', hot: true, onTap: () => closeSheet() }), button({ icon: 'cell', label: 'מי חי עכשיו', onTap: () => void rosterSheet() }))] : []));
+}
+
+// ---- the narrator's voice at the bottom of the screen
+let voice: HTMLElement | undefined, voiceTimer = 0;
+function hush(): void { voice?.remove(); voice = undefined; clearTimeout(voiceTimer); }
+function speak(c: Caption): void {
+  hush();
+  const width = Math.min(TEXT_W, Math.floor(devW / S) - 110);
+  const box = el('div', 'caption', el('div', '', text(c.text, c.warm ? 'warm' : 'body', width)));
+  box.addEventListener('click', () => { const a = c.cell ? director.cast.find((q) => q.id === c.cell) : undefined; hush(); if (a && a.anim !== 'die') cellSheet(a); else chronicleSheet(); });
+  ui.append(box);
+  voice = box;
+  voiceTimer = window.setTimeout(() => { box.classList.add('bye'); voiceTimer = window.setTimeout(hush, 500); }, 4200 + c.text.length * 68);
+}
+function chronicleSheet(): void {
+  openSheet('chronicle', 'דברי הימים', ...chronicleBody(chronicle, TEXT_W, state!.startYearsAgo, (e) => { if (e.kind === 'era') eraSheet(e.title ?? '', e.text.split('\n\n')); else if (e.strain) void strainSheet(e.strain); }));
+}
+async function rosterSheet(): Promise<void> {
+  const r = await askSim<Roster>({ type: 'roster' });
+  openSheet('roster', 'מי חי בעולם', ...rosterBody(r, TEXT_W, (id) => void strainSheet(id)));
+}
+async function strainSheet(id: number): Promise<void> {
+  const card = await askSim<StrainCard | null>({ type: 'strain', id });
+  if (!card) { toast('השושלת הזאת נעלמה מזמן, ולא נשאר ממנה רישום.'); return; }
+  const home = card.home.cell, at = cellMap;
+  openSheet('strain', card.strain.name, ...strainBody(card, TEXT_W, state!.startYearsAgo, (q) => void strainSheet(q), card.died < 0 && at && home >= 0 ? () => { closeSheet(); director.flyTo(at.lat[home]!, at.lon[home]!, 4); } : undefined));
+}
+let cellMap: CellMap | undefined;
+
+// ---- cells we follow
+const kept = new Map<number, number>(); // id -> map cell
+const MAX_KEPT = 3;
+function follow(a: Actor, on: boolean): void {
+  if (on && kept.size >= MAX_KEPT) { toast('אפשר ללוות עד שלושה תאים ביחד. צריך להיפרד מאחד קודם.'); return; }
+  a.cell.kept = on;
+  if (on) kept.set(a.id, a.cell.cell); else kept.delete(a.id);
+  tell({ type: 'keep', id: a.id, on });
+}
+let cardOf: { a: Actor; live: HTMLElement } | undefined;
+function onCrew(r: CrewReport): void {
+  for (const n of r.news) if (n.what === 'died' && kept.delete(n.id) && sheetName === 'cell' && cardOf?.a.id === n.id) { /* the card shows it below */ }
+  if (sheetName === 'cell' && cardOf) { const { a, live } = cardOf; live.replaceChildren(...cellLines(a, r.tick, TEXT_W - 88)); }
+}
+
 let sheet: HTMLElement | undefined;
 let sheetName = '';
 function closeSheet(fromBack = false): void {
@@ -329,27 +474,37 @@ async function placeSheet(lat: number, lon: number): Promise<void> {
     text(`${sea ? 'עומק' : 'גובה'}: ${groupDigits(Math.round(Math.abs(p.elev) / 10) * 10)} מטר`, 'soft'),
   ];
   if (p.ice > 0.02) kids.push(text(`קרח: ${Math.round(p.ice * 100)}%`, 'soft'));
+  if (p.sea) {
+    kids.push(el('div', 'rule'));
+    if (!p.names.length) kids.push(text(tick > 0 ? 'אף תא לא חי כאן כרגע.' : 'כאן עוד אין איש.', 'body', TEXT_W));
+    else {
+      kids.push(text(`${crowd(p.sea.total)}, ${p.sea.kinds === 1 ? 'משושלת אחת' : `מ${count(p.sea.kinds, N.strain)}`}`, 'good', TEXT_W));
+      for (const s of p.names.slice(0, 3)) { const row = el('div', 'kin', portrait(s.genome, s.id, 8, 38), text(s.name, 'body', TEXT_W - 50)); row.addEventListener('click', () => void strainSheet(s.id)); kids.push(row); }
+    }
+  }
   if (kind === 'vent') {
     const v = t.vents[vent]!;
     kids.push(button({ icon: 'dive', label: 'לצלול לגן הארובות', hot: true, onTap: () => { closeSheet(); director.flyTo(v.lat, v.lon, 3); } }));
-  } else if (sea) kids.push(button({ icon: 'dive', label: 'לארובות הקרובות', onTap: () => { closeSheet(); toVent(); } }));
-  openSheet('place', KIND_TITLE[kind], ...kids);
+  } else if (sea) kids.push(button({ icon: 'dive', label: 'לצלול לכאן', hot: true, onTap: () => { closeSheet(); director.flyTo(cellMap!.lat[p.cell]!, cellMap!.lon[p.cell]!, 3); } }));
+  openSheet('place', p.place.name || KIND_TITLE[kind], ...kids);
 }
 const toVent = (): void => { const n = director.nearestVent(); if (n) director.flyTo(n.lat, n.lon, 3); };
 let terrainNow: Terrain | undefined;
 
-function cellSheet(a: import('./actors').Actor): void {
-  const b = drawCell(a.g, 'idle', 2, -0.5, 24);
-  const face = toCanvas(b);
-  const box = cellBox(24);
-  const win = el('div', 'portrait');
-  win.style.cssText = 'width:76px;height:76px;overflow:hidden;position:relative;flex:none;box-sizing:border-box;';
-  face.style.cssText += `position:absolute;left:${33 - box / 2}px;top:${33 - box / 2}px;`;
-  win.append(face);
-  const tails = a.g.flagella === 0 ? 'בלי זנב' : a.g.flagella === 1 ? 'זנב אחד' : a.g.flagella === 2 ? 'שני זנבות' : 'שלושה זנבות';
-  openSheet('cell', 'תא קדום', el('div', 'row apart', el('div', '', text('קרום, ליבה חמה', 'body'), text(tails, 'body'), text(`${a.g.pili} שערות`, 'body')), win),
-    text('זה התא הראשון שציירתי, והוא כאן כדי להראות את הציור והתנועה. החיים האמיתיים שלו, עם רעב, חלוקה, תורשה ומוות, מתחילים בשלב הבא.', 'body', TEXT_W),
-    ...(director.view.z < 4.5 ? [button({ icon: 'eye', label: 'להתקרב אליו', hot: true, onTap: () => { closeSheet(); director.focusCell(a); } })] : []));
+function cellSheet(a: Actor): void {
+  const live = el('div', 'live', ...cellLines(a, tick, TEXT_W - 88));
+  cardOf = { a, live };
+  const mine = kept.has(a.id);
+  const g = a.strain.genome;
+  const kids: Node[] = [
+    el('div', 'row apart top', live, portrait(g, a.strain.id, 22, 78, a.cell.energy < 0.45 ? 'sleep' : 'idle')),
+    ...(mine ? [text(`אחד מ${a.strain.name}`, 'soft', TEXT_W)] : []),
+    el('div', 'row', button({ icon: 'star', label: mine ? 'להיפרד' : 'ללוות אותו', hot: !mine, onTap: () => { follow(a, !mine); if (mine || kept.has(a.id)) cellSheet(a); } }), ...(director.view.z < 4.5 ? [button({ icon: 'eye', label: 'להתקרב', onTap: () => { closeSheet(); director.focusCell(a); } })] : [])),
+    text(dietText(g), 'body', TEXT_W),
+    button({ icon: 'cell', label: `כל ${a.strain.name}`.length > 22 ? 'כל המשפחה שלו' : `כל ${a.strain.name}`, onTap: () => void strainSheet(a.strain.id) }),
+    el('div', 'rule'), text('הגנים', 'warm'), genomeTable(g, undefined, TEXT_W),
+  ];
+  openSheet('cell', callName(a), ...kids);
 }
 
 // ---- main loop
@@ -362,12 +517,24 @@ function frame(now: number): void {
   last = now;
   const dt = Math.min(0.1, gap / 1000);
   if (!state) return;
-  const move = paused ? 0 : dt * TICKS_PER_SECOND_X1;
+  clock += dt;
+  const now2 = SPEEDS[speed]!;
+  const still = paused || !!skipping;
+  const move = still || !now2.ticks ? 0 : dt * now2.ticks;
   tick += move;
   carry += dt;
-  if (carry > 0.5) { carry = 0; flushTicks(); }
+  if (now2.years && !still) {
+    owed = Math.min(owed + dt * now2.years, now2.years * 0.6);
+    if (!aging && owed >= now2.years * 0.18) {
+      const steps = Math.max(1, Math.ceil(owed / 1e5));
+      aging = true;
+      tell({ type: 'ages', steps, years: owed / steps });
+      owed = 0;
+    }
+  } else if (carry > 0.5) { carry = 0; flushTicks(); }
+  if (narrator && !skipping && !sheet && !toastBox?.isConnected && !document.querySelector('.veil')) { const c = narrator.next(still ? 0 : dt, director.view.z > 3.4); if (c) speak(c); }
   const sunLon = sunDirection(tick, 0, TILT).lon;
-  director.update(dt, (move / TICKS_PER_DAY) * Math.PI * 2, sunLon);
+  director.update(dt, now2.years && !still ? dt * 0.12 : Math.min(dt * 0.9, (move / TICKS_PER_DAY) * Math.PI * 2), sunLon);
   director.draw(tick, state.air, { clouds: true, detail: setting.full ? 1 : 0.45 });
   stats.push(gap);
   if (stats.length > 120) stats.shift();
@@ -377,11 +544,12 @@ function frame(now: number): void {
     const day = Math.floor(tick / TICKS_PER_DAY);
     const year = Math.floor(day / DAYS_PER_YEAR);
     when.set(yearsAgo(state.startYearsAgo - year));
+    if (now2.years || skipping) { sub.set(`עברו ${years(Math.max(1, year))} מאז תחילת העולם`); } else {
     const z = director.view.z;
     const local = z > 0.8 ? ` · ${partOfDay(director.hour(tick))}` : '';
-    sub.set(`שנה ${groupDigits(year + 1)} · יום ${(day % DAYS_PER_YEAR) + 1}${local}`);
+    sub.set(`${year < 9999 ? `שנה ${groupDigits(year + 1)} · ` : ''}יום ${(day % DAYS_PER_YEAR) + 1}${local}`); }
     const lv = Math.round(director.goal);
-    levelName.set(director.busy ? 'מצייר את המקום…' : LEVELS[lv]!);
+    levelName.set(director.busy ? 'מצייר את המקום…' : director.levelName(lv));
     pips.forEach((p, i) => p.classList.toggle('on', i === lv));
   }
 }
@@ -391,18 +559,25 @@ async function main(): Promise<void> {
   installFrames(document.documentElement);
   await gpu.init(canvas, W, H, new URLSearchParams(location.search).has('test'));
   director = new Director(gpu, new Painter(), W, H, newView());
-  director.onNoVent = () => toast('כאן אין עדיין לאן לצלול. בינתיים אפשר לצלול ליד ארובות חמות.', { label: 'קחו אותי לשם', onTap: toVent });
+  director.onNoVent = () => toast('כאן יבשה, ועדיין אין בה חיים. אפשר לצלול בכל מקום בים.', { label: 'לארובות הקרובות', onTap: toVent });
+  director.onSpot = (cell) => {
+    tell(cell < 0 ? { type: 'close' } : { type: 'open', cell });
+    narrator?.entered();
+    hush();
+    if (cell >= 0 && SPEEDS[speed]!.years) { setSpeed(0); toast('כאן הזמן זורם בקצב של תאים. אפשר להאיץ עד פי מאה.'); }
+  };
   const wrapped = director.setWorld.bind(director);
-  director.setWorld = (s, t, c, v) => { terrainNow = t; wrapped(s, t, c, v); };
+  director.setWorld = (s, t, c, v, m) => { terrainNow = t; cellMap = m; wrapped(s, t, c, v, m); };
   ui.append(
     el('div', 'bar', el('div', 'grow', when.el, sub.el), pauseBox),
     el('div', 'col right', button({ icon: 'plus', aria: 'התקרבות', onTap: () => { director.zoomTo(Math.floor(director.goal + 1.001)); } }), button({ icon: 'minus', aria: 'התרחקות', onTap: () => director.zoomTo(Math.ceil(director.goal - 1.001)) })),
-    el('div', 'col left', button({ icon: 'worlds', aria: 'העולמות שלי', onTap: () => void worldsSheet() }), button({ icon: 'gear', aria: 'הגדרות', onTap: settingsSheet })),
+    el('div', 'col left', button({ icon: 'cell', aria: 'מי חי בעולם', onTap: () => void rosterSheet() }), button({ icon: 'news', aria: 'דברי הימים', onTap: chronicleSheet }), button({ icon: 'worlds', aria: 'העולמות שלי', onTap: () => void worldsSheet() }), button({ icon: 'gear', aria: 'הגדרות', onTap: settingsSheet })),
     el('div', 'level', levelName.el, el('div', 'pips', ...pips)),
   );
   drawPause();
   attachInput(canvas, S / dpr, director, (x, y) => {
     if (sheet) { closeSheet(); return; }
+    if (voice) hush();
     const hit = director.tap(x, y);
     if (hit?.kind === 'place') void placeSheet(hit.lat, hit.lon);
     else if (hit?.kind === 'cell') cellSheet(hit.actor);
@@ -432,5 +607,5 @@ async function main(): Promise<void> {
 }
 
 // a small handle for the automatic tests
-Object.assign(window, { lw: { get director() { return director; }, get tick() { return tick; }, get state() { return state; }, stats, saveNow, icon } });
+Object.assign(window, { lw: { get director() { return director; }, get tick() { return tick; }, get state() { return state; }, stats, saveNow, icon, skip, cellSheet, strainSheet, setSpeed, life: () => ({ kept: [...kept.keys()], chronicle: chronicle.length, speed }), home: async () => { const r = await askSim<Roster>({ type: 'roster' }); const c = (await askSim<StrainCard>({ type: 'strain', id: r.list[0]!.strain.id })).home.cell; return { lat: cellMap!.lat[c]!, lon: cellMap!.lon[c]! }; } } });
 main().catch((e) => { console.error(e); window.dispatchEvent(new Event('error')); });

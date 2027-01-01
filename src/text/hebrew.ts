@@ -3,7 +3,8 @@ export const groupDigits = (n: number): string => Math.round(n).toString().repla
 
 /** "לפני 3.8 מיליארד שנה" */
 export function yearsAgo(years: number): string {
-  if (years <= 0) return 'היום';
+  if (years < 0) return yearsAgo(-years).replace('לפני', 'בעוד');
+  if (years === 0) return 'היום';
   if (years >= 1e9) return `לפני ${trim(years / 1e9)} מיליארד שנה`;
   if (years >= 1e6) return `לפני ${trim(years / 1e6)} מיליון שנה`;
   if (years >= 11000) return `לפני ${trim(years / 1000)} אלף שנה`;

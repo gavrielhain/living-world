@@ -6,9 +6,9 @@ A whole planet that lives by itself, as an installable web app (PWA) for one pho
 Live link: https://gavrielhain.github.io/living-world/
 
 ## Exact next step
-1. GitHub Pages must be switched on once by the owner: repository Settings > Pages > Source: "GitHub Actions". Until then the `deploy` job fails with 404 (seen on the first run; build and test jobs passed).
-2. Then re-run the failed `Publish` run (or push), open the live link, check `version.json`, install and update from a later push, and check nothing is lost.
-3. Wait for the owner to approve the art style and write "המשך". Only then start stage 1 (first cells).
+1. Stage 1 (first cells) is in progress; the owner wrote "המשך, אבל תשפר כל מה שאתה חושב שלא 10 מ10". Left: art review rounds (new environments to at least 5 rounds, older ones below 10), writing review rounds, docs. See "Status".
+2. GitHub Pages must be switched on once by the owner: repository Settings > Pages > Source: "GitHub Actions". Until then the `deploy` job fails with 404. Then re-run the failed `Publish` run, open the live link, check `version.json` and a live update.
+3. When stage 1 is finished: report, then stop until they write "המשך".
 
 ## Who we build for, and how to talk
 - The owner does not write code and has only a phone (Samsung Galaxy A35, Android 16, Chrome). Never ask them to run commands.
@@ -43,6 +43,10 @@ Live link: https://gavrielhain.github.io/living-world/
 - `tools/sheet.cjs` renders art sheets from `lab.html`; `tools/phone.cjs` drives the app at the phone's size; both need `npx vite` running
 - `tests/` world, saves (`tests/saves/` holds a real save of every format ever published: never delete or regenerate one)
 - `.github/workflows/publish.yml` tests, builds and publishes on every push to `main`
+
+- `src/sim/genes.ts` the genome; `life.ts` every strain as numbers; `crew.ts` the cells of the watched place; `report.ts` facts for the story and the cards
+- `src/text/grammar.ts` Hebrew grammar; `names.ts`; `src/text/story/` the storyteller (facts come from `report.ts`, memory is in the save)
+- `src/app/narrator.ts` chooses what to tell; `life-ui.ts` cards of cells, strains, chronicle; `src/art/envs.ts` sand (shoal) and deep lava
 
 ## Rules that must not be broken
 - An update or repair never deletes or breaks a world. Changing the save shape means: raise `FORMAT`, add a step to `MIGRATIONS`, add a new fixture, keep all old ones.

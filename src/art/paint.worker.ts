@@ -1,10 +1,10 @@
 import { drawCell, type CellAnim, type CellGenome } from './cell';
-import { paintHero, paintPore } from './pore';
-import { paintVentField, type PaintedScene } from './vent-field';
+import { paintNear, paintScene } from './envs';
+import type { Env, PaintedScene } from './vent-field';
 
 export type PaintJob =
-  | { ask: number; job: 'field' | 'pore'; seed: number }
-  | { ask: number; job: 'hero'; seed: number; centres: [number, number][] }
+  | { ask: number; job: 'field' | 'pore'; env: Env; alive: number; seed: number }
+  | { ask: number; job: 'hero'; env: Env; alive: number; seed: number; centres: [number, number][] }
   | { ask: number; job: 'cell'; genome: CellGenome; anim: CellAnim; frame: number; heading: number; radius: number };
 
 self.onmessage = (e: MessageEvent<PaintJob>) => {
@@ -17,7 +17,7 @@ self.onmessage = (e: MessageEvent<PaintJob>) => {
     return;
   }
   let s: PaintedScene;
-  if (m.job === 'hero') s = paintHero(m.seed, m.centres);
-  else s = m.job === 'field' ? paintVentField(m.seed) : paintPore(m.seed);
+  if (m.job === 'hero') s = paintNear(m.env, m.seed, m.centres, m.alive);
+  else s = paintScene(m.job, m.env, m.seed, m.alive);
   post(s, s.layers.map((l) => l.pixels.buffer as ArrayBuffer));
 };

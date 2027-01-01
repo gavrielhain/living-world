@@ -9,7 +9,7 @@ import { dataTexture, Pass, type Gpu } from './gpu';
 import { SpriteBatch, type Atlas, type Slot } from './sprites';
 
 export interface RegionCam { x: number; y: number; scale: number }
-export interface Extra { batch: number; slot: Slot; x: number; y: number; shade?: number; fade?: number; depth?: number }
+export interface Extra { batch: number; slot: Slot; x: number; y: number; shade?: number; fade?: number; depth?: number; /** radius of its own light, used in the dark */ lamp?: number }
 
 const BUBBLES = [0.5, 1, 2, 3, 4, 6];
 
@@ -37,12 +37,16 @@ export class RegionView {
   private readonly bubbles: Drifter[] = [];
   readonly lights = new Float32Array(16 * 4);
   private readonly camBuf = new Float32Array(2);
+  /** x: which water, y: ice overhead, z: light left at this depth */
+  readonly mood = new Float32Array(3);
 
   constructor(private readonly gpu: Gpu, private readonly atlas: Atlas, readonly scene: PaintedScene, viewW: number, viewH: number) {
     this.view = new Float32Array([viewW, viewH]);
+    this.mood[0] = scene.env === 'deep' ? 3 : scene.kind === 'field' ? 0 : scene.env === 'shoal' ? 2 : 1;
+    if (scene.env === 'shoal') this.mood[2] = 1;
     this.water = new Pass('water', WATER_FRAG, {
       uView: { value: this.view, type: 'vec2<f32>' }, uCam: { value: this.camBuf, type: 'vec2<f32>' }, uScale: { value: 1, type: 'f32' }, uTime: { value: 0, type: 'f32' },
-      uSun: { value: 1, type: 'f32' }, uH: { value: scene.h, type: 'f32' }, uMood: { value: new Float32Array([scene.kind === 'field' ? 0 : 1, 0, 0]), type: 'vec3<f32>' },
+      uSun: { value: 1, type: 'f32' }, uH: { value: scene.h, type: 'f32' }, uMood: { value: this.mood, type: 'vec3<f32>' },
     }, {});
     this.root.addChild(this.water.mesh);
     scene.layers.forEach((layer) => {
@@ -98,7 +102,8 @@ export class RegionView {
       }
       for (const m of this.motes) {
         if (m.layer !== i || m.k > detail) continue;
-        const y = (((m.y * H - time * m.sp * 1.6) % H) + H) % H;
+        // in the deep the crumbs of the upper world fall like snow
+        const y = (((m.y * H + (this.scene.env === 'deep' ? time * m.sp * 5 : -time * m.sp * 1.6)) % H) + H) % H;
         const x = m.x * W + Math.sin(time * 0.3 * m.sp + m.ph) * 12 + time * 2.2;
         const [px, py] = place(x, y);
         const kind = m.k < 0.5 ? (m.k * 6) | 0 : 3 + (((m.k * 2 - 1) * 7) | 0);
@@ -106,7 +111,7 @@ export class RegionView {
         if (kind >= 4 && tw < -0.4) continue;
         b.add(this.atlas.get(`mote/${kind}`)!, px, py, 1, 0, kind < 3 ? -1.2 + tw * 0.5 : tw * 0.7, 1, layer.depth);
       }
-      if (i === 2 && this.scene.kind === 'field')
+      if (i === 2 && this.scene.kind === 'field' && this.scene.env === 'vent')
         for (const q of this.bubbles) {
           if (q.k > detail) continue;
           const life = (time * 0.045 * q.sp + q.y) % 1;
@@ -136,7 +141,17 @@ export class RegionView {
         this.lights.set([cx + dx, cy + (v.y - ly) - v.r * 1.5, (this.scene.kind === 'field' ? 64 + v.r * 10 : this.scene.kind === 'pore' ? 60 + v.r * 9 : 100 + v.r * 7) * (li === 2 ? 1 : 0.8), v.power * k], n++ * 4);
       }
     };
-    if (this.scene.kind === 'field') {
+    if (this.scene.env === 'deep') {
+      // no sun and no fire: the cells themselves are the lamps
+      const [lx, ly] = this.layerCam(2, cam);
+      for (const e of extras) {
+        if (e.batch !== 2 || n >= 16 || !e.lamp) continue;
+        let dx = e.x - lx;
+        if (this.scene.kind !== 'hero') dx -= Math.round(dx / this.scene.w) * this.scene.w;
+        if (Math.abs(dx) > hw / cam.scale + 60 || Math.abs(e.y - ly) > hh / cam.scale + 60) continue;
+        this.lights.set([cx + dx, cy + e.y - ly, e.lamp * (this.scene.kind === 'hero' ? 2.4 : 1), 0.95], n++ * 4);
+      }
+    } else if (this.scene.kind === 'field') {
       add(2, 0.95);
       add(1, 0.6);
     } else {

@@ -1,4 +1,6 @@
 import { buildGrid, latOf, lonOf, type Grid } from './grid';
+import { Crew, CREW_TICKS, newCrew, type CrewState } from './crew';
+import { AGE_YEARS, Life, type LifeState } from './life';
 import { Rng } from './rng';
 import { buildTerrain, heightAt, type Terrain } from './terrain';
 
@@ -22,7 +24,12 @@ export interface WorldState {
   temp: Float32Array;
   ice: Float32Array;
   wet: Float32Array;
+  life: LifeState;
+  crew: CrewState;
+  coarse: boolean; // long steps ran; seasons must settle before days continue
 }
+/** A world as it is before life is added (also what version 0.1 saved). */
+export type BareState = Omit<WorldState, 'life' | 'crew' | 'coarse'> & Partial<Pick<WorldState, 'life' | 'crew' | 'coarse'>>;
 
 let sharedGrid: Grid | undefined;
 export const grid = (): Grid => (sharedGrid ??= buildGrid());
@@ -36,7 +43,12 @@ export class World {
   private readonly upwind: Int32Array;
   private readonly next: Float32Array;
 
-  constructor(readonly state: WorldState, readonly terrain: Terrain) {
+  readonly state: WorldState;
+  readonly life: Life;
+  readonly crew: Crew;
+
+  constructor(state: BareState, readonly terrain: Terrain, progress?: (p: number) => void) {
+    this.state = state as WorldState;
     const { n, pos, near } = this.g;
     this.lat = new Float32Array(n);
     this.lon = new Float32Array(n);
@@ -66,26 +78,32 @@ export class World {
       }
       this.upwind[i] = pick;
     }
+    state.crew ??= newCrew();
+    state.coarse ??= false;
+    if (!state.life) {
+      // let the climate settle before the first cell wakes up
+      const settle = 5 * DAYS_PER_YEAR;
+      if (!state.tick) for (let d = 0; d < settle; d++) {
+        this.climate(d % DAYS_PER_YEAR, 1);
+        if (d % 100 === 0) progress?.(d / settle);
+      }
+      this.life = Life.begin(this);
+      state.life = this.life.s;
+    } else this.life = new Life(this, state.life);
+    this.crew = new Crew(this, this.life, state.crew);
   }
 
   static create(seed: string, progress?: (p: number) => void): World {
     const terrain = buildTerrain(seed, (p) => progress?.(p * 0.8));
     const rng = Rng.from('world:' + seed);
     const n = grid().n;
-    const state: WorldState = {
+    const state: BareState = {
       seed, tick: 0, startYearsAgo: START_YEARS_AGO, rng: rng.s,
       air: { haze: rng.range(0.7, 1), oxygen: 0, iron: rng.range(0.65, 1), warmth: rng.range(-7, 7) },
       temp: new Float32Array(n), ice: new Float32Array(n), wet: new Float32Array(n),
     };
-    const w = new World(state, terrain);
-    // let the climate settle before anyone looks
-    for (let i = 0; i < n; i++) state.temp[i] = 32 - 52 * Math.pow(Math.abs(Math.sin(w.lat[i]!)), 2);
-    const settle = 5 * DAYS_PER_YEAR;
-    for (let d = 0; d < settle; d++) {
-      w.climate(d % DAYS_PER_YEAR, 1);
-      if (d % 100 === 0) progress?.(0.8 + (0.2 * d) / settle);
-    }
-    return w;
+    for (let i = 0; i < n; i++) state.temp[i] = 32 - 52 * Math.pow(grid().pos[i * 3 + 1]!, 2);
+    return new World(state, terrain, (p) => progress?.(0.8 + 0.2 * p));
   }
 
   get day(): number {
@@ -94,10 +112,42 @@ export class World {
 
   advance(ticks: number): void {
     const s = this.state;
+    if (s.coarse) this.settle();
     const end = s.tick + ticks;
-    let step = Math.floor(s.tick / CLIMATE_TICKS) + 1;
-    for (; step * CLIMATE_TICKS <= end; step++) this.climate(((step * CLIMATE_TICKS) / TICKS_PER_DAY) % DAYS_PER_YEAR, CLIMATE_TICKS / TICKS_PER_DAY);
+    let step = Math.floor(s.tick / CREW_TICKS) + 1;
+    const busy = (): boolean => s.crew.cell >= 0 || s.crew.kept.length > 0;
+    for (; step * CREW_TICKS <= end; step++) {
+      const at = step * CREW_TICKS;
+      s.tick = at;
+      if (busy()) this.crew.step();
+      if (at % CLIMATE_TICKS) continue;
+      this.climate((at / TICKS_PER_DAY) % DAYS_PER_YEAR, CLIMATE_TICKS / TICKS_PER_DAY);
+      this.life.day();
+      this.crew.tide();
+    }
     s.tick = end;
+  }
+
+  /** One long step. Seasons pass as four broad strokes; populations settle in between. */
+  age(years = AGE_YEARS): void {
+    const s = this.state;
+    if (s.crew.cell >= 0 || s.crew.kept.length) this.crew.outlive();
+    s.tick += Math.round(years * DAYS_PER_YEAR) * TICKS_PER_DAY;
+    const n = (s.life.beats = (s.life.beats ?? 0) + 1);
+    this.climate((n * 91) % DAYS_PER_YEAR, 30);
+    this.life.age(years);
+    s.coarse = true;
+  }
+  /** Two quiet years that bring the seasons back in step with the calendar. */
+  private settle(): void {
+    const s = this.state;
+    const day = (s.tick / TICKS_PER_DAY) % DAYS_PER_YEAR;
+    for (let d = 2 * DAYS_PER_YEAR - 5; d >= 0; d -= 5) this.climate((day - d + 3 * DAYS_PER_YEAR) % DAYS_PER_YEAR, 5);
+    s.coarse = false;
+  }
+  /** Long step that suits a journey of this many years: fine enough to matter, few enough to finish. */
+  static stride(years: number): number {
+    return years <= 300_000_000 ? AGE_YEARS : Math.min(500_000, Math.ceil(years / 3000));
   }
 
   /** Sunlight reaching a latitude on a day of the year, 0..~1.2, averaged over the day. */
@@ -121,7 +171,7 @@ export class World {
       const light = World.sunlight(this.lat[i]!, dayOfYear) * (1 - 0.34 * ice[i]!);
       const goal = -40 + 70 * light + air.warmth + 10 * air.haze - Math.max(0, e) * 0.0058 + (land ? 0 : 2);
       const speed = 1 - Math.exp(-days / (land ? 18 : 95));
-      next[i] = temp[i]! + (goal - temp[i]!) * speed + (sum / cnt - temp[i]!) * mix;
+      next[i] = temp[i]! + (goal - temp[i]!) * speed + (sum / cnt - temp[i]!) * Math.min(mix, 0.9 - speed); // capped, or long steps would overshoot
     }
     temp.set(next);
     for (let i = 0; i < n; i++) {
@@ -138,21 +188,22 @@ export class World {
     wet.set(next);
   }
 
-  /** Climate as a small smooth map for the painter: R temp, G wet, B ice, A 255. */
+  /** Climate as a small smooth map for the painter: R temp, G wet, B ice, A how alive the sea is. */
   climateMap(w = 256, h = 128): Uint8Array {
     const { temp, ice, wet } = this.state;
     const link = this.mapLinks(w, h);
+    const glow = this.life.glow();
     const out = new Uint8Array(w * h * 4);
     for (let i = 0; i < w * h; i++) {
-      let t = 0, m = 0, c = 0;
+      let t = 0, m = 0, c = 0, v = 0;
       for (let k = 0; k < 3; k++) {
         const q = link.id[i * 3 + k]!, f = link.f[i * 3 + k]!;
-        t += temp[q]! * f; m += wet[q]! * f; c += ice[q]! * f;
+        t += temp[q]! * f; m += wet[q]! * f; c += ice[q]! * f; v += glow[q]! * f;
       }
       out[i * 4] = Math.max(0, Math.min(255, ((t + 60) / 120) * 255));
       out[i * 4 + 1] = m * 255;
       out[i * 4 + 2] = c * 255;
-      out[i * 4 + 3] = 255;
+      out[i * 4 + 3] = Math.max(1, v * 255);
     }
     return out;
   }

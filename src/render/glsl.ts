@@ -49,7 +49,11 @@ void main() {
   vec2 sp = floor(gl_FragCoord.xy);
   vec2 w = floor((sp + 0.5 - uView * 0.5) / uScale) + uCam;
   float q = w.y / uH;
-  if (uMood.x > 0.5) q = 0.36 + 0.3 * q + 0.16 * vn(vec2(w.x * 0.009, w.y * 0.009 + uTime * 0.04)); // inside the rock there is no surface
+  bool open = uMood.x < 0.5;
+  if (uMood.x > 2.5) q = 0.86 - 0.34 * uMood.z + 0.2 * q + 0.1 * vn(vec2(w.x * 0.007, w.y * 0.011 + uTime * 0.03)); // the deep: hardly any light left
+  else if (uMood.x > 1.5) q = 0.16 + 0.26 * q + 0.14 * vn(vec2(w.x * 0.008, w.y * 0.01 + uTime * 0.05)); // between grains of sunlit sand
+  else if (uMood.x > 0.5) q = 0.36 + 0.3 * q + 0.16 * vn(vec2(w.x * 0.009, w.y * 0.009 + uTime * 0.04)); // inside the rock there is no surface
+  else if (uMood.z > 0.5) q *= 0.62; // shallow: the light reaches the floor
   float murk = fbm(vec2(w.x * 0.006 + uTime * 0.01, w.y * 0.021)) - 0.5;
   float qq = q + murk * 0.07 - (w.x - uCam.x) * 0.00022;
   float mixv = smoothstep(0.37, 0.52, qq);
@@ -58,8 +62,20 @@ void main() {
   float ramp = bayer(ivec2(w)) < mixv ? 1.0 : 2.0;
   // surface seen from below: a trembling skin of hazy light
   float wave = sin(w.x * 0.05 + uTime * 0.9) * 2.0 + sin(w.x * 0.021 - uTime * 0.55) * 3.0 + vn(vec2(w.x * 0.12, uTime * 0.7)) * 5.0;
-  float d = uMood.x > 0.5 ? 99.0 : w.y - 22.0 - wave;
-  if (d < 0.0) { // the underside of the waves: long folds of hazy sky
+  float d = !open ? 99.0 : w.y - 22.0 - wave * (1.0 - uMood.y);
+  if (open && uMood.y > 0.5) { // a ceiling of ice: hanging keels, green light leaking through the thin places
+    vec2 c = vec2(w.x * 0.018, 3.0);
+    float keel = 26.0 + 62.0 * vn(c) * vn(c * 2.7 + 4.0) + 10.0 * vn(vec2(w.x * 0.11, 8.0));
+    float e = keel - w.y;
+    if (e > 0.0) {
+      float sheet = vn(vec2(w.x * 0.03 + w.y * 0.05, w.y * 0.09)); float cut = abs(vn(vec2(w.x * 0.045 + w.y * 0.02, w.y * 0.03 + 5.0)) - 0.5);
+      ramp = 10.0; s = 3.2 + sheet * 2.3 - clamp(e * 0.018, 0.0, 1.0) + (e < 2.0 ? 1.6 : 0.0);
+      if (cut < 0.03) s -= 1.5; else if (cut < 0.055) s += 0.8;
+      if (e > 2.0 && vn(vec2(w.x * 0.012, 2.0)) > 0.56 + bayer(ivec2(w)) * 0.16) { ramp = 8.0; s += 0.5; }
+      s -= (1.0 - uSun) * 3.4;
+    } else s -= 0.55;
+  }
+  else if (d < 0.0) { // the underside of the waves: long folds of hazy sky
     float fold = vn(vec2(w.x * 0.02 + uTime * 0.12, w.y * 0.22 - uTime * 0.1)) + 0.6 * vn(vec2(w.x * 0.055 - uTime * 0.2, w.y * 0.4));
     ramp = 11.0; s = 4.1 + fold * 2.3 + clamp(d * 0.03, -0.8, 0.0) - (1.0 - uSun) * 4.2;
   }
@@ -157,11 +173,12 @@ void main() {
     }
     fl = 0.86 + 0.1 * sin(uTime * 2.3 + w.x * 0.02) + 0.06 * sin(uTime * 5.1);
     bool water = ramp < 2.5 && t.a > 0.3;
-    if (kind < 1.5) {
-      float r = rays(w, uTime) * uSun * (1.0 - smoothstep(0.05, 0.8, w.y / uH + 0.12 * vn(vec2((w.x + w.y * 0.42) * 0.05, 2.0)))) * (0.35 + 0.65 * t.a);
+    bool day = kind < 1.5 || (kind > 2.5 && kind < 3.5);
+    if (day) {
+      float r = rays(w, uTime) * uSun * (1.0 - smoothstep(0.05, kind > 2.5 ? 1.5 : 0.8, w.y / uH + 0.12 * vn(vec2((w.x + w.y * 0.42) * 0.05, 2.0)))) * (0.35 + 0.65 * t.a);
       s += r * 1.5;
     }
-    if (!water) s -= (1.0 - uSun) * 1.25 * (1.0 - min(1.0, t.b * 1.6)) * (kind < 1.5 ? 1.0 : 0.0);
+    if (!water) s -= (1.0 - uSun) * 1.25 * (1.0 - min(1.0, t.b * 1.6)) * (day ? 1.0 : 0.0);
     float warm = t.b * fl + halo * (water ? t.a : 0.18);
     if (warm > 0.02) {
       if (water) { // violet, then rose, then fire
@@ -288,8 +305,8 @@ void main() {
     return;
   }
   vec2 uv = toUv(d);
-  vec3 cl; { vec2 q = uv * vec2(256.0, 128.0) - 0.5; ivec2 i = ivec2(floor(q)); vec2 f = fract(q); 
-    #define C(a, c) texelFetch(uClimate, ivec2((i.x + a + 256) & 255, clamp(i.y + c, 0, 127)), 0).rgb
+  vec4 cl; { vec2 q = uv * vec2(256.0, 128.0) - 0.5; ivec2 i = ivec2(floor(q)); vec2 f = fract(q); 
+    #define C(a, c) texelFetch(uClimate, ivec2((i.x + a + 256) & 255, clamp(i.y + c, 0, 127)), 0)
     cl = mix(mix(C(0, 0), C(1, 0), f.x), mix(C(0, 1), C(1, 1), f.x), f.y); }
   float temp = cl.r * 120.0 - 60.0, wet = cl.g, ice = cl.b;
   float h = H(p), hl = H(p + ivec2(-1, 0)), hr = H(p + ivec2(1, 0)), hu = H(p + ivec2(0, -1)), hd = H(p + ivec2(0, 1));
@@ -304,6 +321,11 @@ void main() {
     float green = clamp(iron * (1.0 - oxy * 1.6), 0.0, 1.0);
     ramp = 0.34 + b * 0.2 + (vn3(d * 7.0) - 0.5) * 0.3 < green - deep * 0.62 ? 2.0 : 1.0;
     if (ramp == 1.0) s += 0.75;
+    // water thick with life turns milky green in swirls that follow the currents
+    vec3 wv0 = vec3(vn3(d * 9.0 + uTime * 0.012), vn3(d * 9.0 + 31.0), vn3(d * 9.0 + 57.0)) - 0.5;
+    float swirl = vn3(d * 24.0 + wv0 * 4.2) * 0.6 + vn3(d * 61.0 + wv0 * 7.0) * 0.4;
+    float milk = cl.a * 1.15 - 0.62 * swirl - 0.06;
+    if (milk > 0.0) { if (b < 0.25 + milk * 2.4) ramp = 8.0; s += 0.35 + milk * 1.5; if (milk > 0.3 && swirl < 0.3) s += 0.9; }
     bool shore = hl >= 0.0 || hr >= 0.0 || hu >= 0.0 || hd >= 0.0;
     if (h > -160.0 && !shore) s = max(s, 4.6);
     if (shore) { float foam = sin(uTime * 1.1 + (d.x + d.y * 1.7 + d.z) * 140.0); s = foam > 0.1 ? 6.2 : 5.1; }

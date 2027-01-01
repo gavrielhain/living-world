@@ -13,7 +13,7 @@ export const PORE_W = 720;
 export const PORE_H = 900;
 
 /** Seamless noise in world space with roughly `scale` world units per feature. */
-const pn = (x: number, y: number, scale: number, seed: number): number => {
+export const pn = (x: number, y: number, scale: number, seed: number): number => {
   const n = Math.max(1, Math.round(PORE_W / scale));
   const q = n / PORE_W;
   return noise2p(x * q, y * q, seed, n);
@@ -81,10 +81,11 @@ function hotSpots(seed: number, i: number): Vent[] {
 }
 
 /** The scene repeats sideways; picks the copy of x closest to where we look. */
-const nearTo = (c: number) => (x: number): number => x - Math.round((x - c) / PORE_W) * PORE_W;
+export const nearTo = (c: number) => (x: number): number => x - Math.round((x - c) / PORE_W) * PORE_W;
 
 /** Paint one foam layer. (ox, oy) is the world position of pixel (0,0) and k the magnification. */
-function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, oy: number, k: number): { b: Bitmap; vents: Vent[] } {
+function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, oy: number, k: number, alive: number): { b: Bitmap; vents: Vent[] } {
+  const mats = 0.42 + (1 - alive) * 0.6;
   const f = FOAMS[i]!;
   const seed = seed0 + i * 100;
   const rel = new Relief(w, h);
@@ -118,7 +119,7 @@ function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, o
     const vein = Math.abs(pn(wx, wy, 24, seed + 40) - 0.5);
     if (vein < 0.018 && e > 0.3) { ramp = R.ochre; s = 2.6 + light * 3.4; }
     // living film along the inner lip of the walls
-    const film = e < 0.2 + 0.22 * pn(wx, wy, 11, seed + 44) && pn(wx, wy, 45, seed + 45) > 0.42;
+    const film = e < 0.2 + 0.22 * pn(wx, wy, 11, seed + 44) && pn(wx, wy, 45, seed + 45) > mats;
     if (film) {
       ramp = pn(wx, wy, 90, seed + 46) > 0.5 ? R.coral : R.mint;
       s = 1.9 + light * 2.8 + (pn(wx, wy, 2.4, seed) > 0.68 ? 1 : 0);
@@ -141,14 +142,14 @@ function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, o
       }
   }
   if (i === 2) {
-    growFringe(b, seed, ox, oy, k);
+    growFringe(b, seed, ox, oy, k, mats + 0.02);
     growCrystals(b, seed, ox, oy, k);
   }
   return { b, vents };
 }
 
 /** Living threads that hang from the film into the open room. */
-function growFringe(b: Bitmap, seed: number, ox: number, oy: number, k: number): void {
+function growFringe(b: Bitmap, seed: number, ox: number, oy: number, k: number, mats: number): void {
   const f = FOAMS[2]!;
   const rng = Rng.from('fringe' + seed);
   const near = k === 1 ? (x: number): number => x : nearTo(ox + b.w / 2 / k);
@@ -158,7 +159,7 @@ function growFringe(b: Bitmap, seed: number, ox: number, oy: number, k: number):
     const room = foamAt(f, wx, wy, seed);
     const th = f.wall * wallSwell(f, wx, wy, seed);
     const e = 1 - room.d / th;
-    if (e < 0.02 || e > 0.22 || pn(wx, wy, 45, seed + 45) < 0.44) continue;
+    if (e < 0.02 || e > 0.22 || pn(wx, wy, 45, seed + 45) < mats) continue;
     const sx = k === 1 ? Math.round(wx) % PORE_W : Math.round((wx - ox) * k);
     if (!b.rampAt(sx, Math.round((wy - oy) * k))) continue;
     const ramp = pn(wx, wy, 90, seed + 46) > 0.5 ? R.coral : R.mint;
@@ -223,7 +224,7 @@ function growCrystals(b: Bitmap, seed: number, ox: number, oy: number, k: number
 
 /** Tallest view the painting must fill, in art pixels. */
 export const PORE_VIEW = 840;
-const wrapSize = (i: number): [number, number] => [PORE_W, Math.ceil(PORE_H * FOAMS[i]!.parallax + PORE_VIEW * (1 - FOAMS[i]!.parallax))];
+export const wrapSize = (i: number): [number, number] => [PORE_W, Math.ceil(PORE_H * FOAMS[i]!.parallax + PORE_VIEW * (1 - FOAMS[i]!.parallax))];
 
 /** Dark arcs right in front of the lens. */
 function frame(seed: number, w: number, h: number, k: number): Bitmap {
@@ -240,15 +241,15 @@ function frame(seed: number, w: number, h: number, k: number): Bitmap {
   return rel.shade((x, y, _m, light) => [noise2(x * 0.05, y * 0.05, seed) > 0.62 ? R.violet : R.basalt, clamp(0.3 + smooth(0.4, 1, light) * 2, 0, 3)], []);
 }
 
-export function paintPore(seed: number): PaintedScene {
+export function paintPore(seed: number, alive = 1): PaintedScene {
   const layers: SceneLayer[] = FOAMS.map((f, i) => {
     const [w, h] = wrapSize(i);
-    const { b, vents } = paintFoam(seed, i, w, h, 0, 0, 1);
+    const { b, vents } = paintFoam(seed, i, w, h, 0, 0, 1, alive);
     return { w, h, parallax: f.parallax, depth: f.depth, pixels: b.pack(), vents };
   });
   const fr = frame(seed, 1000, 1090, 1);
   layers.push({ w: fr.w, h: fr.h, parallax: 1.36, depth: 0, pixels: fr.pack(), vents: [] });
-  return { kind: 'pore', w: PORE_W, h: PORE_H, layers };
+  return { kind: 'pore', env: 'vent', w: PORE_W, h: PORE_H, layers };
 }
 
 export const HERO_ZOOM = 2.2;
@@ -256,13 +257,13 @@ export const HERO_ZOOM = 2.2;
  * The same rooms magnified around one cell. `centres` are the layer positions
  * (from the pore view) that must sit in the middle of the new view.
  */
-export function paintHero(seed: number, centres: [number, number][], w = 460, h = 800): PaintedScene {
+export function paintHero(seed: number, centres: [number, number][], alive = 1, w = 460, h = 800): PaintedScene {
   const layers: SceneLayer[] = FOAMS.map((f, i) => {
     const [cx, cy] = centres[i]!;
-    const { b, vents } = paintFoam(seed, i, w, h, cx - w / 2 / HERO_ZOOM, cy - h / 2 / HERO_ZOOM, HERO_ZOOM);
+    const { b, vents } = paintFoam(seed, i, w, h, cx - w / 2 / HERO_ZOOM, cy - h / 2 / HERO_ZOOM, HERO_ZOOM, alive);
     return { w, h, parallax: f.parallax, depth: f.depth, pixels: b.pack(), vents: vents.filter((v) => v.x > -100 && v.x < w + 100 && v.y > -100 && v.y < h + 100) };
   });
   const fr = frame(seed, w + 160, h + 120, 2);
   layers.push({ w: fr.w, h: fr.h, parallax: 1.36, depth: 0, pixels: fr.pack(), vents: [] });
-  return { kind: 'hero', w, h, layers };
+  return { kind: 'hero', env: 'vent', w, h, layers };
 }
