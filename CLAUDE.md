@@ -70,10 +70,10 @@ The APK itself: https://github.com/gavrielhain/living-world/releases/latest/down
 
 | Done when | State |
 |---|---|
-| Works at phone size | 412x915 and 412x780, real touch, all 6 zoom levels, in the page. The APK on a virtual phone: test written, result not in yet |
+| Works at phone size | 412x915 and 412x780, real touch, all 6 zoom levels, in the page. The APK on a virtual Android 16 phone, 1080x2400 with a camera hole |
 | Seeds give different planets | In tests |
-| The APK installs and opens, the world is kept after closing | The APK builds and is signed. Virtual phone test (`tools/apk-test.mjs`): result not in yet. NOT yet on the owner's A35 |
-| A second version arrives inside the app, no new APK, nothing lost | Passed in the page with a stand-in shell, also with a damaged and a broken version. On the virtual phone: result not in yet. NOT yet on the owner's A35 |
+| The APK installs and opens, the world is kept after closing | Passed on the virtual phone (`tools/apk-test.mjs`, all checks). NOT yet on the owner's A35 |
+| A second version arrives inside the app, no new APK, nothing lost | Passed on the virtual phone, also with a damaged and a broken version, and with old saves of both formats. NOT yet on the owner's A35 |
 | Owner approved the art style | Waiting |
 
 **Stage 1, first cells: built, being finished.**
