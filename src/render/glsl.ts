@@ -339,6 +339,8 @@ float cloudAt(vec3 d, float wet, float fine) {
   float belt = 0.07 * cos(lat * 9.0) - 0.05 * smoothstep(0.35, 0.5, abs(lat)) * smoothstep(0.7, 0.55, abs(lat));
   return n + belt + (wet - 0.5) * 0.16;
 }
+vec4 life(vec4 t) { return vec4(t.rgb, floor(floor(t.a * 255.0 + 0.5) / 8.0) / 31.0); }
+float hueRamp(int h) { return h == 1 ? 8.0 : h == 2 ? 6.0 : h == 3 ? 7.0 : h == 4 ? 11.0 : h == 5 ? 2.0 : h == 6 ? 9.0 : 12.0; }
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   vec2 fp = vec2(p);
@@ -375,8 +377,11 @@ void main() {
     return;
   }
   vec2 uv = toUv(d);
-  vec4 cl; { vec2 q = uv * vec2(256.0, 128.0) - 0.5; ivec2 i = ivec2(floor(q)); vec2 f = fract(q); 
-    #define C(a, c) texelFetch(uClimate, ivec2((i.x + a + 256) & 255, clamp(i.y + c, 0, 127)), 0)
+  int hue = 1; vec4 cl; { vec2 q = uv * vec2(256.0, 128.0) - 0.5; ivec2 i = ivec2(floor(q)); vec2 f = fract(q); 
+    #define CC(a, c) texelFetch(uClimate, ivec2((i.x + (a) + 256) & 255, clamp(i.y + (c), 0, 127)), 0)
+    #define C(a, c) life(CC(a, c))
+    vec2 wob = (vec2(vn3(d * 31.0), vn3(d * 31.0 + 9.0)) - 0.5) * 1.1 + (b - 0.5) * 0.35; // the borders between colours wander
+    hue = int(CC(f.x + wob.x > 0.5 ? 1 : 0, f.y + wob.y > 0.5 ? 1 : 0).a * 255.0 + 0.5) & 7;
     cl = mix(mix(C(0, 0), C(1, 0), f.x), mix(C(0, 1), C(1, 1), f.x), f.y); }
   float temp = cl.r * 120.0 - 60.0, wet = cl.g, ice = cl.b;
   float h = H(p), hl = H(p + ivec2(-1, 0)), hr = H(p + ivec2(1, 0)), hu = H(p + ivec2(0, -1)), hd = H(p + ivec2(0, 1));
@@ -395,7 +400,7 @@ void main() {
     vec3 wv0 = vec3(vn3(d * 9.0 + uTime * 0.012), vn3(d * 9.0 + 31.0), vn3(d * 9.0 + 57.0)) - 0.5;
     float swirl = vn3(d * 24.0 + wv0 * 4.2) * 0.6 + vn3(d * 61.0 + wv0 * 7.0) * 0.4;
     float milk = cl.a * 1.15 - 0.62 * swirl - mix(0.5, 0.06, green); // old seas are rich everywhere, young blue ones only where currents bring food up
-    if (milk > 0.0) { if (b < 0.25 + milk * 2.4) ramp = 8.0; s += 0.35 + milk * 1.5; if (milk > 0.3 && swirl < 0.3) s += 0.9; }
+    if (milk > 0.0) { if (b < 0.25 + milk * 2.4) ramp = hue == 0 || hue == 7 ? 8.0 : hueRamp(hue); s += 0.35 + milk * 1.5; if (milk > 0.3 && swirl < 0.3) s += 0.9; }
     bool shore = hl >= 0.0 || hr >= 0.0 || hu >= 0.0 || hd >= 0.0;
     if (h > -160.0 && !shore) s = max(s, 4.6);
     if (shore) { float foam = sin(uTime * 1.1 + (d.x + d.y * 1.7 + d.z) * 140.0); s = foam > 0.1 ? 6.2 : 5.1; }
@@ -423,7 +428,7 @@ void main() {
     if (alt > 0.34 + b * 0.12) { ramp = b < 0.5 + alt * 0.5 ? 5.0 : 4.0; s = 3.2 + alt * 1.9 + grain * 0.6; }
     if (uAir.w > 0.004) { // what really grows here: films first, then steppe, then closed forest
       float veg = smoothstep(0.12, 0.85, cl.a) * smoothstep(-6.0, 4.0, temp) * (1.0 - alt * 0.9) + grain * 0.42;
-      if (veg > 0.16 + b * 0.22) { float wood = smoothstep(0.42, 0.72, veg + (wet - 0.4) * 0.4); ramp = wood < 0.25 + b * 0.3 && dry > 0.5 ? 6.0 : 12.0; s = (ramp == 6.0 ? 4.3 : 4.5 - wood * 1.7) + grain * 1.7 + alt; }
+      if (veg > 0.16 + b * 0.22) { float wood = smoothstep(0.42, 0.72, veg + (wet - 0.4) * 0.4); ramp = (hue == 0 || hue == 7) && wood < 0.25 + b * 0.3 && dry > 0.5 ? 6.0 : hue == 7 && vn3(d * uR * 0.16) > 0.56 ? 6.0 : hueRamp(hue); s = (ramp == 6.0 ? 4.3 : 4.5 - wood * 1.7) + grain * 1.7 + alt; }
     }
     s -= relief * 2.35;
     if (near2 > 0.0) { // dry river beds and long cracks run between the higher ground
@@ -495,6 +500,8 @@ void main() {
       if (gl > 0.0) { ramp = b < gl * 7.0 ? 8.0 : ramp; s = max(s, 1.5 + gl * 11.0); }
       if (gl > 0.06 && h21(fp + floor(uTime * 1.5 + h21(fp) * 9.0)) > 0.985) { ramp = 8.0; s = 6.4; }
     }
+    // where somebody keeps a fire going
+    if (hue == 7 && storm == 0.0 && cl.a > 0.05) { float one = h21(floor(d.xy * uR * 0.45) + floor(d.z * uR * 0.45) * 7.0); if (one > 0.86) { ramp = 3.0; s = sea ? 4.2 : 5.6 + sin(uTime * 2.0 + one * 90.0) * 0.5; } else if (one > 0.7) { ramp = 3.0; s = 2.4; } }
     // thunder inside the thick clouds
     if (storm > 0.12) {
       vec3 cell = floor(d * 9.0); float id = h21(cell.xy * 3.1 + cell.z * 17.0);

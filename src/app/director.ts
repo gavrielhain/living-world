@@ -533,7 +533,7 @@ export class Director {
     const light = clamp(smooth(-0.12, 0.4, up) * 0.96 + 0.04, 0, 1);
     const g = this.grade.u;
     const drawPlanet = (rt: RenderTexture): void => {
-      this.planet!.render(rt, this.cam, this.time, sun.dir, air, q.clouds);
+      this.planet!.render(rt, this.cam, this.time, sun.dir, air, q.clouds, tick / 525600e6);
     };
     const env = this.spot?.env ?? 'vent', micro = this.ground, dry = isLand(env);
     this.clockLight = light; this.tick = tick;

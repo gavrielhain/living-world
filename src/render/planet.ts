@@ -53,6 +53,7 @@ export class PlanetView {
   private readonly sun = new Float32Array(3);
   private readonly sunView = new Float32Array(3);
   private readonly air = new Float32Array(4);
+  private readonly sky: number; // every age of a planet has other clouds
   private readonly spots = new Float32Array(56 * 4);
 
   constructor(private readonly gpu: Gpu, height: Int16Array, volcanoes: Spot[], vents: Spot[], w: number, h: number) {
@@ -66,7 +67,7 @@ export class PlanetView {
     // every planet has its own weather
     let sky = 0;
     for (let i = 0; i < height.length; i += 997) sky = (sky * 31 + height[i]! + 9000) % 9973;
-    sky = (sky / 9973) * 60;
+    this.sky = sky = (sky / 9973) * 60;
     this.heightSrc = dataTexture(px, MAP_W, MAP_H);
     this.climateSrc = dataTexture(this.climate, 256, 128);
     this.geoTarget = gpu.target(w, h);
@@ -89,15 +90,15 @@ export class PlanetView {
     this.climate.set(map);
     this.climateSrc.update();
   }
-  render(target: RenderTexture, cam: PlanetCam, time: number, sun: [number, number, number], air: Air, clouds: boolean): void {
+  render(target: RenderTexture, cam: PlanetCam, time: number, sun: [number, number, number], air: Air, clouds: boolean, age = 0): void {
     this.center.set([cam.cx, cam.cy]);
     this.sun.set(sun);
     const sl = Math.sin(cam.lat), cl = Math.cos(cam.lat), so = Math.sin(cam.lon), co = Math.cos(cam.lon);
     this.sunView.set([sun[0] * co - sun[2] * so, -sun[0] * sl * so + sun[1] * cl - sun[2] * sl * co, sun[0] * cl * so + sun[1] * sl + sun[2] * cl * co]);
-    this.air.set([air.haze, air.oxygen, air.iron, 0]);
+    this.air.set([air.haze, air.oxygen, air.iron, 1]);
     const u = { uR: cam.r, uMorph: cam.morph, uLat: cam.lat, uLon: cam.lon, uTime: time };
     Object.assign(this.geo.u, u);
-    Object.assign(this.paint.u, u, { uClouds: clouds ? 1 : 0 });
+    Object.assign(this.paint.u, u, { uClouds: clouds ? 1 : 0, uSky: this.sky + age * 0.0043 });
     this.gpu.draw(this.geoStage, this.geoTarget);
     this.gpu.draw(this.stage, target);
   }

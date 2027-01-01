@@ -194,11 +194,12 @@ export class World {
     wet.set(next);
   }
 
-  /** Climate as a small smooth map for the painter: R temp, G wet, B ice, A how alive the sea is. */
+  /** Climate as a small smooth map for the painter: R temp, G wet, B ice, A how alive a place is (5 bits) and in what colour (3 bits). */
   climateMap(w = 256, h = 128): Uint8Array {
     const { temp, ice, wet } = this.state;
     const link = this.mapLinks(w, h);
-    const glow = this.bio.glow();
+    const glow = this.bio.glow(), hue = this.bio.colour();
+    for (const p of this.state.folk.list) if (p.gone < 0) for (const q of p.villages) if (q.lost < 0) hue[q.cell] = 7;
     const out = new Uint8Array(w * h * 4);
     for (let i = 0; i < w * h; i++) {
       let t = 0, m = 0, c = 0, v = 0;
@@ -209,7 +210,7 @@ export class World {
       out[i * 4] = Math.max(0, Math.min(255, ((t + 60) / 120) * 255));
       out[i * 4 + 1] = m * 255;
       out[i * 4 + 2] = c * 255;
-      out[i * 4 + 3] = Math.max(1, v * 255);
+      out[i * 4 + 3] = Math.max(1, (Math.min(31, Math.round(v * 31)) << 3) | hue[link.id[i * 3]!]!);
     }
     return out;
   }

@@ -1,5 +1,6 @@
 import { bodyOf, catches, tempAt, type Body } from './body';
 import { COUNT, FIRST, T, diff, mutate, planOf, rank, valid, type Change, type Genome, type Plan, type Trait } from './traits';
+import { mainHue } from '../art/life/hue';
 import { Rng } from './rng';
 import type { World } from './world';
 
@@ -12,6 +13,8 @@ import type { World } from './world';
  *
  * Nothing here knows what should happen.
  */
+/** The colours of life that can be told apart from space. 7 is a place with a village. */
+const HUE_CODE: string[][] = [['leaf'], ['mint', 'ice', 'stone'], ['ochre'], ['coral'], ['haze', 'ember'], ['lagoon', 'abyss'], ['violet', 'basalt']];
 export const SLOTS = 24; // species that fit in one map cell
 export const KINDS = 320; // species alive at once
 export const AGE_YEARS = 500_000;
@@ -144,12 +147,19 @@ export class Biota {
   private readonly rng: Rng;
   private made = 0; // oxygen made in the last step
   private readonly bright = new Float32Array(3);
+  private held = false;
+  private readonly warm: Float64Array;
+  private readonly who = new Int32Array((SLOTS + 1) * (SLOTS + 1)); // whom each resident eats here, and how well
+  private readonly how = new Float32Array((SLOTS + 1) * (SLOTS + 1));
+  private readonly upTo = new Int32Array(SLOTS + 1);
+  private readonly hue = new Float64Array(SLOTS + 1);
   private brew = 3.3; // the young planet cooks less and less soup
   events: LifeEvent[] = [];
 
   constructor(private readonly w: World, readonly s: BiotaState) {
     const n = (this.n = w.g.n);
     this.near = w.g.near;
+    this.warm = new Float64Array(n * 3);
     this.vent = new Float32Array(n);
     this.depth = new Uint8Array(n);
     this.sea = new Uint8Array(n);
@@ -245,6 +255,14 @@ export class Biota {
   // ---- places
   /** Temperature where a body of this kind lives: the floor of a deep sea is cold, a vent is hot. */
   warmth(c: number, float = 0): number {
+    return this.held ? this.warm[c * 3 + (float > 1 ? 2 : float)]! : this.warmthNow(c, float);
+  }
+  /** Within one long step the climate stands still, so every place is measured once. */
+  private hold(): void {
+    for (let c = 0; c < this.n; c++) for (let f = 0; f < 3; f++) this.warm[c * 3 + f] = this.warmthNow(c, f);
+    this.held = true;
+  }
+  private warmthNow(c: number, float: number): number {
     const t = this.w.state.temp[c]!;
     if (!this.sea[c]) return t;
     const d = -this.w.elev[c]!;
@@ -319,7 +337,7 @@ export class Biota {
   /** One long step for every living thing on the planet. */
   private grow(days: number): void {
     const { count, ids, mass, dead } = this.s;
-    const { E, eats, fit, hunted, pool, want, bodies, seen, seenN } = this;
+    const { E, eats, fit, hunted, pool, want, bodies, seen, seenN, who, how, upTo, hue } = this;
     const rng = this.rng;
     seenN.fill(0);
     let made = 0;
@@ -329,13 +347,15 @@ export class Biota {
       this.feed(c);
       want.fill(0);
       for (let k = 0; k < m; k++) hunted[k] = 0;
+      let pairs = 0;
       for (let k = 0; k < m; k++) {
         const i = ids[at + k]!, b = bodies[i]!, B = mass[at + k]!;
         const f = (fit[k] = this.suit(b, c));
         const q = B * f;
         want[0]! += q * b.gas; want[1]! += q * b.soup; want[2]! += q * b.dead;
-        if (b.light) want[b.float ? 3 : 4]! += q * b.light * b.tall * this.tint(b, c);
-        if (eats[i]) { const row = i * KINDS, h = q * (1 - b.eyed * (1 - this.bright[b.float]!) * 0.6); for (let j = 0; j < m; j++) { const e = E[row + ids[at + j]!]!; if (e) hunted[j]! += h * e; } }
+        if (b.light) want[b.float ? 3 : 4]! += q * b.light * b.tall * (hue[k] = this.tint(b, c));
+        if (eats[i]) { const row = i * KINDS, h = q * (1 - b.eyed * (1 - this.bright[b.float]!) * 0.6); for (let j = 0; j < m; j++) { const e = E[row + ids[at + j]!]!; if (e) { hunted[j]! += h * e; who[pairs] = j; how[pairs++] = e; } } }
+        upTo[k] = pairs;
       }
       const s0 = pool[0]! / (HOLD + want[0]!), s1 = pool[1]! / (HOLD + want[1]!), s2 = pool[2]! / (HOLD + want[2]!);
       let lost = 0;
@@ -344,10 +364,10 @@ export class Biota {
         const i = ids[at + k]!, b = bodies[i]!, B = mass[at + k]!, f = fit[k]!;
         let I = b.gas * s0 + b.soup * s1 + b.dead * s2;
         const li = b.float ? 3 : 4;
-        const L = b.light ? (b.light * this.tint(b, c) * pool[li]!) / (HOLD * 1.3 + want[li]! / b.tall) : 0;
+        const L = b.light ? (b.light * hue[k]! * pool[li]!) / (HOLD * 1.3 + want[li]! / b.tall) : 0;
         I += L;
         let P = 0;
-        if (eats[i]) { const row = i * KINDS; for (let j = 0; j < m; j++) { const e = E[row + ids[at + j]!]!; if (e) P += (e * PREY * mass[at + j]!) / (0.35 + hunted[j]!); } P *= b.eat * (1 - b.eyed * (1 - this.bright[b.float]!) * 0.6); }
+        if (eats[i]) { for (let z = k ? upTo[k - 1]! : 0; z < upTo[k]!; z++) { const j = who[z]!; P += (how[z]! * PREY * mass[at + j]!) / (0.35 + hunted[j]!); } P *= b.eat * (1 - b.eyed * (1 - this.bright[b.float]!) * 0.6); }
         I = f * (I + P) * this.breath(b, c);
         const gain = (1.25 * I) / (1 + I * 0.9);
         if (b.split) made += B * f * L;
@@ -597,6 +617,7 @@ export class Biota {
     s.recent.push(0);
     if (s.recent.length > 12) s.recent.shift();
     this.sky(years);
+    this.hold();
     const calm = Math.min(1, 0.45 + years / AGE_YEARS * 0.55);
     this.grow(1.7 * calm);
     if (calm > 0.95 || rng.next() < calm) { this.spread(); this.voyages(); }
@@ -618,6 +639,7 @@ export class Biota {
     this.notice();
     if (s.beats % 20 === 0) this.page();
     if (s.gone.length > 900) this.forget();
+    this.held = false;
     void air;
   }
   /** Air, fire and stone: what the living do to the sky, and what the planet does to the living. */
@@ -774,6 +796,22 @@ export class Biota {
   glow(): Float32Array {
     const out = new Float32Array(this.n);
     for (let c = 0; c < this.n; c++) { let t = 0; for (let k = 0, at = c * SLOTS; k < this.s.count[c]!; k++) t += this.s.mass[at + k]!; out[c] = t <= 0 ? 0 : Math.max(0, Math.min(1, (Math.log10(t) + 1.6) / 3.2)); }
+    return out;
+  }
+  private readonly roots = new Map<number, number>();
+  /** The oldest ancestor with the same kind of body: relatives share its looks. */
+  root(sp: Species): number {
+    const was = this.roots.get(sp.id);
+    if (was !== undefined) return was;
+    const up = sp.parent ? this.find(sp.parent) : undefined, r = up && planOf(up.genome) === planOf(sp.genome) ? this.root(up) : sp.id;
+    this.roots.set(sp.id, r);
+    return r;
+  }
+  /** What colour life gives every place from far away: that of whoever lives there by light. A number in HUE_CODE. */
+  colour(): Uint8Array {
+    const out = new Uint8Array(this.n).fill(1), own = new Uint8Array(KINDS);
+    for (const sp of this.s.species) own[sp.slot] = Math.max(0, HUE_CODE.findIndex((q) => q.includes(mainHue(sp.genome, sp.id, this.root(sp)))));
+    for (let c = 0; c < this.n; c++) { let m = 0; for (let k = 0, at = c * SLOTS; k < this.s.count[c]!; k++) { const i = this.s.ids[at + k]!, M = this.s.mass[at + k]!; if (M > m && this.bodies[i]!.light > 0 && v(this.slots[i]!.genome, 'light') >= 2) { m = M; out[c] = own[i]!; } } }
     return out;
   }
   line(id: number): Species[] {
