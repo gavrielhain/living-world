@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { unpackWorld } from '../src/app/save';
 import { World } from '../src/sim/world';
 import { Reporter } from '../src/sim/report';
+import { THING_FRAMES, drawThing, type Thing } from '../src/art/life/village';
 import { cellBox, drawCell } from '../src/art/cell';
 import { cellLook } from '../src/life/micro';
 import { Bitmap } from '../src/art/bitmap';
@@ -52,5 +53,14 @@ if (mode === 'world') {
   for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) b.set(x, y, R.abyss, 2.2 + ((Math.floor(x / box) + Math.floor(y / box)) % 2) * 0.35);
   list.forEach((sp, i) => { const k = rep.of(sp), r = Math.round(L * 0.3), d = k.plan === 'cell' ? drawCell(cellLook(k.genome, k.id), 'move', 2, -0.4, r) : drawCreature(lookOf(k.genome, k.id, k.root), 'move', 0.1, 1, 0, L), cut = new Bitmap(box, box), q = Math.round((box - (k.plan === 'cell' ? cellBox(r) : d.w)) / 2); cut.blit(d, q, q); b.blit(cut, (i % cols) * box, Math.floor(i / cols) * box); });
   console.log(list.map((q) => `${rep.of(q).many} (${rep.of(q).plan})`).join(' | '));
+  png(b, Number(sc), out!);
+}
+/** Everything a village is made of: node X.mjs out.png scale things L */
+if (mode === 'things') {
+  const L = Number(rest[0] ?? 64), list: [Thing, number, boolean, number, boolean][] = [];
+  for (const wet of [false, true]) { for (let st = 0; st < 5; st++) list.push(['hut', st, wet, 0, st % 2 === 0]); for (const t of ['hearth', 'hearth', 'pots', 'field', 'boat', 'mark', 'rack'] as Thing[]) list.push([t, list.length % 5, wet, list.length % THING_FRAMES[t], t !== 'hearth' || list.at(-1)![0] !== 'hearth']); }
+  const box = Math.ceil(L * 1.5) + 8, b = new Bitmap(6 * box, Math.ceil(list.length / 6) * box);
+  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) b.set(x, y, R.abyss, 2.2 + ((Math.floor(x / box) + Math.floor(y / box)) % 2) * 0.35);
+  list.forEach(([what, style, wet, f, lit], i) => b.blit(drawThing({ what, style, wet, f, lit, seed: i + 3, L }), (i % 6) * box, Math.floor(i / 6) * box));
   png(b, Number(sc), out!);
 }

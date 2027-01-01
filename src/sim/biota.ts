@@ -244,8 +244,9 @@ export class Biota {
     let f = b.temp[tempAt(this.warmth(c, b.float))]!;
     if (sea) {
       if (b.float < 2) f *= PRESS[b.float ? 1 : 0]![Math.abs(this.depth[c]! - b.press)]!;
-      if (b.land) f *= b.size > 4 ? 0.35 : 0.7;
+      if (b.land) f *= b.plan === 'tree' ? 0.04 : b.plan === 'fern' ? 0.16 : b.both ? 0.88 : b.size > 4 ? 0.35 : 0.7; // pipes and waxed leaves drown
     } else if (!b.land) f *= 0.05;
+    else if (b.both) f *= 0.8; // at home in both, best in neither
     return f;
   }
   /** Gas, soup, remains, light at the top, light at the floor (or on land). */
@@ -287,12 +288,15 @@ export class Biota {
     const here = sea ? ox * (1 - 0.9 * this.vent[c]!) * (this.depth[c]! > 1 && b.float === 0 ? Math.min(1, ox * 9) : 1) : ox;
     const air = (b.airHate * 0.45 * here) / (here + 0.03);
     const crowd = (0.16 * b.sick * mass) / (mass + 1.1);
-    if (L) { L.uv = uv; L.cold = cold; L.dry = dry; L.wash = wash; L.lean = lean; L.air = air; L.crowd = crowd; L.cost = b.cost; }
-    return b.cost + uv + cold + dry + wash + lean + air + crowd;
+    // nerves are slow in the cold: a mind is dearest on the floor of the deep
+    const mind = b.mind ? b.mind * Math.max(0, 1 - this.warmth(c, b.float) / 17) : 0;
+    if (L) { L.uv = uv; L.cold = cold; L.dry = dry; L.wash = wash; L.lean = lean; L.air = air; L.crowd = crowd; L.cost = b.cost + mind; }
+    return b.cost + mind + uv + cold + dry + wash + lean + air + crowd;
   }
   /** What breathing adds to eating, and what a large busy body loses without air. */
   private breath(b: Body, c: number): number {
-    const ox = this.w.state.air.oxygen * (this.sea[c] && this.depth[c]! > 1 && b.float === 0 ? 0.6 : 1);
+    const wade = this.sea[c] && !this.depth[c] ? 1 + b.lungs * 0.3 : 1; // warm shallows hold little air: whoever can gulp it at the surface does better
+    const ox = this.w.state.air.oxygen * wade * (this.sea[c] && this.depth[c]! > 1 && b.float === 0 ? 0.6 : 1);
     return (0.55 + 0.75 * b.airUse * (ox / (ox + 0.05))) * (b.airNeed ? Math.min(1, (ox + 0.001) / (b.airNeed * 1.6)) : 1);
   }
 

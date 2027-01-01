@@ -167,10 +167,11 @@ export class Director {
     if (fresh) { this.spot.env = rep.spot.env; if (isLand(rep.spot.env)) this.goal = Math.min(this.goal, 3); }
     this.populate();
   }
+  private hamlet = '';
   private populate(quiet = true): void {
     const p = this.place;
     if (!p) return;
-    if (this.life) { this.life.fill(Director.seen(p, this.life.arena.medium === 'air'), quiet); this.join(this.life); this.callByName(); }
+    if (this.life) { const key = p.villages.map((v) => `${v.name}${v.style}${v.skills.join()}${Math.round(Math.log2(Math.max(2, v.size)) * 0.6)}`).join(); if (key !== this.hamlet) { this.hamlet = key; this.life.raise(p.villages.map((v) => ({ ...v, seed: Math.floor(hash2(v.name.length * 31 + v.name.charCodeAt(v.name.length - 1), v.style, 9) * 1e5) }))); } this.life.fill(Director.seen(p, this.life.arena.medium === 'air'), quiet); this.join(this.life); this.callByName(); }
     if (this.small) { this.small.fill(p.list.filter((r) => r.genome[T.size]! <= 4 && !visible(r.genome) || ['cell', 'ball', 'film'].includes(planOf(r.genome))).slice(0, 9), quiet); this.join(this.small); }
   }
   /** In a village everyone on the stage is somebody: the same people whose stories are told. */
@@ -182,7 +183,7 @@ export class Director {
   }
   /** Who can be seen with bare eyes: the heaviest, and one of every kind of body. */
   private static seen(p: PlaceReport, air: boolean): PlaceReport['list'] {
-    const list = p.list.filter((r) => visible(r.genome)), plans = new Set<string>(), out: PlaceReport['list'] = [];
+    const home = new Set(p.villages.map((v) => v.species)), list = p.list.filter((r) => visible(r.genome) || home.has(r.id)).sort((a, b) => Number(home.has(b.id)) - Number(home.has(a.id))), plans = new Set<string>(), out: PlaceReport['list'] = [];
     for (const r of list) { const k = planOf(r.genome); if (!plans.has(k)) { plans.add(k); out.push(r); } }
     for (const r of list) if (out.length < (air ? 13 : 15) && !out.includes(r)) out.push(r);
     return out;
@@ -252,14 +253,15 @@ export class Director {
       if (kind === 'field') {
         this.life = new Stage(arenaOf(s), `${this.worldSeed}/${spot.cell}`);
         this.life.rush = this.speed;
-        this.cast = new Cast(this.life, this.atlas, (c) => this.painter.ask({ job: 'creature', c }), 8);
+        this.hamlet = '';
+        this.cast = new Cast(this.life, this.atlas, (c) => this.painter.ask({ job: 'creature', c }), 8, (t) => this.painter.ask({ job: 'thing', t }));
         this.populate();
       }
       if (env === 'deep') view.mood[2] = spot.dim;
       if (kind === 'field' && !this.view.fy) {
         // open on the tallest chimney
         const v = [...s.layers[2]!.vents].sort((a, b) => a.y - b.y)[0];
-        this.view.fx = env === 'vent' && v ? Math.round(v.x + 30) : this.crowded(s.w);
+        this.view.fx = this.life?.square ? this.life.square.x : env === 'vent' && v ? Math.round(v.x + 30) : this.crowded(s.w);
         this.view.fy = s.h - Math.floor(this.h / 2);
       }
       if (kind === 'pore') {

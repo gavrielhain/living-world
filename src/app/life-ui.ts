@@ -1,3 +1,4 @@
+import { hash2 } from '../sim/rng';
 import { cellBox, drawCell, type CellAnim } from '../art/cell';
 import { Bitmap, clamp } from '../art/bitmap';
 import { boxOf, drawCreature, lookOf, type Act } from '../art/life/creature';
@@ -217,43 +218,63 @@ export function chronicleBody(list: Entry[], width: number, start: number, open:
 const PLAN_RAMP: Record<string, keyof typeof R> = { cell: 'lagoon', film: 'mint', ball: 'mint', sponge: 'haze', polyp: 'coral', jelly: 'violet', weed: 'leaf', worm: 'ochre', snail: 'haze', squid: 'violet', bug: 'ember', fish: 'ice', moss: 'leaf', fern: 'leaf', tree: 'leaf', beast: 'ember', flyer: 'ice', folk: 'coral' };
 /** Time runs upwards: the first cell is the root, those alive today are the crown. Thickness follows success. */
 export function treeBody(list: TreeNode[], ages: Ages, width: number, open: (id: number) => void): Node[] {
-  const kids = new Map<number, TreeNode[]>(), byId = new Map(list.map((n) => [n.id, n]));
+  const kids = new Map<number, TreeNode[]>(), byId = new Map(list.map((n) => [n.id, n])), now = ages.tick || 1;
+  const end = (n: TreeNode): number => (n.died < 0 ? now : n.died);
   for (const n of list) { const p = byId.has(n.parent) ? n.parent : 0; if (!kids.has(p)) kids.set(p, []); kids.get(p)!.push(n); }
-  const lanes: number[] = [], lane = new Map<number, number>(), now = ages.tick || 1, H = 420, W = width, top = 10;
-  const Y = (t: number): number => Math.round(H - 12 - (t / now) * (H - 24 - top));
-  const alive = (n: TreeNode): number => (n.died < 0 ? now : n.died);
-  // children take the nearest free lane beside their parent
-  const weight = (n: TreeNode): number => 1 + (kids.get(n.id) ?? []).reduce((a, q) => a + weight(q), 0);
-  const order: TreeNode[] = [];
-  const walk = (n: TreeNode): void => { const c = (kids.get(n.id) ?? []).sort((a, b) => b.born - a.born), half = Math.floor(c.length / 2); c.slice(0, half).forEach(walk); order.push(n); c.slice(half).forEach(walk); };
+  // a branch is as thick as everything that ever grew out of it
+  const load = new Map<number, number>(), weigh = (n: TreeNode): number => { const q = 1 + (kids.get(n.id) ?? []).reduce((a, c) => a + weigh(c), 0); load.set(n.id, q); return q; };
+  (kids.get(0) ?? []).forEach(weigh);
+  const W = width, FACE = 30, crown = FACE * 2 + 14, H = crown + 330, ground = H - 16;
+  const Y = (t: number): number => ground - Math.pow(t / now, 0.9) * (ground - crown);
+  // heavy children stay near the middle of their parent, light ones go to its sides
+  const order: TreeNode[] = [], walk = (n: TreeNode): void => {
+    const c = [...(kids.get(n.id) ?? [])].sort((a, b) => load.get(b.id)! - load.get(a.id)!), left: TreeNode[] = [], right: TreeNode[] = [];
+    let a = 0, b = 0; for (const q of c) if (a <= b) { left.unshift(q); a += load.get(q.id)!; } else { right.push(q); b += load.get(q.id)!; }
+    left.forEach(walk); order.push(n); right.forEach(walk);
+  };
   (kids.get(0) ?? []).forEach(walk);
-  void weight; void lanes;
-  order.forEach((n, i) => lane.set(n.id, 8 + Math.round((i / Math.max(1, order.length - 1)) * (W - 16))));
-  const b = new Bitmap(W, H);
-  const put = (x: number, y: number, r: number, s: number): void => { if (x >= 0 && y >= 0 && x < W && y < H) b.set(x, y, r, s); };
-  // the years, as faint lines
-  for (let g = 1e9 * TICKS_YEAR; g < now; g += 1e9 * TICKS_YEAR) for (let x = 0; x < W; x += 3) put(x, Y(g), R.basalt, 3);
-  for (const n of [...order].sort((a, c) => a.share - c.share)) {
-    const x = lane.get(n.id)!, r = R[PLAN_RAMP[n.kin.plan] ?? 'mint'], y0 = Y(n.born), y1 = Y(alive(n)), th = n.share > 0.15 ? 2 : n.share > 0.03 ? 1 : 0, lit = n.died < 0 ? 5 : 2.8;
-    const p = byId.get(n.parent), px = p ? lane.get(p.id)! : x;
-    const dir = Math.sign(px - x);
-    for (let q = x; q !== px; q += dir) { const bend = Math.min(3, Math.abs(q - x)); put(q, y0 + (bend < 3 ? bend - 3 + 3 : 3), r, lit - 0.8); }
-    for (let y = y0 + 3; y >= y1; y--) for (let t = 0; t <= th; t++) put(x + t, y, r, lit + (t === 0 ? 0.8 : -0.5));
-    if (n.died < 0) for (let t = -1; t <= 2; t++) for (let u = -3; u <= 0; u++) put(x + t, y1 + u, r, t === -1 || u === -3 ? 7 : 5);
-    else for (const [dx, dy] of [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]]) put(x + dx!, y1 + dy!, r, 2);
+  // every branch keeps its own place in the crown; where it starts, it is still inside its parent
+  const spot = new Map<number, number>(), tips = order.filter((n) => n.died < 0 || !(kids.get(n.id) ?? []).length);
+  tips.forEach((n, i) => spot.set(n.id, 10 + (i / Math.max(1, tips.length - 1)) * (W - 20)));
+  const settle = (n: TreeNode): number => { const c = kids.get(n.id) ?? [], own = spot.get(n.id), m = c.map((q) => settle(q)); let x = own ?? 0; if (own === undefined) { let a = 0, b = 0; c.forEach((q, i) => { const g = load.get(q.id)!; a += m[i]! * g; b += g; }); x = a / (b || 1); } spot.set(n.id, x); return x; };
+  (kids.get(0) ?? []).forEach(settle);
+  const path = new Map<number, { x0: number; y0: number; x1: number; y1: number; rise: number }>(), at = (id: number, y: number): number => { const q = path.get(id)!, u = Math.max(0, Math.min(1, (q.y0 - y) / q.rise)), e = Math.pow(u, 0.8) * 0.55 + u * u * (3 - 2 * u) * 0.45; return q.x0 + (q.x1 - q.x0) * e; };
+  const place = (n: TreeNode): void => { const up = byId.get(n.parent), y0 = Y(n.born), y1 = Math.min(y0 - 4, Y(end(n)) + (n.died < 0 ? 4 + hash2(n.id, 2, 3) * 26 : 0)), x0 = up ? at(up.id, y0) : W / 2, x1 = spot.get(n.id)!; path.set(n.id, { x0, y0, x1, y1, rise: Math.max(20, (y0 - y1) * (0.72 + hash2(n.id, 1, 3) * 0.28)) }); (kids.get(n.id) ?? []).forEach(place); };
+  (kids.get(0) ?? []).forEach(place);
+  const b = new Bitmap(W, H), put = (x: number, y: number, r: number, k: number): void => { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < W && y < H) b.set(x, y, r, k); };
+  for (let g = 0.5e9 * TICKS_YEAR; g < now; g += 0.5e9 * TICKS_YEAR) for (let x = 2; x < W; x += 4) put(x, Y(g), R.basalt, 2.4);
+  for (let x = 0; x < W; x++) for (let y = Math.round(ground - 1 + Math.sin(x * 0.13) * 1.2 + Math.sin(x * 0.041) * 2); y < H; y++) put(x, y, y < ground + 3 ? R.leaf : R.haze, y < ground + 3 ? 4 : 1.6 + ((x * 7 + y * 3) % 5 === 0 ? 0.9 : 0));
+  const wide = (n: TreeNode): number => Math.min(7, 0.7 + Math.sqrt(load.get(n.id)!) * 0.62);
+  for (const n of [...order].sort((a, c) => (a.died < 0 ? 1 : 0) - (c.died < 0 ? 1 : 0) || load.get(a.id)! - load.get(c.id)!)) {
+    const q = path.get(n.id)!, r = R[PLAN_RAMP[n.kin.plan] ?? 'mint'], dead = n.died >= 0, w0 = wide(n), lit = dead ? 2.2 : 4.3;
+    for (let y = q.y0; y >= q.y1; y -= 0.5) { const u = (q.y0 - y) / Math.max(1, q.y0 - q.y1), w = Math.max(0.6, w0 * (1 - u * 0.72)), x = at(n.id, y); for (let k = -w / 2; k <= w / 2; k += 0.5) put(x + k, y, w0 > 3 ? (Math.abs(Math.sin(y * 0.6 + k * 2)) > 0.86 ? R.haze : R.haze) : r, (w0 > 3 ? (dead ? 2.6 : 3.4) : lit) - (k / Math.max(1, w)) * 2.6 + (w0 > 3 && Math.round(y * 2 + k * 3) % 7 === 0 ? -0.8 : 0)); }
+    const x = at(n.id, q.y1);
+    if (dead) { put(x, q.y1 - 1, R.stone, 3.4); put(x - 1, q.y1, R.stone, 2.6); put(x + 1, q.y1, R.stone, 2.6); }
+    else for (let k = 0; k < 5 + n.share * 30 && k < 13; k++) { const a = k * 2.4, d = 1 + Math.sqrt(k) * 1.15, lx = x + Math.cos(a) * d, ly = q.y1 - 1 + Math.sin(a) * d * 0.8; put(lx, ly, r, 5.4 - Math.sin(a) * 1.3); put(lx + 1, ly, r, 4.4 - Math.sin(a) * 1.3); }
   }
-  const c = toCanvas(b), box = el('div', 'treebox', c), tip = el('div', 'tip');
-  const first = new Map(ages.firsts.map((f) => [f.kin?.id ?? -1, f.key]));
+  // the faces of those who live today: one of every kind, then the most common
+  const live = order.filter((n) => n.died < 0).sort((a, c) => c.kin.rank - a.kin.rank || c.share - a.share), picked: TreeNode[] = [], plans = new Set<string>(), per = Math.max(3, Math.floor(W / (FACE + 3))) * 2;
+  for (const n of live) if (!plans.has(n.kin.plan) && picked.length < per) { plans.add(n.kin.plan); picked.push(n); }
+  for (const n of [...live].sort((a, c) => c.share - a.share)) if (picked.length < per && !picked.includes(n)) picked.push(n);
+  picked.sort((a, c) => spot.get(a.id)! - spot.get(c.id)!);
+  const layer = el('div', 'treetop'), first = new Map(ages.firsts.map((f) => [f.kin?.id ?? -1, f.key])), tip = el('div', 'tip');
   const show = (n: TreeNode): void => tip.replaceChildren(kinRow(n.kin, `${kindText(n.kin)}${n.died >= 0 ? ' · נכחד' : ''}${first.has(n.id) ? ` · ${FIRST_TITLE[first.get(n.id)!]}` : ''}`, width, open));
+  const half = Math.ceil(picked.length / 2);
+  picked.forEach((n, i) => {
+    const row = i % 2, col = Math.floor(i / 2), fx = Math.round(((col + (row ? 0.95 : 0.45)) / (half + 0.4)) * (W - FACE)), fy = row ? FACE + 5 : 0, q = path.get(n.id)!, face = portrait(n.kin, FACE);
+    face.style.position = 'absolute'; face.style.left = `${Math.max(0, Math.min(W - FACE, fx))}px`; face.style.top = `${fy}px`; face.addEventListener('click', (e) => { e.stopPropagation(); show(n); });
+    layer.append(face);
+    const sx = fx + FACE / 2, sy = fy + FACE, ex = at(n.id, q.y1), ey = q.y1 - 4; for (let t = 0; t <= 1; t += 0.5 / Math.max(6, Math.hypot(ex - sx, ey - sy))) { const e = t * t * (3 - 2 * t); if (Math.round(t * 40) % 2) put(sx + (ex - sx) * e, sy + (ey - sy) * t, R.ochre, 3.6); }
+  });
+  const c = toCanvas(b), box = el('div', 'treebox', el('div', 'treein', c, layer));
   c.addEventListener('click', (e) => {
     const q = c.getBoundingClientRect(), x = ((e.clientX - q.left) / q.width) * W, y = ((e.clientY - q.top) / q.height) * H;
     let best: TreeNode | undefined, d = 1e9;
-    for (const n of order) { const y1 = Y(alive(n)), y0 = Y(n.born), dy = y < y1 ? y1 - y : y > y0 ? y - y0 : 0, k = Math.abs(lane.get(n.id)! - x) + dy * 0.7; if (k < d) { d = k; best = n; } }
+    for (const n of order) { const k = path.get(n.id)!, yy = Math.max(k.y1, Math.min(k.y0, y)), m = Math.abs(at(n.id, yy) - x) + Math.abs(yy - y); if (m < d) { d = m; best = n; } }
     if (best) show(best);
   });
-  const best = [...order].filter((n) => n.died < 0).sort((a, q) => q.kin.rank - a.kin.rank)[0];
-  if (best) show(best);
-  return [text('למטה התא הראשון, למעלה מי שחי היום. ענף בהיר חי, ענף כהה נכחד. נגיעה בענף מראה מי זה.', 'soft', width), tip, box];
+  if (live[0]) show(live[0]);
+  return [text('למטה התא הראשון, למעלה מי שחי היום. ענפים כהים נכחדו. נגיעה בענף או בפרצוף מראה מי זה.', 'soft', width), tip, box];
 }
 // ---- the time line
 export function agesBody(a: Ages, width: number, start: number, open: (id: number) => void): Node[] {

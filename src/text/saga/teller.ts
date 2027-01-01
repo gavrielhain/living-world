@@ -158,11 +158,11 @@ export class Teller {
     // ---- what was this age about?
     const fall = falls.find((f) => f.weight >= 0.75 && (f.kind !== 'dying' || f.value > 0.2));
     const RANK: Record<string, number> = { speech: 30, tools: 22, beast: 24, landbug: 23, eye: 23, brain: 18, fish: 19, wings: 21, body: 21, tree: 18, fern: 17, landfilm: 16, nerves: 15, blood: 14, jaws: 13, polyp: 13, hunter: 15, light: 14, splitter: 14, core: 13, together: 12, worm: 12, shell: 11, jelly: 11 };
-    const first = [...firsts].sort((a, b) => (RANK[b.key!] ?? 8) - (RANK[a.key!] ?? 8))[0];
+    const first = (r.found?.kind === 'first' && firsts.find((e) => e.key === r.found!.key)) || [...firsts].sort((a, b) => (RANK[b.key!] ?? 8) - (RANK[a.key!] ?? 8))[0];
     type Plot = 'people' | 'first' | 'fall' | 'usurp' | 'dynasty';
     const last = this.s.shapes.slice(-3), fresh = (p: string, v: number): number => v * (last.includes(p) ? 0.55 : 1);
     const scores: [Plot, number][] = [
-      ['people', folks.some((f) => f.deed.w >= 0.95) ? fresh('people', 30) : folks.length ? fresh('people', 15) : 0], ['first', first ? fresh('first', RANK[first.key!] ?? 8) : 0], ['fall', fall ? fresh('fall', 12 + fall.weight * 10 * (fall.kind === 'dying' ? 1.1 : fall.kind === 'eruption' ? 0.6 : 1)) : 0],
+      ['people', folks.some((f) => f.deed.w >= 0.95) ? fresh('people', 30) : folks.length ? fresh('people', 15) : 0], ['first', first ? (r.found?.key === first.key ? 99 : fresh('first', RANK[first.key!] ?? 8)) : 0], ['fall', fall ? fresh('fall', 12 + fall.weight * 10 * (fall.kind === 'dying' ? 1.1 : fall.kind === 'eruption' ? 0.6 : 1)) : 0],
       ['usurp', old && top.id !== old.id ? fresh('usurp', 13) : 0], ['dynasty', old && top.id === old.id ? 9 : 3],
     ];
     const plot = scores.sort((a, b) => b[1] - a[1])[0]![0];
@@ -199,7 +199,7 @@ export class Teller {
     } else if (plot === 'fall') {
       const key = fall!.kind, whenFall = this.within(r, fall!.tick), lostShare = fall!.value > 0.02 && key === 'dying' ? share(fall!.value) : undefined;
       title = this.say(key === 'iceUp' ? TITLE.ice : TITLE.fall, s);
-      if (old && old.id !== hero.id) paras.push([this.say(this.pool(OPEN, 'rival'), { ...s, ...who(old, 'x'), atx: '' }, new Set([...f, 'rival'])), `ואז נגמר השקט.`].filter((q) => q && !q.includes('undefined')).join(' '));
+      if (old && old.id !== hero.id) paras.push([this.say(this.pool(OPEN, 'rival'), { ...s, ...who(old, 'x'), atx: '' }, new Set([...f, 'rival'])), ].filter((q) => q && !q.includes('undefined')).join(' '));
       paras.push(this.say(TURN_FALL[key], { ...s, whenFall, atFall: fall!.at ? atPlace(this.seed, fall!.at) : undefined, lost: lostShare }));
       const reason = this.reason(hero, at);
       paras.push(`${this.say(SURVIVE, { ...s, reason, Reason: `הם ${reason}` })} ${this.say(AFTER_FALL, s)}`);
@@ -311,7 +311,7 @@ export class Teller {
     if (A.oxygen > B.oxygen * 1.5 + 0.04) c.push(['oxygenUp', 6 + A.oxygen]);
     if (A.land > B.land + 0.15) c.push(['green', 7]);
     if (A.ice > B.ice + 0.15) c.push(['iceUp', 6]); else if (A.ice < B.ice - 0.15) c.push(['iceDown', 6]);
-    if (A.kinds > B.kinds * 1.35 + 3) c.push(['richer', 5]); else if (A.kinds < B.kinds * 0.72) c.push(['poorer', 6]);
+    if (A.kinds > B.kinds * 1.35 + 3) c.push([B.kinds < 6 ? 'filled' : 'richer', 5]); else if (A.kinds < B.kinds * 0.72) c.push(['poorer', 6]);
     const late = this.s.shapes, k = c.sort((a, b) => b[1] - a[1] + (late.lastIndexOf(`w${a[0]}`) - late.lastIndexOf(`w${b[0]}`)) * 0.3)[0]?.[0];
     if (!k) return '';
     late.push(`w${k}`);
@@ -348,8 +348,10 @@ export class Teller {
     const flags = new Set<string>();
     if (a) { flags.add(a.temper); if (b) { const q = a.feel[b.id] ?? 0; if (q > 0.45) flags.add('close'); if (q < -0.1) flags.add('cold'); if (a.mate === b.id) flags.add('mate'); } }
     if (b) flags.add('b');
+    flags.add(p.wet ? 'wet' : 'dry'); if (p.skills.fire) flags.add('lit'); if (d.over) flags.add(['food', 'fish', 'debt'].includes(d.over) ? 'thing' : 'favor'); else if (d.kind === 'court') flags.add('thing');
+    const hearth = p.wet ? (p.skills.fire ? 'האור' : 'האבן הגדולה') : p.skills.fire ? 'האש' : 'האבן הגדולה', said = (t: string | undefined): string | undefined => t?.replace(/ל\{hearth\}/g, `ל${hearth.slice(1)}`).replace(/\{hearth\}/g, hearth);
     if (c && a && c.temper === a.temper) flags.add('temper');
-    const s: Slots = { A: a?.name, B: b?.name, C: c?.name, v: v?.name, v2: v2?.name, p: p.name, over: d.over ? OVER[d.over] : undefined, thing: pick(d.over ? THING[d.over] : undefined), stolen: d.over ? STOLEN[d.over] : undefined, gap: d.gap ? spanText(d.gap) : undefined, hunter: hunter?.one, age: a ? word(Math.max(1, Math.round((a.died >= 0 ? a.died - a.born : d.tick - a.born) / YEAR)), a.sex) : undefined, ...(n.kin ? who(n.kin) : {}) };
+    const s: Slots = { A: a?.name, B: b?.name, C: c?.name, v: v?.name, v2: v2?.name, p: p.name, hearth, hut: p.wet ? 'מערה' : 'בקתה', over: said(d.over ? OVER[d.over] : undefined), thing: said(pick(THING[d.over ?? (d.kind === 'court' ? 'fish' : '')])), stolen: d.over ? STOLEN[d.over] : undefined, gap: d.gap ? spanText(d.gap) : undefined, hunter: hunter?.one, age: a ? word(Math.max(1, Math.round((a.died >= 0 ? a.died - a.born : d.tick - a.born) / YEAR)), a.sex) : undefined, ...(n.kin ? who(n.kin) : {}) };
     if (d.kind === 'died' || d.kind === 'taken') s.mourn = (b ? gender(this.say(MOURN, s)) : '') || this.say(MOURN_ALONE, s);
     const pool = d.kind === 'skill' ? SKILL[d.skill!] : d.kind === 'grief' ? undefined : DEED[d.kind];
     if (d.kind === 'taken' && !hunter) s.hunter = 'משהו גדול';

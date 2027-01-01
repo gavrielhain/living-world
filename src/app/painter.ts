@@ -19,7 +19,7 @@ export class Painter {
   }
   ask<T>(job: Ask): Promise<T> {
     const ask = ++this.n;
-    const cell = job.job === 'cell' || job.job === 'creature';
+    const cell = job.job === 'cell' || job.job === 'creature' || job.job === 'thing';
     if (cell) this.pendingCells++;
     return new Promise<T>((ok) => {
       this.waiting.set(ask, (v) => { if (cell) this.pendingCells--; ok(v as T); });

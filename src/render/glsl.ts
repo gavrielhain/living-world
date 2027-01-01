@@ -394,7 +394,7 @@ void main() {
     // water thick with life turns milky green in swirls that follow the currents
     vec3 wv0 = vec3(vn3(d * 9.0 + uTime * 0.012), vn3(d * 9.0 + 31.0), vn3(d * 9.0 + 57.0)) - 0.5;
     float swirl = vn3(d * 24.0 + wv0 * 4.2) * 0.6 + vn3(d * 61.0 + wv0 * 7.0) * 0.4;
-    float milk = cl.a * 1.15 - 0.62 * swirl - 0.06;
+    float milk = cl.a * 1.15 - 0.62 * swirl - mix(0.5, 0.06, green); // old seas are rich everywhere, young blue ones only where currents bring food up
     if (milk > 0.0) { if (b < 0.25 + milk * 2.4) ramp = 8.0; s += 0.35 + milk * 1.5; if (milk > 0.3 && swirl < 0.3) s += 0.9; }
     bool shore = hl >= 0.0 || hr >= 0.0 || hu >= 0.0 || hd >= 0.0;
     if (h > -160.0 && !shore) s = max(s, 4.6);
@@ -421,7 +421,10 @@ void main() {
     ramp = dry > 0.74 + b * 0.14 ? 6.0 : dry > 0.42 + b * 0.16 ? 11.0 : 4.0;
     s = (ramp == 4.0 ? 3.3 : ramp == 6.0 ? 3.35 : 2.85) + alt * 1.5 + grain * 0.85;
     if (alt > 0.34 + b * 0.12) { ramp = b < 0.5 + alt * 0.5 ? 5.0 : 4.0; s = 3.2 + alt * 1.9 + grain * 0.6; }
-    if (uAir.w > 0.01) { float veg = uAir.w * smoothstep(0.22, 0.6, wet) * smoothstep(-2.0, 9.0, temp) * (1.0 - alt); if (veg + grain * 0.3 > 0.22 + b * 0.4) { ramp = 12.0; s = 2.7 + grain; } }
+    if (uAir.w > 0.004) { // what really grows here: films first, then steppe, then closed forest
+      float veg = smoothstep(0.12, 0.85, cl.a) * smoothstep(-6.0, 4.0, temp) * (1.0 - alt * 0.9) + grain * 0.42;
+      if (veg > 0.16 + b * 0.22) { float wood = smoothstep(0.42, 0.72, veg + (wet - 0.4) * 0.4); ramp = wood < 0.25 + b * 0.3 && dry > 0.5 ? 6.0 : 12.0; s = (ramp == 6.0 ? 4.3 : 4.5 - wood * 1.7) + grain * 1.7 + alt; }
+    }
     s -= relief * 2.35;
     if (near2 > 0.0) { // dry river beds and long cracks run between the higher ground
       float vein = abs(vn3(d * 74.0 + (vn3(d * 150.0) - 0.5) * 1.1) - 0.5);

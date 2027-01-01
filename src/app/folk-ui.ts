@@ -1,7 +1,7 @@
 import type { People, Person } from '../sim/folk';
 import type { Kin } from '../sim/report';
 import { N, count, years } from '../text/grammar';
-import { SKILL_NAME, TEMPER } from '../text/saga/folk-lines';
+import { SKILL_NAME, SKILL_WET, TEMPER } from '../text/saga/folk-lines';
 import type { Teller } from '../text/saga/teller';
 import { button, el, heading, text } from '../ui/kit';
 import { TICKS_YEAR, portrait } from './life-ui';
@@ -25,7 +25,7 @@ export function folkBody(p: People, kin: Kin, teller: Teller, tick: number, widt
   if (p.gone >= 0) kids.push(text('הם כבר לא כאן. מה שכתוב למטה הוא כל מה שנשאר.', 'bad', width));
   else if (visit) kids.push(button({ icon: 'dive', label: 'לבקר בכפר', hot: true, onTap: visit }));
   const skills = Object.keys(p.skills) as (keyof typeof SKILL_NAME)[];
-  kids.push(text(skills.length ? `מה הם יודעים: ${skills.map((k) => SKILL_NAME[k]).join(', ')}.` : 'עוד אין להם אש. יש להם מילים.', 'warm', width));
+  kids.push(text(skills.length ? `מה הם יודעים: ${skills.map((k) => (p.wet ? SKILL_WET : SKILL_NAME)[k]).join(', ')}.` : 'עוד אין להם כלום, חוץ ממילים.', 'warm', width));
   if (vs.length) kids.push(heading('map', 'הכפרים'), ...vs.slice(0, 5).map((v) => text(`${v.name}: כ־${Math.max(12, v.size)} נפשות${v.from ? `, יצאו מ${p.villages.find((q) => q.id === v.from)?.name ?? 'כפר שכבר איננו'}` : ', הכפר הראשון'}`, 'body', width)));
   const news = [...p.deeds].reverse().filter((d) => d.w >= 0.3).slice(0, 7).map((d) => teller.deed({ species: p.species, kin, people: p, deed: { ...d, w: 1 } })?.text).filter((q): q is string => !!q);
   if (news.length) kids.push(el('div', 'rule'), heading('news', 'מה קורה ב' + (vs[0]?.name ?? 'כפר'), width - 22), ...news.map((t) => text(t, 'body', width)));
@@ -36,7 +36,7 @@ export function folkBody(p: People, kin: Kin, teller: Teller, tick: number, widt
 }
 const legend = (p: People, q: Person): string => {
   const d = p.deeds.find((w) => w.a === q.id && (w.kind === 'skill' || w.kind === 'lead'));
-  return d?.kind === 'skill' ? `${g(q, 'הביא', 'הביאה')} ל${p.name}: ${SKILL_NAME[d.skill!]}` : q.fame >= 2 ? g(q, 'אמר מילים שעוד חוזרים עליהן', 'אמרה מילים שעוד חוזרים עליהן') : g(q, 'היה כאן', 'הייתה כאן');
+  return d?.kind === 'skill' ? `${g(q, 'הביא', 'הביאה')} ל${p.name}: ${(p.wet ? SKILL_WET : SKILL_NAME)[d.skill!]}` : q.fame >= 2 ? g(q, 'אמר מילים שעוד חוזרים עליהן', 'אמרה מילים שעוד חוזרים עליהן') : g(q, 'היה כאן', 'הייתה כאן');
 };
 const FEEL = (v: number, f: boolean): string => (v > 0.7 ? 'קרובים מאוד' : v > 0.35 ? (f ? 'חברה' : 'חבר') : v > 0.1 ? 'ביחסים טובים' : v > -0.15 ? 'מכירים' : v > -0.5 ? 'לא מסתדרים' : v > -0.75 ? 'בקושי מדברים' : 'לא סולחים');
 export function personBody(p: People, q: Person, kin: Kin, teller: Teller, tick: number, width: number, open: (id: number) => void): Node[] {

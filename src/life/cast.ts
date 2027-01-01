@@ -1,5 +1,6 @@
 import { Bitmap } from '../art/bitmap';
 import { ACT_FRAMES, drawCreature, lookOf, type Act } from '../art/life/creature';
+import { THING_FRAMES, type ThingJob } from '../art/life/village';
 import { R } from '../art/palette';
 import type { Perch } from '../art/vent-field';
 import type { Extra } from '../render/region';
@@ -23,7 +24,7 @@ const TILT = 0.34;
 export class Cast {
   private readonly asked = new Set<string>();
   private busy = 0;
-  constructor(readonly stage: Stage, private readonly atlas: Atlas, private readonly paint: (j: CreatureJob) => Bitmap | Promise<{ w: number; h: number; px: Uint8Array }>, private readonly limit = 6) {
+  constructor(readonly stage: Stage, private readonly atlas: Atlas, private readonly paint: (j: CreatureJob) => Bitmap | Promise<{ w: number; h: number; px: Uint8Array }>, private readonly limit = 6, private readonly build?: (j: ThingJob) => Promise<{ w: number; h: number; px: Uint8Array }>) {
     for (let r = 4; r <= 60; r += 4) if (!atlas.get(`shade/${r}`)) atlas.add(`shade/${r}`, shadow(r));
   }
   /** The first picture of every kind is ready, so nobody pops in late. */
@@ -68,9 +69,21 @@ export class Cast {
     const other = both ? this.atlas.get(`cr/${k.id}/${g}/${L}/${act}/${f}/${tilt}/${-dir}`) : undefined;
     return other && { slot: other, flip: true };
   }
+  /** What the village people built. */
+  private thing(j: ThingJob): Slot | undefined {
+    const key = `built/${j.what}/${j.style}/${j.wet}/${j.what === 'hut' || j.what === 'mark' ? j.seed : 0}/${j.lit}/${Math.round(j.L)}/${j.f}`, slot = this.atlas.get(key);
+    if (slot || this.asked.has(key) || !this.build) return slot;
+    this.asked.add(key);
+    void this.build({ ...j, L: Math.round(j.L) }).then((b) => { this.asked.delete(key); this.atlas.addPacked(key, b.px, b.w, b.h); });
+    return undefined;
+  }
   /** Everyone, far ones first. */
   draw(time: number): Extra[] {
     const out: { z: number; e: Extra }[] = [], { arena } = this.stage, air = arena.medium === 'air';
+    for (const b of this.stage.built) {
+      const n = THING_FRAMES[b.what], job = { ...b, f: 0 }, first = this.thing(job), slot = n > 1 ? this.thing({ ...job, f: Math.floor((time * (b.what === 'hearth' ? 1.1 : 0.4) + b.seed * 0.13) % 1 * n) }) ?? first : first;
+      if (slot) out.push({ z: b.y, e: { batch: 2, slot, x: b.x, y: b.y - Math.round(b.L) * 0.42, lamp: b.what === 'hearth' && b.lit ? 120 + Math.sin(time * 7) * 5 : b.what === 'hut' && b.lit ? 40 : 0 } });
+    }
     for (const a of this.stage.agents) {
       const s = this.frame(a), k = a.k;
       if (!s) continue;
@@ -83,7 +96,6 @@ export class Cast {
     }
     for (const c of this.stage.crumbs) { const q = this.atlas.get(c.kind === 'fruit' ? `crumb/5/${c.k}` : c.kind === 'meat' ? `crumb/2/${c.k}` : `flake/${c.k}`); if (q) out.push({ z: c.y, e: { batch: 2, slot: q, x: c.x, y: c.y, fade: c.left < 2 ? 1 - c.left / 2 : 0 } }); }
     out.sort((a, b) => a.z - b.z);
-    void time;
     return out.map((q) => q.e);
   }
   /** The same kinds, small in the haze behind: rooted ones on the far ledges, schools that pass. */

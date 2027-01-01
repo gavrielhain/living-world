@@ -177,11 +177,11 @@ function roster(): Roster {
 function tree(): TreeNode[] {
   const b = world!.bio, all = new Map([...b.s.gone, ...b.s.species].map((q) => [q.id, q])), keep = new Set<number>();
   const save = (id: number): void => { for (let q = all.get(id); q && !keep.has(q.id); q = all.get(q.parent)) keep.add(q.id); };
-  const live = [...b.s.species].sort((a, c) => c.total - a.total).slice(0, 26), plans = new Map<string, number>();
-  for (const q of b.s.species) { const k = report.of(q); if ((plans.get(k.plan) ?? 0) < 3 && q.total > 0.05) { plans.set(k.plan, (plans.get(k.plan) ?? 0) + 1); save(q.id); } }
+  const live = [...b.s.species].sort((a, c) => c.total - a.total).slice(0, 12), plans = new Map<string, number>();
+  for (const q of b.s.species) { const k = report.of(q); if ((plans.get(k.plan) ?? 0) < 2 && q.total > 0.05) { plans.set(k.plan, (plans.get(k.plan) ?? 0) + 1); save(q.id); } }
   for (const q of live) save(q.id);
   for (const f of b.s.firsts) save(f.species);
-  for (const q of [...b.s.gone].sort((a, c) => c.peak - a.peak).slice(0, 24)) save(q.id);
+  for (const q of [...b.s.gone].sort((a, c) => c.peak - a.peak).slice(0, 18)) save(q.id);
   return [...keep].map((id) => { const q = all.get(id)!; const kin = report.of(q); return { id, parent: q.parent, born: q.born, died: q.died, kin, share: q.died < 0 ? kin.share : q.peak }; });
 }
 
@@ -220,7 +220,7 @@ function handle(m: ToSim): void {
   else if (m.type === 'tree') post({ type: 'answer', ask: m.ask, value: tree() });
   else if (m.type === 'ages?') { const value: Ages = { tick: w.state.tick, pages: [...w.bio.s.pages, page()], firsts: w.bio.s.firsts.map((f) => { const kin = report.kin(f.species); return { key: f.key, tick: f.tick, cell: f.cell, ...(kin ? { kin } : {}) }; }) }; post({ type: 'answer', ask: m.ask, value }); }
   else if (m.type === 'folk?') post({ type: 'answer', ask: m.ask, value: w.state.folk.list.find((p) => p.species === m.species) ?? null });
-  else if (m.type === 'best') { const c = report.best(m.n); post({ type: 'answer', ask: m.ask, value: c < 0 ? null : report.spot(c) }); }
+  else if (m.type === 'best') { const c = report.best(m.n); post({ type: 'answer', ask: m.ask, value: c < 0 ? null : { ...report.spot(c), small: report.small(c) } }); }
   else if (m.type === 'place') {
     const c = w.cellAt(m.lat, m.lon), list = report.residents(c);
     const value: PlaceNumbers = { spot: report.spot(c), kinds: list.length, weight: list.reduce((a, q) => a + q.mass, 0), list: list.slice(0, 5).map((r) => ({ kin: report.kin(r.id)!, share: r.share })), villages: villagesAt(c) };

@@ -1,7 +1,8 @@
 import { catches, bodyOf, type Body } from '../sim/body';
 import { Rng } from '../sim/rng';
-import { T, type Genome, type Plan } from '../sim/traits';
+import { T, planOf, type Genome, type Plan } from '../sim/traits';
 import type { Act } from '../art/life/creature';
+import type { Thing } from '../art/life/village';
 
 /**
  * The watched place. Its numbers become individuals, and every individual does
@@ -36,15 +37,19 @@ export interface Arena {
   perches: { x: number; y: number; r: number }[];
   vents: { x: number; y: number; r: number }[];
 }
+/** Something a people built here. */
+export interface Built { what: Thing; x: number; y: number; L: number; style: number; wet: boolean; seed: number; lit: boolean }
+export interface Hamlet { species: number; size: number; style: number; skills: string[]; seed: number }
 export type Note = { what: 'birth' | 'death' | 'hunt' | 'escape' | 'mate' | 'rival' | 'come'; a: Agent; b?: Agent; cause?: Why };
 
 const LONG = [6, 8, 10, 12, 14, 15, 20, 28, 40, 58, 78, 104];
-export function kindOf(r: Resident, micro: boolean): Kind {
+export function kindOf(r: Resident, micro: boolean, air = false): Kind {
   const body = bodyOf(r.genome), v = (k: keyof typeof T): number => r.genome[T[k]]!, plan = body.plan, size = v('size');
   const walker = plan === 'bug' || plan === 'snail' || plan === 'worm' || plan === 'beast' || plan === 'folk';
-  const mode: Mode = body.fixed || plan === 'film' ? 'fixed' : plan === 'flyer' || (plan === 'bug' && v('wings') >= 2 && body.land) ? 'fly' : walker ? 'walk' : plan === 'jelly' || (!micro && plan === 'ball') ? 'drift' : 'swim';
+  const mode: Mode = body.fixed || plan === 'film' || (air && plan === 'ball') ? 'fixed' : plan === 'flyer' || (plan === 'bug' && v('wings') >= 2 && body.land) ? 'fly' : walker ? 'walk' : plan === 'jelly' || (!micro && plan === 'ball') ? 'drift' : 'swim';
   let L = LONG[size]!;
   if (plan === 'tree') L = 120 + v('stem') * 12 + size * 4; else if (plan === 'weed') L = Math.max(30, L * (1 + v('stem') * 0.28)); else if (plan === 'fern') L = Math.max(30, L * 1.15); else if (plan === 'moss' || plan === 'film') L = Math.max(24, Math.min(44, L * 1.2)); else if (body.fixed) L = Math.max(26, L * 1.15);
+  if (air && plan === 'ball') L = Math.min(L, 22); // a ball of cells rests on wet ground
   if (plan === 'folk') L = Math.max(46, Math.min(70, L));
   if (micro) L = plan === 'cell' ? 30 : 34 + size * 5;
   const herd = v('herd'), few = size >= 9 ? 0.5 : size >= 7 ? 0.8 : 1;
@@ -76,13 +81,52 @@ export class Stage {
   constructor(readonly arena: Arena, seed: string, readonly micro = false) {
     this.rng = Rng.from('stage' + seed);
   }
+  // ---- a village: always built the same way in the same place
+  readonly built: Built[] = [];
+  private townsfolk = new Map<number, Built>();
+  /** The middle of the village, if there is one. */
+  get square(): Built | undefined { return this.built.find((b) => b.what === 'hearth'); }
+  raise(towns: Hamlet[]): void {
+    this.built.length = 0; this.townsfolk.clear();
+    const A = this.arena, wet = A.medium !== 'air', r = Rng.from(`village${A.w}/${towns[0]?.seed ?? 0}`);
+    towns.slice(0, 2).forEach((t, i) => {
+      const cx = A.w * (0.3 + 0.5 * i), lit = t.skills.includes('fire'), put = (what: Thing, dx: number, deep: number, L: number): void => { const x = (((cx + dx) % A.w) + A.w) % A.w, top = A.floor(x); this.built.push({ what, x, y: top + 6 + deep * (A.bottom - top - 12), L, style: t.style, wet, seed: t.seed * 31 + this.built.length, lit }); };
+      put('hearth', 0, 0.36, 62);
+      this.townsfolk.set(t.species, this.built.at(-1)!);
+      const n = Math.max(3, Math.min(7, Math.round(1.5 + Math.log2(Math.max(2, t.size)) * 0.6))), side = [-92, 96, -4, -196, 204, -300, 306];
+      for (let q = 0; q < n; q++) put('hut', side[q]! + r.range(-9, 9), q === 2 ? 0.02 : 0.1 + r.next() * 0.16, r.range(104, 124));
+      if (t.skills.includes('pots')) put('pots', -50, 0.44, 40);
+      if (t.skills.includes('marks')) put('mark', 52, 0.22, 66);
+      if (t.skills.includes('fields')) { put('field', 176, 0.72, 96); put('field', 288, 0.66, 96); }
+      if (t.skills.includes('boats')) put('boat', -176, 0.8, 82);
+      put('rack', -262, 0.55, 58);
+    });
+    for (const a of this.agents) if (a.k.mode === 'fixed' && this.crowds(a.x, a.y, a.k.L)) a.gone = true;
+  }
+  private crowds(x: number, y: number, L: number): boolean {
+    return this.built.some((b) => Math.abs(wrap(b.x - x, this.arena.w)) < b.L * 0.42 + L * (L > 100 ? 0.3 : 0.2) && y > b.y - 12 && y < b.y + Math.max(24, L * 0.5));
+  }
+  /** A day among those who speak: work, company, and the evening around the light. */
+  private townsman(a: Agent, fire: Built): void {
+    const A = this.arena, r = this.rng, k = a.k, walk = k.mode === 'walk', at = (b: Built, dx: number, up = 0): [number, number] => { const x = b.x + dx; return [x, walk ? clamp(b.y + 3 + up * 0.2, A.floor(x) + 6, A.bottom) : clamp(b.y - b.L * 0.2 - up, 50, A.floor(x) + 10)]; };
+    const huts = this.built.filter((b) => b.what === 'hut' && b.style === fire.style), hut = huts[a.id % Math.max(1, huts.length)] ?? fire;
+    a.home = at(hut, 10);
+    if (a.haste > 0 && (a.why === 'carry' || a.why === 'build' || a.why === 'fire' || a.why === 'talk') && this.dist(a, { x: a.tx, y: a.ty }) > 9) return;
+    if (this.night > 0.35) { const n = (a.id * 5) % 9, side = n % 2 ? 1 : -1, [x, y] = at(fire, side * (34 + n * 7), (n % 3) * 8); if (Math.abs(wrap(x - a.x, A.w)) + Math.abs(y - a.y) > 14) this.go(a, 'fire', x, y, 0.5); else { this.stay(a, 'fire', 'idle', 4 + r.next() * 5); a.face = side > 0 ? -1 : 1; } return; }
+    const near = this.nearest(a, (o) => o.k === k && o.why !== 'sleep' && o.haste === 0, k.L * 1.6);
+    if (near && a.why !== 'talk') { a.face = this.side(a, near) > 0 ? -1 : 1; near.face = a.face > 0 ? -1 : 1; this.stay(a, 'talk', 'idle', 3 + r.next() * 4, near); return; }
+    const work = this.built.filter((b) => b.what !== 'hut'), job = r.chance(0.5) ? r.pick(work) : hut, [x, y] = at(job, (r.chance(0.5) ? 1 : -1) * r.range(12, job.L * 0.4), r.range(0, 22));
+    if (this.dist(a, { x, y }) < 16) this.stay(a, 'build', 'eat', 2 + r.next() * 3); else this.go(a, job === hut ? 'carry' : job.what === 'hearth' ? 'talk' : 'build', x, y, 0.5);
+  }
   find(id: number): Agent | undefined {
     return this.byId.get(id);
   }
   /** Give the place its living: counts follow the numbers of the planet. */
   fill(list: Resident[], quiet = true): void {
     const was = new Map(this.kinds.map((k) => [k.id, k]));
-    this.kinds = list.map((r) => { const k = kindOf(r, this.micro), o = was.get(r.id); return o && o.genome.every((g, i) => g === r.genome[i]) ? Object.assign(o, { mass: r.mass, share: r.share, main: r.main, name: r.name, want: k.want, weight: k.weight }) : k; });
+    const air = this.arena.medium === 'air';
+    if (air) list = list.filter((r) => !['jelly', 'squid', 'fish', 'weed', 'polyp', 'sponge'].includes(planOf(r.genome)) || r.genome[T.lungs]! > 0 || r.genome[T.skin]! > 1); // a few are washed ashore, but nobody hovers over the grass
+    this.kinds = list.map((r) => { const k = kindOf(r, this.micro, air), o = was.get(r.id); if (this.townsfolk.has(r.id)) k.want = Math.max(7, Math.min(12, k.want)); return o && o.genome.every((g, i) => g === r.genome[i]) ? Object.assign(o, { mass: r.mass, share: r.share, main: r.main, name: r.name, want: k.want, weight: k.weight }) : k; });
     for (const a of this.kinds) {
       a.eats.clear(); a.fearedBy.clear();
       for (const b of this.kinds) { if (a === b) continue; const e = catches(a.body, b.body); if (e > 0.05) a.eats.set(b.id, e); const f = catches(b.body, a.body); if (f > 0.05 && !a.body.fixed) a.fearedBy.set(b.id, f); }
@@ -128,6 +172,7 @@ export class Stage {
         let y = perch ? perch.y + 2 : top + 8 + Math.pow(r.next(), k.L > 90 ? 1.8 : 0.9) * (A.bottom - top - 14);
         if (k.micro) { y = r.range(80, A.h - 80); if (!A.solid(x, y + 8) || A.solid(x, y - 10)) continue; }
         else if (!perch && A.rocks.some((q) => Math.abs(wrap(q.x - x, A.w)) < q.r * 1.1 && y > q.y - q.r * 1.2 && y < q.y + q.r * 0.5)) continue;
+        if (this.built.length && !k.micro && this.crowds(x, y, k.L)) continue;
         let near = 99;
         for (const o of this.agents) { if (o.k.mode !== 'fixed' || o.gone) continue; const d = Math.abs(wrap(o.x - x, A.w)) + Math.abs(o.y - y) * 1.7; near = Math.min(near, d / (foot + o.k.L * (o.k.plan === 'tree' ? 0.3 : 0.34))); }
         // kin like to stand together, but not on each other's toes
@@ -263,14 +308,15 @@ export class Stage {
     if (a.energy > 0.78 && a.size >= 1 && now > a.rest && this.breed(a)) return;
     // 6. night
     const dark = k.nightly ? 1 - this.night : this.night;
-    if (v('nerves') && dark > 0.6 && a.energy > 0.34) { const d = this.dist(a, { x: a.home[0], y: a.home[1] }); if (d > 34 && a.why !== 'sleep') this.go(a, 'den', a.home[0], a.home[1], 0.6); else if (a.why !== 'sleep' || now > a.until) this.stay(a, 'sleep', 'sleep', 6 + this.rng.next() * 8); return; }
+    if (v('nerves') && dark > 0.6 && a.energy > 0.34 && (!this.townsfolk.has(k.id) || a.id % 3 === 0)) { const d = this.dist(a, { x: a.home[0], y: a.home[1] }); if (d > 34 && a.why !== 'sleep') this.go(a, 'den', a.home[0], a.home[1], 0.6); else if (a.why !== 'sleep' || now > a.until) this.stay(a, 'sleep', 'sleep', 6 + this.rng.next() * 8); return; }
     // 7. rivals
     if (!v('herd') && (v('jaws') > 1 || v('display')) && a.size >= 1 && a.energy > 0.45) { const o = this.nearest(a, (q) => q.k === k && q.sex === a.sex && q.size >= 1 && q.why !== 'rival', k.L * 1.7); if (o && a.energy > o.energy && this.rng.chance(0.3)) { this.go(a, 'rival', o.x, o.y, 1, 'fight', o); this.go(o, 'rival', o.x + Math.sign(wrap(o.x - a.x, this.arena.w) || 1) * 130, o.y + this.rng.range(-20, 20), 1.1, 'move', a); a.until = now; this.notes.push({ what: 'rival', a, b: o }); return; } }
     this.routine(a);
   }
   /** What a body does when nothing presses: each by its own way of life. */
   private routine(a: Agent): void {
-    const k = a.k, v = k.v, A = this.arena, r = this.rng, now = this.time;
+    const k = a.k, v = k.v, A = this.arena, r = this.rng, now = this.time, fire = this.townsfolk.get(k.id);
+    if (fire) return this.townsman(a, fire);
     if (k.main === 'light' && k.mode !== 'walk') { // by day up to the light, by night down to the food in the deep
       const top = this.micro ? 70 : Math.max(60, A.floor(a.x) - 320), low = this.micro ? A.h * 0.55 : A.floor(a.x) - 70;
       const y = this.night > 0.5 ? low - (a.id % 7) * 9 : top + (a.id % 9) * 13, off = Math.abs(a.y - y);

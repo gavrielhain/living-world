@@ -19,7 +19,7 @@ export interface Village { id: number; cell: number; name: string; founded: numb
 export type DeedKind = 'gift' | 'quarrel' | 'court' | 'wed' | 'jealous' | 'born' | 'died' | 'taken' | 'theft' | 'caught' | 'peace' | 'lead' | 'feud' | 'village' | 'empty' | 'skill' | 'people' | 'lost' | 'grief' | 'joke';
 export interface Deed { tick: number; kind: DeedKind; a: number; b: number; c: number; village: number; over?: string; gap?: number; hunter?: number; skill?: Skill; w: number }
 interface Secret { a: number; b: number; over: string; tick: number; due: number }
-export interface People { species: number; since: number; name: string; open: string[]; close: string[]; villages: Village[]; persons: Person[]; legends: Person[]; deeds: Deed[]; lead: number; skills: Partial<Record<Skill, number>>; next: number; secrets: Secret[]; gone: number; style: number }
+export interface People { species: number; since: number; name: string; open: string[]; close: string[]; villages: Village[]; persons: Person[]; legends: Person[]; deeds: Deed[]; lead: number; skills: Partial<Record<Skill, number>>; next: number; secrets: Secret[]; gone: number; style: number; wet?: boolean }
 export interface FolkState { list: People[]; rng: [number, number, number, number]; watch: number }
 
 const OPEN = ['קו', 'שא', 'טי', 'מו', 'נה', 'רו', 'לי', 'זו', 'גא', 'דו', 'פי', 'חו', 'סה', 'יו', 'בא', 'אה', 'תמ', 'ער', 'קר', 'שמ'];
@@ -46,7 +46,7 @@ export class Folks {
       const sp = bio.find(p.species);
       if (!sp || sp.died >= 0) { p.gone = this.tick; for (const v of p.villages) if (v.lost < 0) v.lost = this.tick; this.deed(p, { kind: 'lost', village: p.villages[0]?.id ?? 0, w: 1 }); p.persons = []; continue; }
       this.settle(p, sp);
-      for (const [k, odds, needs] of SKILLS) if (!p.skills[k] && needs.every((q) => p.skills[q]) && (k !== 'boats' || this.byWater(p))) {
+      for (const [k, odds, needs] of SKILLS) if (!p.skills[k] && needs.every((q) => p.skills[q]) && (k !== 'boats' || p.wet || this.byWater(p))) {
         const pop = p.villages.reduce((a, v) => a + (v.lost < 0 ? v.size : 0), 0), push = (odds * (1 + this.lv(sp, 'tools')) * this.lv(sp, 'brain') * Math.log10(1 + pop)) / 9;
         if (this.rng.next() < 1 - Math.exp(-push * (years / 400_000))) { p.skills[k] = this.tick + 1; const v = this.main(p); const who = this.rng.pick(p.persons.length ? p.persons : this.crowd(p, v)); who.fame += 3; this.legend(p, who); this.deed(p, { kind: 'skill', a: who.id, skill: k, village: v.id, w: 0.95 }); }
       }
@@ -64,6 +64,7 @@ export class Folks {
     p.name = `בני ${r.pick(open)}${r.pick(close)}`;
     this.s.list.push(p);
     const cell = this.w.bio.home(sp);
+    p.wet = this.w.elev[cell]! <= 0;
     const v = this.found(p, cell, 0);
     p.persons = this.crowd(p, v);
     this.elect(p, true);
@@ -72,7 +73,7 @@ export class Folks {
   private found(p: People, cell: number, from: number): Village {
     const r = this.rng;
     let name = '';
-    for (let i = 0; i < 30 && (!name || p.villages.some((v) => v.name === name)); i++) name = `${r.pick(['גבעת ', 'בית ', 'עין ', 'נווה ', 'מחנה ', 'חוף ', 'מערת '].filter((q) => (q !== 'חוף ' || this.shore(cell))))}${r.pick(p.open)}${r.pick(p.close)}`;
+    for (let i = 0; i < 30 && (!name || p.villages.some((v) => v.name === name)); i++) name = `${r.pick(this.w.elev[cell]! <= 0 ? ['סלע ', 'בית ', 'נווה ', 'גן ', 'מערת ', 'קשת ', 'עומק '] : ['גבעת ', 'בית ', 'עין ', 'נווה ', 'מחנה ', 'חוף ', 'מערת '].filter((q) => (q !== 'חוף ' || this.shore(cell))))}${r.pick(p.open)}${r.pick(p.close)}`;
     const v: Village = { id: p.next++, cell, name, founded: this.tick, size: 0, from, lost: -1 };
     p.villages.push(v);
     return v;

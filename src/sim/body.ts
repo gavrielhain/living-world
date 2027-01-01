@@ -15,6 +15,9 @@ export interface Body {
   size: number;
   bulk: number; // what it takes to swallow it: staying together helps
   land: boolean; // made for life out of the water
+  both: boolean; // one foot in each world: lungs and a thin skin
+  lungs: number;
+  mind: number; // what a brain costs where it is cold
   plant: boolean; // lives mainly by light
   fixed: boolean;
   temp: Float32Array;
@@ -38,7 +41,7 @@ export function bodyOf(g: Genome): Body {
   const plan = planOf(g);
   const fixed = v('root') > 0 || plan === 'sponge';
   const land = v('skin') >= 1 && (v('root') > 0 || v('lungs') > 0 || v('legs') > 0 || size < 5);
-  const small = size < 5;
+  const both = land && v('lungs') > 0 && v('skin') === 1 && !v('root') && v('muscle') > 0, small = size < 5;
   // a small body burns fast; a large one burns slowly but feeds through a small surface
   const slow = Math.pow(0.91, size);
   const surface = Math.pow(0.805 + 0.035 * jobs + (v('leaf') + v('pipes')) * 0.005, size);
@@ -62,20 +65,20 @@ export function bodyOf(g: Genome): Body {
   const skinny = Math.pow(0.76, size);
   const sit = (v('root') ? 1 : size < 5 ? 1 : 0.55) / (1 + 0.45 * v('muscle') + 0.9 * v('gut') + 0.25 * v('shell') + 0.25 * v('plates') + 0.15 * v('hunt'));
   const inner = (1 + 0.08 * v('store') + 0.1 * v('core') + 0.05 * jobs) * focus;
-  const gut = 1 + 0.16 * v('gut');
+  const gut = 1 + 0.2 * v('gut');
   const supports = v('spine') * 0.35 + v('segments') * 0.15;
-  const swim = small ? v('tail') * 0.55 + v('arms') * 0.1 : v('muscle') * 0.45 + v('fins') * 0.5 + v('tail') * 0.1;
+  const swim = small ? v('tail') * 0.55 + v('arms') * 0.1 : v('muscle') * (0.28 + 0.12 * v('axis')) + v('fins') * 0.5 + v('tail') * 0.1; // a front and a back make every stroke count
   const walk = small ? v('tail') * 0.3 : v('muscle') * 0.35 + v('legs') * 0.45;
   let speed = (land ? walk : Math.max(swim, walk * 0.8)) + supports + v('wings') * 0.9 + v('blood') * 0.5 - v('shell') * 0.45 - v('plates') * 0.12;
   if (fixed) speed = 0;
   const eye = v('eyes') * 0.5, other = v('smell') * 0.35 + v('ears') * 0.3;
   const mind = v('nerves') * 0.25 + v('brain') * 0.42 + v('memory') * 0.3 + v('tools') * 0.5 + v('speech') * 0.45;
-  const sense = eye + other + mind;
+  const sense = (eye + other) * (small ? 1 : 0.72 + 0.16 * v('axis')) + mind; // senses work best on a head
   const plant = v('light') >= 2 && v('light') / 5 >= Math.max(v('hunt') / 5, v('graze') / 4);
   const drifts = !fixed && v('float') > 0 && speed < 1.2;
   const active = small ? 0 : Math.min(1.4, speed * 0.35 + v('blood') * 0.3);
   return {
-    plan, size, bulk: size + v('stick') * 0.3, land, plant, fixed, temp, press: v('press'), float: v('float'),
+    plan, size, bulk: size + v('stick') * 0.3, land, both, lungs: v('lungs'), mind: (v('brain') + v('speech')) * 0.0075 * (1 - 0.5 * v('blood')), plant, fixed, temp, press: v('press'), float: v('float'),
     gas: quick * skinny * inner * pow(v('gas') / 5) * 1.1,
     soup: quick * skinny * inner * pow(v('soup') / 5),
     dead: (v('gut') ? up * (0.55 + 0.25 * Math.min(2, Math.max(0, speed))) : quick * skinny) * inner * pow(v('scav') / 4) * (1 + v('smell') * 0.08),
@@ -111,7 +114,7 @@ const sig = (x: number): number => 1 / (1 + Math.exp(-x));
 export function catches(a: Body, b: Body): number {
   if (a.hunt + a.graze + a.filter <= 0) return 0;
   const gap = a.size - b.bulk;
-  const medium = a.land === b.land ? 1 : 0.22;
+  const medium = a.land === b.land ? 1 : a.both || b.both ? 0.75 : 0.22;
   let e = 0;
   if (a.filter && !b.fixed && b.size < 5 && gap >= 2 && !a.land && !b.land) e += a.filter * (b.float ? 1 : 0.45) * (1 - Math.min(0.5, b.speed * 0.18)) * sig(1.4 - b.toxin) * (gap > 7 ? 0.4 : 1);
   if (a.graze && b.plant && gap > -6) e += 1.15 * a.graze * (a.fixed ? 0.12 : 0.45 + Math.min(0.55, a.speed * 0.4)) * sig(1.3 + a.bite * 0.5 - b.armour * 0.75 - b.toxin) * (b.fixed ? 1 : b.drifts ? 0.55 : 0.3) * (1 - Math.min(0.6, b.hide * 0.1));
@@ -119,7 +122,9 @@ export function catches(a: Body, b: Body): number {
     const big = sig((gap + a.reach - 0.75) * 2.6) * (gap > 3.6 + a.reach * 0.3 ? Math.exp(-(gap - 3.6 - a.reach * 0.3) * 0.8) : 1);
     if (big > 0.02) {
       const chase = Math.max(a.speed + a.sense - b.flee - b.hide, b.fixed ? 1.2 - b.hide * 0.5 : a.sit + a.sense * 0.4 - b.hide * 0.7 - b.flee * 0.55);
-      e += 1.7 * a.hunt * big * sig(chase * 1.05 + 0.3) * sig(a.bite - b.armour - b.toxin * 0.8 + 1.1);
+      // a large body must go and find its food; whoever drifts waits for it
+      const find = a.size < 5 ? 1 : 0.5 + Math.min(0.75, a.speed * 0.24 + a.sense * 0.1 + a.sit * 0.14);
+      e += 1.7 * find * a.hunt * big * sig(chase * 1.05 + 0.3) * sig(a.bite - b.armour - b.toxin * 0.8 + 1.1);
     }
   }
   return e * medium * (a.float === b.float ? 1 : Math.abs(a.float - b.float) > 1 && !a.land ? 0.45 : 0.8);

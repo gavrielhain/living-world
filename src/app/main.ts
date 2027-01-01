@@ -285,21 +285,23 @@ const planets = (r: SkipReport): HTMLElement => {
   const one = (s: Shot, label: string): HTMLElement => el('div', 'then', director.picture(s.map, s.air, 112), text(label, 'soft'), text(`${s.species === 1 ? 'מין אחד' : `${s.species} מינים`}`, 'body'));
   return el('div', 'row apart planets', one(r.before, 'לפני'), one(r.after, 'אחרי'));
 };
+const tally = (born: number, gone: number): string => { const a = born === 1 ? 'נולד מין אחד' : born ? `נולדו ${count(born, N.gen2)}` : 'לא נולד אף מין', b = gone === 1 ? 'נעלם מין אחד' : gone ? `נעלמו ${count(gone, N.gen2)}` : 'לא נעלם אף מין'; return `${a}, ו${b}.`; };
 function eraSheet(title: string, paras: string[], faces: Kin[] = [], r?: SkipReport): void {
   const look = (id: number): void => void kinSheet(id), kids: Node[] = [];
   if (r) {
     const f = r.found, want = UNTIL.find((u) => u[0] === r.until), age = r.years < 1 ? count(Math.round(r.years * 365), N.day) : years(Math.round(r.years));
-    if (f?.kind === 'first' && f.who && f.key) { const told = [...chronicle].reverse().find((q) => q.kind === 'first' && q.title === FIRST_TITLE[f.key!]); const p = portrait(f.who, 98); p.addEventListener('click', () => look(f.who!.id)); kids.push(el('div', 'great', text(FIRST_TITLE[f.key] ?? '', 'title', TEXT_W, true), p, text(f.who.many, 'warm', TEXT_W, true)), ...(told ? [text(told.text, 'body', TEXT_W)] : []), el('div', 'rule')); }
+    if (f?.kind === 'first' && f.who && f.key) { const p = portrait(f.who, 98); p.addEventListener('click', () => look(f.who!.id)); kids.push(el('div', 'great', text(FIRST_TITLE[f.key] ?? '', 'title', TEXT_W, true), p, text(f.who.many, 'warm', TEXT_W, true)), el('div', 'rule')); }
     else if (want && !f && r.until !== 'village') kids.push(text(r.stopped ? 'עצרנו לפני שזה קרה.' : `חיכינו ${age}, וזה לא קרה. העולם הזה הלך בדרך אחרת.`, 'warm', TEXT_W));
     kids.push(text(r.stopped ? `עצרנו אחרי ${age}` : `מה קרה בינתיים: ${age}`, 'warm', TEXT_W));
-    if (r.years >= 5e5) kids.push(planets(r));
+    if (r.years >= 4e7) kids.push(planets(r));
   }
+  if (r?.found?.kind === 'first') faces = faces.filter((k) => k.id !== r.found!.who?.id);
   if (faces.length) kids.push(el('div', 'faces', ...faces.map((k) => { const p = portrait(k, 54, 'idle', k.died >= 0); p.addEventListener('click', () => look(k.id)); return p; })));
   kids.push(...paras.map((p) => text(p, 'body', TEXT_W)));
   if (r) {
     const firsts = r.events.filter((e) => e.kind === 'first' && e.who && e.key && e !== r.found && !(r.found && e.key === r.found.key)).slice(-8);
     if (firsts.length) kids.push(el('div', 'rule'), heading('star', 'בפעם הראשונה'), ...firsts.map((e) => { const row = el('div', 'kin', portrait(e.who!, 42), el('div', '', text(FIRST_TITLE[e.key!] ?? '', 'title', TEXT_W - 54), text(e.who!.many, 'soft', TEXT_W - 54))); row.addEventListener('click', () => look(e.who!.id)); return row; }));
-    if (r.years >= 5e5) kids.push(text(`נולדו ${count(r.born, N.gen2)}, ונעלמו ${count(r.gone, N.gen2)}.`, 'soft', TEXT_W));
+    if (r.years >= 5e5) kids.push(text(tally(r.born, r.gone), 'soft', TEXT_W));
     kids.push(el('div', 'row', button({ icon: 'star', label: 'למקום הכי מעניין', hot: true, onTap: () => { closeSheet(); void toBest(); } }), button({ icon: 'skip', label: 'לאירוע הבא', onTap: () => { closeSheet(); void skip(1e9, 'event'); } })), el('div', 'row', button({ icon: 'cell', label: 'מי חי עכשיו', onTap: () => void rosterSheet() }), button({ icon: 'tree', label: 'עץ החיים', onTap: () => void treeSheet() })));
   }
   openSheet('era', title, ...kids);
@@ -307,10 +309,10 @@ function eraSheet(title: string, paras: string[], faces: Kin[] = [], r?: SkipRep
 let visits = 0;
 /** "קח אותי למקום הכי מעניין": where the most different, most advanced creatures live together. */
 async function toBest(): Promise<void> {
-  const s = await askSim<SimSpot | null>({ type: 'best', n: visits++ });
+  const s = await askSim<(SimSpot & { small: boolean }) | null>({ type: 'best', n: visits++ });
   if (!s) { toast('אין עדיין מקום שיש בו חיים.'); return; }
   closeSheet();
-  director.flyTo(s.lat, s.lon, 3);
+  director.flyTo(s.lat, s.lon, s.small ? 4 : 3);
 }
 
 // ---- a great "first": its face and its story, right when it happens
@@ -773,5 +775,5 @@ async function main(): Promise<void> {
 }
 
 // a small handle for the automatic tests
-Object.assign(window, { lw: { get director() { return director; }, get tick() { return tick; }, get state() { return state; }, get chronicle() { return chronicle; }, get saga() { return saga; }, stats, saveNow, icon, skip, toBest, askSim, get cells() { return cellMap; }, agentSheet, kinSheet, folkSheet, treeSheet, rosterSheet, setSpeed, life: () => ({ kept: [...kept.keys()], chronicle: chronicle.length, speed }), home: async () => { const r = await askSim<Roster>({ type: 'roster' }); const c = (await askSim<KinCard>({ type: 'kin', id: r.list[0]!.id })).home; return { lat: c.lat, lon: c.lon }; } } });
+Object.assign(window, { lw: { get director() { return director; }, get tick() { return tick; }, get state() { return state; }, get chronicle() { return chronicle; }, get saga() { return saga; }, stats, saveNow, icon, skip, toBest, importWorld, askSim, get cells() { return cellMap; }, agentSheet, kinSheet, folkSheet, treeSheet, rosterSheet, setSpeed, life: () => ({ kept: [...kept.keys()], chronicle: chronicle.length, speed }), home: async () => { const r = await askSim<Roster>({ type: 'roster' }); const c = (await askSim<KinCard>({ type: 'kin', id: r.list[0]!.id })).home; return { lat: c.lat, lon: c.lon }; } } });
 main().catch((e) => { console.error(e); window.dispatchEvent(new Event('error')); });

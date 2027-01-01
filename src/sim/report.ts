@@ -15,7 +15,7 @@ export interface Happening { kind: LifeEvent['kind']; key?: string; tick: number
 export const worldNumber = (seed: string): number => [...seed].reduce((s, c) => (s * 31 + c.codePointAt(0)!) >>> 0, 7);
 const v = (g: Genome, k: Trait): number => g[T[k]]!;
 /** Big enough to be seen without a microscope. */
-export const visible = (g: Genome): boolean => { const p = planOf(g); return p !== 'cell' && !(p === 'ball' && v(g, 'size') < 5); };
+export const visible = (g: Genome): boolean => { const p = planOf(g); return p !== 'cell' && !(p === 'ball' && v(g, 'size') < 3); };
 
 export class Reporter {
   private roots = new Map<number, number>();
@@ -136,6 +136,9 @@ export class Reporter {
     const best = hit.sort((a, b) => rank(b.genome) + b.total / (bio.s.total || 1) * 6 - rank(a.genome) - a.total / (bio.s.total || 1) * 6)[0]!;
     return { now: this.of(best), many: hit.length, steps: bio.line(best.id).findIndex((q) => q.id === id) };
   }
+  private lit(c: number): boolean { const t = this.w.state.tick % 1440, lon = this.w.lon[c]!, hour = ((t / 1440 + lon / (Math.PI * 2)) % 1 + 1) % 1; return hour < 0.22 || hour > 0.78; }
+  /** Does anyone here fill an eye, or is it all smaller than a grain of sand? */
+  small(c: number): boolean { const { count, ids, mass } = this.w.bio.s; let m = 0, all = 0; for (let k = 0, i = c * SLOTS; k < count[c]!; k++) { all += mass[i + k]!; if (visible(this.genomeAt(ids[i + k]!))) m += mass[i + k]!; } return m < 0.12 && m < all * 0.5; }
   /** The place where a visitor would see the most. */
   best(seed = 0): number {
     const w = this.w, { count, ids, mass, species } = w.bio.s;
@@ -147,6 +150,8 @@ export class Reporter {
       for (let k = 0, i = c * SLOTS; k < count[c]!; k++) { const q = val.get(ids[i + k]!), m = mass[i + k]!; if (!q || m < 0.004) continue; s += (q.seen ? 3 + q.r * 0.14 : 0.5) * (plans.has(q.plan) ? 0.35 : 1); plans.add(q.plan); }
       s *= 1 + hash2(c, seed, 5) * 0.25;
       if (w.state.ice[c]! > 0.5) s *= 0.6;
+      if (w.elev[c]! > -260 && !this.lit(c)) s *= 0.72; // go where it is day
+      if (w.elev[c]! > -260) s *= 1.3; // and where there is light to see by
       if (s > top) { top = s; at = c; }
     }
     return at;

@@ -81,4 +81,6 @@ button { all: unset; box-sizing: border-box; cursor: pointer; touch-action: mani
 .planets { justify-content: space-around; }
 .then { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .treebox { display: flex; justify-content: center; }
+.treein { position: relative; }
+.treetop { position: absolute; left: 0; top: 0; direction: ltr; }
 .tip { min-height: 44px; }

@@ -8,7 +8,7 @@ const path = require('path');
   const c = await b.newContext({ viewport: { width: 412, height: Number(process.env.H || 915) }, deviceScaleFactor: 2.625, hasTouch: true, isMobile: true, locale: 'he-IL', acceptDownloads: true });
   const p = await c.newPage();
   p.on('pageerror', (e) => console.log('PAGEERR', e.message));
-  p.on('console', (m) => ['error', 'warning'].includes(m.type()) && console.log('LOG', m.text().slice(0, 400)));
+  p.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/GL Driver/.test(m.text()) && console.log('LOG', m.text().slice(0, 400)));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const shot = (n) => p.screenshot({ path: path.join(out, n + '.png') });
   await p.goto(url);
