@@ -174,4 +174,15 @@ inline Stance walk(float t) {
   q.chest = 0.016f * sinf(2 * w + 1.9f); q.nod = 0.05f * sinf(2 * w - 0.5f); q.neck = -0.03f + 0.03f * sinf(2 * w + 0.5f); q.turn = -0.035f * cosf(w); q.tailWave = 0.10f; q.wavePhase = w; q.tail = 0.02f; return q;
 }
 inline Stance idle(float t) { Stance q; float w = t * 2 * PI; q.breath = 0.018f * sinf(w); q.nod = 0.03f * sinf(w - 0.7f); q.neck = 0.015f * sinf(w - 0.3f); q.tailWave = 0.05f; q.wavePhase = w; q.turn = 0.05f * sinf(w); return q; }
+/** Cropping low plants: the head goes down, tears with a pull, and chews. */
+inline Stance graze(float t) { Stance q = idle(t); float w = t * 2 * PI, pull = smooth(0.05f, 0.15f, t) * smooth(0.34f, 0.2f, t); q.pitch = -0.035f; q.chest = -0.10f; q.neck = -0.36f + 0.05f * sinf(w) + 0.10f * pull; q.nod = -0.16f + 0.12f * pull; q.turn = 0.10f * sinf(w + 0.6f); q.tilt = 0.10f * pull; q.jaw = t < 0.08f ? 0.16f : 0.05f + 0.05f * sinf(w * 4); q.foot[1] = {0.22f, 0, 0.06f}; q.foot[3] = {-0.12f, 0, 0}; return q; }
+/** Drinking: lower still, the forelegs apart. */
+inline Stance drink(float t) { Stance q = idle(t); float w = t * 2 * PI; q.body = {0, -0.04f, 0}; q.pitch = -0.075f; q.chest = -0.14f; q.neck = -0.50f; q.nod = -0.10f + 0.03f * sinf(w * 2); q.jaw = 0.06f + 0.04f * sinf(w * 3); q.foot[1] = {0.20f, 0, 0.16f}; q.foot[3] = {0.12f, 0, -0.16f}; return q; }
+/** From one stance to another. Feet go one after the other, each lifted on its way. */
+inline Stance blend(const Stance& a, const Stance& b, float t) {
+  Stance q; float e = smooth(0, 1, t); auto M = [&](float x, float y) { return mixf(x, y, e); };
+  q.body = mix(a.body, b.body, e); q.pitch = M(a.pitch, b.pitch); q.roll = M(a.roll, b.roll); q.sway = M(a.sway, b.sway); q.chest = M(a.chest, b.chest); q.neck = M(a.neck, b.neck); q.neckYaw = M(a.neckYaw, b.neckYaw); q.nod = M(a.nod, b.nod); q.turn = M(a.turn, b.turn); q.tilt = M(a.tilt, b.tilt); q.jaw = M(a.jaw, b.jaw); q.breath = M(a.breath, b.breath); q.tail = M(a.tail, b.tail); q.tailUp = M(a.tailUp, b.tailUp); q.tailWave = M(a.tailWave, b.tailWave); q.wavePhase = a.wavePhase;
+  const float at[4] = {0.0f, 0.22f, 0.44f, 0.62f}; for (int i = 0; i < 4; i++) { float u = clampf((t - at[i]) / 0.38f, 0, 1), v = smooth(0, 1, u); q.foot[i] = mix(a.foot[i], b.foot[i], v); float far = len(a.foot[i] - b.foot[i]); q.foot[i].y += min(0.16f, far * 0.35f) * sinf(PI * u); q.curl[i] = mixf(a.curl[i], b.curl[i], v) + min(0.4f, far) * sinf(PI * u); }
+  return q;
+}
 }  // namespace trike

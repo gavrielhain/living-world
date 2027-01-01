@@ -1,0 +1,26 @@
+/** The river valley: what stands where. Metres; x along the river, z away from us. Nothing here is drawn. */
+export interface Thing { x: number; z: number; set: 'trees' | 'low'; name: string; r: number; /** food for those who crop low plants, 0..1 */ food?: number; tall?: number; phase: number }
+export const WIDTH = 150, DEEP = 58, NEAR = 0.8;
+export const bank = (x: number): number => 33.5 + 2.6 * Math.sin(x * 0.071 + 1) + 1.5 * Math.sin(x * 0.19 + 2) + 0.5 * Math.sin(x * 0.53);
+export class Dice { private s: number; constructor(seed: number) { this.s = (seed * 2654435761 + 77) >>> 0; } next(): number { let s = this.s; s ^= s << 13; s ^= s >>> 17; s ^= s << 5; this.s = s >>> 0; return (this.s & 0xffffff) / 16777216; } in(a: number, b: number): number { return a + (b - a) * this.next(); } pick<T>(a: readonly T[]): T { return a[Math.floor(this.next() * a.length)]!; } }
+const TALL: Record<string, number> = { broad0: 17, broad1: 13, broad2: 20, broad3: 15, con0: 27, con1: 22, con2: 31, palm0: 9, palm1: 6 };
+export class Land {
+  readonly things: Thing[] = []; readonly front: Thing[] = []; readonly far: Thing[][] = [[], [], []];
+  constructor(seed: number) {
+    const d = new Dice(seed), put = (set: Thing['set'], name: string, x: number, z: number, r: number, food?: number): void => { this.things.push({ x, z, set, name, r, phase: d.in(0, 6.28), ...(food ? { food } : {}), ...(set === 'trees' ? { tall: TALL[name]! } : {}) }); };
+    // trees stand in groves, with open ground between them
+    for (const g of [8, 30, 76, 104, 138]) { const n = 2 + Math.floor(d.next() * 2); for (let i = 0; i < n; i++) { const x = g + d.in(-9, 9); put('trees', d.pick(['broad0', 'broad1', 'broad2', 'broad3', 'con0', 'con1', 'palm0', 'palm1']), x, Math.min(bank(x) - 2, d.in(24, 32)), 1.1); } }
+    for (const t of this.things.slice()) for (let i = 0; i < 4; i++) put('low', d.pick(['fern0', 'fern1', 'fern2', 'herb0', 'herb1', 'bush0']), t.x + d.in(-3.5, 3.5), t.z + d.in(-1.6, 1.2), 0.3);
+    for (let i = 0; i < 15; i++) { const x = (i + d.next()) * WIDTH / 15, z = d.in(3, 27); put('low', d.pick(['herb2', 'herb3', 'bush1', 'herb3', 'bush2']), x, z, 0.8, 1); for (let k = 0; k < 3; k++) put('low', d.pick(['herb0', 'herb1', 'fern0', 'fern1']), x + d.in(-3, 3), z + d.in(-2, 2), 0.2); }
+    for (let i = 0; i < 70; i++) { const x = d.in(0, WIDTH); put('low', d.pick(['reed0', 'reed1', 'reed2', 'reed3', 'herb0']), x, bank(x) + d.in(-0.9, 0.7), 0.2); }
+    for (let i = 0; i < 16; i++) { const k = Math.floor(d.next() * 4), x = d.in(0, WIDTH); put('low', 'rock' + k, x, d.next() < 0.5 ? bank(x) + d.in(-1, 1.5) : d.in(2, 30), 0.5 + 0.35 * k); }
+    put('low', 'log0', 52, 29.5, 2.2); put('low', 'log1', 93, 9, 1.6);
+    for (let i = 0; i < 46; i++) this.front.push({ x: d.in(-20, WIDTH * 1.35), z: -d.in(0.5, 9), set: 'low', name: d.pick(['fern2', 'fern3', 'bush0', 'bush1', 'bush2', 'herb3', 'fern3']), r: 0, phase: d.in(0, 6) });
+    const ROWS: [number, number, string[]][] = [[2.9, 330, ['broad0', 'broad1', 'broad2', 'broad3', 'con0', 'con1', 'broad2', 'palm0']], [2.1, 330, ['broad0', 'broad2', 'broad3', 'con0', 'con2', 'con1']], [1.4, 330, ['con0', 'con1', 'con2', 'broad0', 'broad2']]];
+    ROWS.forEach(([gap, wide, kinds], i) => { for (let x = -60; x < wide; x += gap * d.in(0.5, 1.9) * (i ? 1 : 1.6)) { const open = i === 0 ? Math.sin(x * 0.055 + 2.2) + 0.4 * Math.sin(x * 0.13) : Math.sin(x * 0.04 + 1.1) * 0.7; if (open > 0.62 && d.next() < 0.93) continue; const name = d.pick(kinds); this.far[i]!.push({ x, z: 0, set: 'trees', name, r: 0, phase: d.in(0, 6), tall: TALL[name]! }); } });
+  }
+  /** How much a tree keeps the evening sun off this spot, 0..1. The sun stands low, behind us all and to the right. */
+  shadeAt(x: number, z: number): number { let s = 0; for (const t of this.things) if (t.tall) { const h = t.tall * 0.62 - 1.4, dx = (x - (t.x - LAY[0] * h)) / (t.tall * 0.42), dz = (z - (t.z - LAY[1] * h)) / (t.tall * 0.55); s = Math.max(s, 1 - Math.hypot(dx, dz)); } return Math.min(1, Math.max(0, s * 2.2)); }
+}
+/** Metres a shadow reaches per metre of height: to the left, and towards us. */
+export const LAY: [number, number] = [1.5, 1.35];
