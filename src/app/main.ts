@@ -418,13 +418,17 @@ function notesSheet(): void {
 // ---- updates
 let shell = ''; // version of the Android part
 let found: Updates = {};
-let checking = false;
+let checking: Promise<void> | null = null;
 let asked = ''; // what was already offered in this visit
 const mega = (n: number): string => `${Math.max(0.1, n / 1048576).toFixed(1)} מגה`;
 async function checkUpdate(loud: boolean): Promise<void> {
   if (!inApp) { if (loud) toast('זו תצוגה מקדימה. עדכונים יש באפליקציה.'); return; }
-  if (checking || updating) return;
-  checking = true;
+  if (updating || (checking && !loud)) return;
+  await checking; // a press during the quiet check still gets its own answer
+  checking = lookForUpdate(loud).finally(() => { checking = null; });
+  await checking;
+}
+async function lookForUpdate(loud: boolean): Promise<void> {
   try {
     found = await findUpdates();
     const w = found.world, a = found.app;
@@ -443,7 +447,7 @@ async function checkUpdate(loud: boolean): Promise<void> {
       openSheet('update', 'יש עדכון', text(`גרסת עולם ${w.version} · ${mega(w.size)}`, 'warm', TEXT_W), ...notes.map((n) => text(`· ${n}`, 'body', TEXT_W)), keep, row(() => void updateNow('world')));
     } else openSheet('update', 'יש עדכון לאפליקציה', text(`גרסת אפליקציה ${a!.version} · ${mega(a!.size)}`, 'warm', TEXT_W), text('הפעם השתנה גם החלק של אנדרואיד. ההורדה כאן בפנים, ובסופה אנדרואיד יבקש אישור להתקין.', 'body', TEXT_W), keep, row(() => void updateNow('app')));
     haptic('good');
-  } catch (e) { console.warn(e); if (loud) toast('לא הצלחתי לבדוק. אולי אין אינטרנט כרגע.'); } finally { checking = false; }
+  } catch (e) { console.warn(e); if (loud) toast('לא הצלחתי לבדוק. אולי אין אינטרנט כרגע.'); }
 }
 /** Save, copy every open world aside, and only then touch the files of the app. */
 async function updateNow(kind: 'world' | 'app'): Promise<void> {

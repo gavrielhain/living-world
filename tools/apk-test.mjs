@@ -71,7 +71,9 @@ async function offered() { await press('הגדרות'); await press('בדוק ע
 
 try {
   await new Promise((r) => server.listen(8099, '0.0.0.0', r));
-  sh('wm size 1080x2340; wm density 450; settings put system screen_off_timeout 1800000; settings put global window_animation_scale 1');
+  // the A35's width and density; Android's one-time "viewing full screen" card would swallow the first back press
+  console.log(sh('wm density 450; settings put secure immersive_mode_confirmations confirmed; wm size; wm density; settings get secure immersive_mode_confirmations').replace(/\n/g, ' · '));
+  sh('settings put system screen_off_timeout 1800000; settings put global window_animation_scale 1');
   console.log('android', sh('getprop ro.build.version.release'), '·', sh('dumpsys webviewupdate | grep -m1 "Current WebView package"'));
   adb('install', '-r', path.join(dir, 'test.apk'));
   sh(`run-as ${APP} mkdir -p files`); sh(`run-as ${APP} sh -c 'echo http://10.0.2.2:8099/ > files/updates-from.txt'`);
@@ -139,7 +141,7 @@ try {
   serving = 'C'; await offered(); await sleep(400); shot('4-update'); await press('עדכן עכשיו'); await sleep(4000);
   await ready(); await until(`[...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes('חזרנו לקודמת'))`, 'the notice', 90000); shot('5-returned');
   now = await look(); ok(now.build === old, 'a version that does not start goes back by itself'); same(was, now, 'with the world intact');
-  await press('הגדרות'); await press('בדוק עדכונים'); await sleep(1500);
+  await press('הגדרות'); await press('בדוק עדכונים'); await sleep(2500);
   ok(await says('לא עלתה בטלפון הזה'), 'and it is not offered again');
   await js(`document.querySelector('.sheet button[aria-label="סגור"]')?.click()`);
   serving = 'B'; await offered(); await js('await lw.saveNow()'); was = await look(); await press('עדכן עכשיו'); await sleep(4000); await ready();
@@ -157,7 +159,7 @@ try {
   // the rare kind: a new APK, downloaded inside, handed to Android's installer
   serving = 'B'; offerApp = true;
   await offered(); ok(await says('יש עדכון לאפליקציה'), 'an app update is offered');
-  await press('עדכן עכשיו'); await until(`document.querySelector('button[aria-label="לפתוח את ההגדרה"]')`, 'the permission card', 60000); shot('7-allow'); ok(true, 'it asks for the one permission first');
+  await press('עדכן עכשיו'); await until(`document.querySelector('button[aria-label="לפתוח את ההגדרה"]')`, 'the permission card', 60000); await sleep(800); shot('7-allow'); ok(true, 'it asks for the one permission first');
   await js(`document.querySelector('.sheet button[aria-label="סגור"]')?.click()`);
   sh(`appops set ${APP} REQUEST_INSTALL_PACKAGES allow`);
   await offered(); await press('עדכן עכשיו'); await sleep(12000); shot('8-installer');
