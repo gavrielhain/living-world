@@ -106,6 +106,7 @@ export function share(p: number): string {
 /** ב, כ, ל swallow the article: ב + הים = בים. Other prefixes simply attach. */
 export function pre(p: string, phrase: string): string {
   const last = p.at(-1)!;
+  if (/^\d/.test(phrase)) return `${p}-${phrase}`;
   if ('בכל'.includes(last) && phrase.startsWith('ה') && !KEEP_H.test(phrase)) return p + phrase.slice(1);
   return p + phrase;
 }

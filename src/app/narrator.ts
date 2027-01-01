@@ -18,6 +18,7 @@ export class Narrator {
   private wait = 3;
   private clock = 0;
   private arrived = true;
+  private lately: MomentKind[] = [];
   private quiet = 0;
   constructor(mem: StoryMemory, readonly chronicle: Entry[], seed: number) {
     this.teller = new Teller(mem, seed);
@@ -28,7 +29,7 @@ export class Narrator {
   }
   /** Things that happened to whole families of cells. */
   tales(list: Tale[]): void {
-    for (const t of list) if (t.weight >= 0.5) this.news.push(t);
+    for (const t of list) { this.teller.note(t); if (t.weight >= 0.5) this.news.push(t); }
     if (this.news.length > 24) this.news.splice(0, this.news.length - 24);
   }
   private tell(t: Tale): string {
@@ -95,8 +96,10 @@ export class Narrator {
     }
     if (!close || !this.last) return null;
     if (this.arrived) { this.arrived = false; return this.speak(this.moment('first', undefined, this.last, this.top())); }
-    const c = this.candidates.splice(0).sort((a, b) => b.rank - a.rank)[0];
-    return this.speak(c && (c.rank > 1.2 || this.clock % 3 < 1.5) ? c.m : this.moment('quiet', undefined, this.last, this.top()));
+    // what was told a moment ago is less interesting now, so sad and happy things take turns
+    const worth = (q: { m: Moment; rank: number }): number => q.rank - 1.4 * this.lately.filter((k) => k === q.m.kind).length;
+    const c = this.candidates.splice(0).sort((a, b) => worth(b) - worth(a))[0];
+    return this.speak(c && worth(c) > 0.3 ? c.m : this.moment('quiet', undefined, this.last, this.top()));
   }
   private top(): TaleStrain | undefined {
     const id = this.last?.facts?.here[0]?.id;
@@ -107,6 +110,7 @@ export class Narrator {
     if (m.total <= 0 && (m.kind === 'first' || m.kind === 'quiet')) { m.kind = 'empty'; this.quiet++; if (this.quiet > 2) { this.wait = 20; return null; } } else this.quiet = 0;
     const text = this.teller.moment(m);
     if (!text) { this.wait = 4; return null; }
+    this.lately = [...this.lately.slice(-3), m.kind];
     return this.say(m.id ? { text, cell: m.id } : { text });
   }
   private say(c: Caption): Caption {

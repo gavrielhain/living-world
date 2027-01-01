@@ -60,12 +60,7 @@ function sendEvents(): void {
 function sendCrew(force = false): void {
   const w = world!, c = w.state.crew;
   if (c.cell < 0 && !c.kept.length && !w.crew.news.length && !force) return;
-  const ids = new Set([...c.list, ...c.kept].map((q) => q.strain));
-  for (const n of w.crew.news) if (n.what === 'died') ids.add(n.cell.strain);
-  const facts = c.cell >= 0 ? w.life.placeFacts(c.cell) : null;
-  facts?.here.forEach((h) => ids.add(h.id));
-  const strains = [...ids].map((id) => report.strain(id)).filter((q): q is TaleStrain => !!q);
-  post({ type: 'crew', crew: { cell: c.cell, tick: w.state.tick, weight: c.weight, list: c.list, kept: c.kept, news: w.crew.news, strains, facts, place: c.cell >= 0 ? report.place(c.cell) : null, ice: c.cell >= 0 ? w.state.ice[c.cell]! : 0, temp: c.cell >= 0 ? w.state.temp[c.cell]! : 0 } });
+  post({ type: 'crew', crew: report.crew() });
   w.crew.news = [];
 }
 const leader = (): TaleStrain | undefined => {

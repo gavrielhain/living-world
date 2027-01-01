@@ -7,7 +7,8 @@ import { ASIDE, FACT, LEAD, QUESTION, SCALE, SENSE, TURN } from './ages';
 import { ERA_CLOSE, ERA_KEPT, ERA_KEPT_LINE, ERA_LINK, ERA_OPEN, ERA_QUIET, ERA_SAME, ERA_TALLY, ERA_TITLE, ERA_WAS } from './eras';
 import { WHY } from './genes';
 import { FACT_MORE, LEAD_MORE, PAST, QUESTION_MORE, SCALE_MORE, SENSE_MORE, TURN_MORE } from './more';
-import { ENDINGS, MOMENT, MOMENT_TURN, type MomentKind } from './moments';
+import { ENDINGS, MOMENT as M0, MOMENT_TURN as T0, type MomentKind } from './moments';
+import { FACT_VOICES, LEAD_VOICES, MOMENT_MORE, MOMENT_TURN_MORE, SCALE_VOICES, SENSE_VOICES } from './voices';
 
 /**
  * The storyteller. Layers: event -> what matters about it -> point of view and
@@ -28,6 +29,10 @@ export interface Tale {
   gene?: string;
   total: number; // billions alive
   weight: number;
+  kid?: boolean; // the new leaders came out of the old ones
+  heir?: string; // a living family that came out of the one that died
+  nth?: number; // how many times this has happened by now
+  led?: boolean; // they once led the whole sea
 }
 export interface Moment {
   kind: MomentKind;
@@ -50,8 +55,10 @@ export const SHAPE_GAP = 15;
 
 const hashText = (s: string): number => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 type Fill = Record<string, string>;
-const facts = (k: LifeEventKind): string[] => [...FACT[k], ...(FACT_MORE[k] ?? [])];
-const LEADS = [...LEAD, ...LEAD_MORE], SENSES = [...SENSE, ...SENSE_MORE], SCALES = [...SCALE, ...SCALE_MORE], TURNS = [...TURN, ...TURN_MORE], QUESTIONS = [...QUESTION, ...QUESTION_MORE];
+const merge = <K extends string>(a: Record<K, string[]>, b: Partial<Record<K, string[]>>): Record<K, string[]> => Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => [k, [...(a[k as K] ?? []), ...(b[k as K] ?? [])]])) as Record<K, string[]>;
+const MOMENT = merge(M0, MOMENT_MORE), MOMENT_TURN = merge(T0, MOMENT_TURN_MORE);
+const facts = (k: LifeEventKind): string[] => [...FACT[k], ...(FACT_MORE[k] ?? []), ...(FACT_VOICES[k] ?? [])];
+const LEADS = [...LEAD, ...LEAD_MORE, ...LEAD_VOICES], SENSES = [...SENSE, ...SENSE_MORE, ...SENSE_VOICES], SCALES = [...SCALE, ...SCALE_MORE, ...SCALE_VOICES], TURNS = [...TURN, ...TURN_MORE], QUESTIONS = [...QUESTION, ...QUESTION_MORE];
 const byKind = (pool: string[], k: string): string[] => pool.filter((q) => q.startsWith(`#${k}|`) || q.startsWith(`#${k}1|`));
 const AT: Record<PlaceBand, string[]> = {
   vent: ['ליד {name}', 'בסדקים של {name}', 'בין החדרים של {name}', 'על הקיר החם של {name}'],
@@ -173,9 +180,13 @@ export class Teller {
     if (e.total > 1500) tags.add('many');
     if (e.total < 60) tags.add('few');
     const fill: Fill = { since: since(e.since), crowd: crowd(e.total), n: fraction(e.value) };
-    if (e.strain) { fill.s = e.strain.name; fill.share = shareOf(['rise', 'rule', 'extinct'].includes(e.kind) ? e.value : e.strain.share); fill.steps = count(e.strain.steps, N.step); }
-    if (e.kind === 'rise' && e.strain) fill.crowd = crowd(e.total * e.value);
+    if (e.strain) { fill.s = e.strain.name; const p = ['rise', 'rule', 'extinct'].includes(e.kind) ? e.value : e.strain.share; fill.share = p > 0.07 && p < 0.85 && this.roll() < 0.55 ? `${fraction(p)} ${['מכל מה שחי', 'מהחיים בים', 'מתאי העולם'][Math.floor(this.roll() * 3)]!}` : shareOf(p); fill.steps = count(e.strain.steps, N.step); }
+    if (e.kind === 'rise' && e.strain) fill.own = crowd(e.total * e.value);
     if (e.other) fill.o = e.other.name;
+    if ((e.nth ?? 1) > 1) { tags.add('again'); if (e.nth! <= 10) { fill.nth = ORDINAL_F[e.nth!]!; fill.nthm = ORDINAL[e.nth!]!; } }
+    if (e.kid) tags.add('kid');
+    if (e.led) tags.add('led');
+    if (e.heir) fill.h = e.heir;
     if (e.place) { tags.add(e.place.band); this.placeFill(fill, e.place); }
     return { tags, fill };
   }
@@ -187,9 +198,19 @@ export class Teller {
     fill.from = 'מ' + fill.p;
   }
 
+  /** Count what happened, so that later texts can say "again". */
+  note(e: Tale): void {
+    if (e.nth !== undefined) return;
+    const u = this.mem.used, id = e.strain?.id ?? 0;
+    const key = e.kind === 'rule' ? `#rule/${id}` : `#${e.kind}`;
+    e.nth = u[key] = (u[key] ?? 0) + 1;
+    if (e.kind === 'extinct' && u[`#rule/${id}`]) { e.led = true; delete u[`#rule/${id}`]; }
+  }
   /** One event, told. */
   tell(e: Tale): string {
+    this.note(e);
     const { tags, fill } = this.facts(e);
+    const plain = fill.own ? { ...fill, crowd: fill.own } : fill; // in a fact about a family, the crowd is that family; elsewhere it is the whole world
     const why = this.whyPool(e);
     const k = e.kind;
     for (const shape of this.order(SHAPES, k)) {
@@ -199,10 +220,10 @@ export class Teller {
       let ok = true;
       for (const s of shape) {
         let line: string | null = null;
-        if (s === 'F') line = this.pick(`f/${k}`, facts(k), tags, fill, said, 4);
+        if (s === 'F') line = this.pick(`f/${k}`, facts(k), tags, plain, said, 24);
         else if (s === 'W') line = why && e.strain ? this.pick(`w/${why.id}`, why.pool, tags, fill, said) : null;
         else if (s === 'L') line = this.pick('l', LEADS, tags, fill, said, 30);
-        else if (s === 'S') line = this.pick('s', SCALES, tags, fill, said, 30);
+        else if (s === 'S') line = this.pick('s', parts.length ? SCALES : SCALES.filter((q) => !/סך|סופרים|כל זה|זה לקח/.test(q)), tags, fill, said, 30);
         else if (s === 'N') line = this.pick('n', SENSES, tags, fill, said, 30);
         else if (s === 'T') line = this.pick('t', byKind(TURNS, k), tags, fill, said);
         else if (s === 'Q') line = this.pick('q', byKind(QUESTIONS, k), tags, fill, said);
@@ -218,7 +239,7 @@ export class Teller {
     // everything was said lately: the bare fact, which always differs in its numbers
     // (a text of one sentence has that sentence's own pattern as its structure)
     const said: number[] = [];
-    const line = this.pick(`f/${k}`, facts(k), tags, fill, said, 1);
+    const line = this.pick(`f/${k}`, facts(k), tags, plain, said, 1);
     if (!line || this.mem.shapes.includes(`${k}:=${this.lastKey}`)) return ''; // better silent than repeating
     return this.finish(`${k}:=${this.lastKey}`, said, [line]);
   }
@@ -253,13 +274,17 @@ export class Teller {
     };
     if (m.cause) { const list = ENDINGS[m.cause] ?? ENDINGS.hunger!; fill.cause = list[Math.floor(this.roll() * list.length)]!; }
     if (m.strain) fill.s = m.strain.name;
+    const short = m.strain?.name.split(/ (?:מן|של|מה)/)[0]; // the full name is for the card; here it would be a mouthful
+    const calls = short ? [`אחד ${pre('מ', short)}`, 'תא אחד', 'אחד מהם'] : ['תא אחד', 'אחד מהם'];
+    fill.whose = calls[Math.floor(this.roll() * calls.length)]!;
+    fill.who = short && this.roll() < 0.3 ? `תא של ${short}` : fill.whose;
     this.placeFill(fill, m.place);
-    for (const shape of this.order(k === 'empty' ? ['F', 'FF'] : k === 'quiet' ? ['F', 'FT', 'FF', 'NF', 'FN', 'TF', 'FFT'] : ['F', 'FT', 'LF', 'LFT', 'NF', 'FTT', 'FN', 'LFN'], k)) {
+    for (const shape of this.order(k === 'empty' ? ['F', 'FF'] : k === 'quiet' ? ['F', 'FT', 'FF', 'NF', 'FN', 'NFT', 'FFT', 'FNT'] : ['F', 'FT', 'LF', 'LFT', 'NF', 'FTT', 'FN', 'LFN'], k)) {
       const said: number[] = [];
       const parts: string[] = [];
       for (const s of shape) {
-        const line = s === 'F' ? this.pick(`m/${k}`, MOMENT[k], tags, fill, said) : s === 'T' ? this.pick(`mt/${k}`, MOMENT_TURN[k] ?? [], tags, fill, said)
-          : s === 'L' ? this.pick('l', LEADS.filter((q) => q.startsWith(`#${m.place.band}|`)), tags, fill, said) : this.pick('n', SENSES.filter((q) => q.startsWith(`#${m.place.band}|`)), tags, fill, said);
+        const line = s === 'F' ? this.pick(`m/${k}`, MOMENT[k], tags, fill, said, 20) : s === 'T' ? this.pick(`mt/${k}`, MOMENT_TURN[k] ?? [], tags, fill, said, 20)
+          : s === 'L' ? this.pick('l', LEADS.filter((q) => q.startsWith(`#${m.place.band}|`)), tags, fill, said, 25) : this.pick('n', SENSES.filter((q) => q.startsWith(`#${m.place.band}|`)), tags, fill, said, 25);
         if (!line) break;
         parts.push(line);
       }
@@ -271,6 +296,7 @@ export class Teller {
   /** "מה קרה בינתיים": a short chapter about everything between two moments. */
   era(e: EraFacts): { title: string; paras: string[] } {
     const said: number[] = [];
+    e.events.forEach((q) => this.note(q));
     const top = pickEvents(e.events);
     const lead = [...top].sort((a, b) => b.weight - a.weight)[0];
     const fill: Fill = { span: years(e.years) };
@@ -337,6 +363,6 @@ function polish(s: string): string {
 }
 /** Every stored line, for counting and for checking the typeface. */
 export function allStoryLines(): string[] {
-  return [...Object.values(FACT).flat(), ...Object.values(FACT_MORE).flat(), ...Object.values(PAST).flat(), ...LEADS, ...SENSES, ...SCALES, ...TURNS, ...QUESTIONS, ...ASIDE, ...Object.values(WHY).flat(2), ...Object.values(WHY_ONE).flat(), ...Object.values(MOMENT).flat(), ...Object.values(MOMENT_TURN).flat(), ...Object.values(ENDINGS).flat(),
+  return [...Object.values(FACT).flat(), ...Object.values(FACT_MORE).flat(), ...Object.values(FACT_VOICES).flat(), ...Object.values(PAST).flat(), ...LEADS, ...SENSES, ...SCALES, ...TURNS, ...QUESTIONS, ...ASIDE, ...Object.values(WHY).flat(2), ...Object.values(WHY_ONE).flat(), ...Object.values(MOMENT).flat(), ...Object.values(MOMENT_TURN).flat(), ...Object.values(ENDINGS).flat(),
     ...Object.values(ERA_TITLE).flat(), ...ERA_OPEN, ...ERA_WAS, ...Object.values(ERA_LINK).flat(), ...ERA_CLOSE, ...ERA_SAME, ...ERA_TALLY, ...ERA_QUIET, ...ERA_KEPT, ...ERA_KEPT_LINE.flat()];
 }

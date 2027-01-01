@@ -1,3 +1,4 @@
+import type { CrewReport } from './sim.worker';
 import { strainName, ventName } from '../text/names';
 import type { PlaceBand, Tale, TalePlace, TaleStrain } from '../text/story/teller';
 import type { LifeEvent, Strain } from './life';
@@ -59,7 +60,27 @@ export class Reporter {
     return t;
   }
   /** Take all new events, as facts. Call soon after they happen. */
+  /** Ties to the past: who came from whom, and who is left. */
+  private remember(t: Tale, e: LifeEvent): Tale {
+    const L = this.w.life;
+    if (e.kind === 'rule' && L.find(e.strain)?.parent === e.other) t.kid = true;
+    if (e.kind === 'extinct') {
+      const heir = L.s.strains.filter((q) => q.parent === e.strain).sort((a, b) => b.total - a.total)[0];
+      if (heir) t.heir = this.name(heir);
+    }
+    return t;
+  }
+  /** Everything about the watched place and the followed cells, right now. */
+  crew(): CrewReport {
+    const w = this.w, c = w.state.crew;
+    const ids = new Set([...c.list, ...c.kept].map((q) => q.strain));
+    for (const n of w.crew.news) if (n.what === 'died') ids.add(n.cell.strain);
+    const facts = c.cell >= 0 ? w.life.placeFacts(c.cell) : null;
+    facts?.here.forEach((h) => ids.add(h.id));
+    const strains = [...ids].map((id) => this.strain(id)).filter((q): q is TaleStrain => !!q);
+    return { cell: c.cell, tick: w.state.tick, weight: c.weight, list: c.list, kept: c.kept, news: w.crew.news, strains, facts, place: c.cell >= 0 ? this.place(c.cell) : null, ice: c.cell >= 0 ? w.state.ice[c.cell]! : 0, temp: c.cell >= 0 ? w.state.temp[c.cell]! : 0 };
+  }
   drain(): Tale[] {
-    return this.w.life.events.splice(0).map((e) => this.tale(e));
+    return this.w.life.events.splice(0).map((e) => this.remember(this.tale(e), e));
   }
 }
