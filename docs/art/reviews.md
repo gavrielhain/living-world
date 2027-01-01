@@ -45,8 +45,9 @@ Still to improve: the columns are very regular.
 1-3. Continents, clouds, volcanoes, night side, map roll-out.
 4. Land up close was speckled: now ridges, dry rivers and cracks.
 5. Every planet had the same clouds, and sea ice looked like salt: own weather per planet, real plates of ice. **9/9/8/8/9**
-
 6. Living green water, lightning, shimmering night water. **9/9/9/8/9**
+
+Numbers were given only after the last round of each part. Not seen in motion yet: the lightning close up, and the slow pulse of the glowing films.
 
 ## App icon and opening screen
 1. The first cell over the rim of a burning young planet, in layers; the same cell swims on the opening screen. Tail moved into the visible circle. **9/9/9/8/9**

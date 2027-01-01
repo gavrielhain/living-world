@@ -49,6 +49,7 @@ The APK itself: https://github.com/gavrielhain/living-world/releases/latest/down
 - `src/app/native.ts` the line to the shell, `updates.ts` updates; `android/app/src/main/java/app/livingworld/`: `MainActivity.kt` (WebView, back, insets, haptics, files, installer), `Packs.kt` (versions of the world, trial and return), `Net.kt` (downloads from our release only)
 - `tools/pack.mjs` makes the package, `world.json` and `app.json`; `tools/apk-test.mjs` tests the real APK on a virtual phone (runs in the workflow, screenshots in its `shots` artifact); `tools/e2e.cjs` is the quick page test with a stand-in shell
 - `tools/sheet.cjs` renders art sheets from `lab.html`; `tools/phone.cjs` drives the app at the phone's size; both need `npx vite` running
+- `tools/stories.mjs` writes the samples in `docs/writing/stage1-narrator.md` from real simulations
 - `tests/` world, saves (`tests/saves/` holds a real save of every format ever published: never delete or regenerate one)
 - `.github/workflows/publish.yml` tests, builds the APK and the world package, tests them on a virtual phone, and on `main` publishes them to the release "latest". Never rename or recreate it: its run number is the versionCode
 
@@ -96,7 +97,7 @@ Stages 2-6: not started.
 | Story structures | 27 for news, 8 for moments | 400 |
 | Dialogues, rumours, papers, legends, secrets | 0 | see vision |
 
-Art scores and rounds: `docs/art/reviews.md`. Writing: `docs/writing/stage1-narrator.md` (50 texts in a row, 100 world news, chapters after a skip), `stage1-compare.md` (20 generated beside 20 written freely). Own score 8.5; the free writing is still better at tying two events together.
+Art scores and rounds: `docs/art/reviews.md`. Writing: `docs/writing/stage1-narrator.md` (50 texts in a row, world news, chapters after a skip; made by `tools/stories.mjs`), `stage1-compare.md` (20 generated beside 20 written freely). Own score 8.5; the free writing is still better at tying two events together.
 
 ### How it is checked
 - `npm test` (28 tests; run in groups, in parallel), `npm run build`.
