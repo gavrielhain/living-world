@@ -62,6 +62,8 @@ async function until(code, what, wait = 120000) {
 }
 const ready = () => until(`window.lw?.state && window.__booted && !document.querySelector('.veil')`, 'an open world');
 const look = () => js('return { seed: lw.state.seed, tick: lw.tick, goal: lw.director.goal, build: localStorage.getItem("lw.version") }');
+/** The world as it is, then saved: whatever opens later must be at least here. Looking after the save would measure a moment that was never stored. */
+const stored = async () => { const a = await look(); await js('await lw.saveNow()'); return a; };
 const press = (n) => js(`const b = [...document.querySelectorAll('button')].filter((e) => e.getAttribute('aria-label') === ${JSON.stringify(n)}).pop(); if (!b) throw new Error('no button ' + ${JSON.stringify(n)}); b.click();`, 8000);
 const says = (t) => js(`return [...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes(${JSON.stringify(t)}))`);
 const same = (a, b, what, most = 3000) => ok(a.seed === b.seed && b.tick >= a.tick - 1 && b.tick < a.tick + most, `${what} (tick ${Math.floor(a.tick)} -> ${Math.floor(b.tick)})`);
@@ -100,7 +102,7 @@ try {
   ok(!sh(`pidof ${APP}`), 'the phone closed the app in the background');
   start(); await ready();
   let now = await look(); same(was, now, 'the world is kept after closing'); ok(now.goal === 3, 'at the same place');
-  await js('await lw.saveNow()'); was = await look();
+  was = await stored();
   sh(`am force-stop ${APP}`); start(); await ready();
   same(was, await look(), 'and after a forced stop');
 
@@ -147,14 +149,14 @@ try {
   await press('הגדרות'); await press('בדוק עדכונים'); await sleep(2500);
   ok(await says('לא עלתה בטלפון הזה'), 'and it is not offered again');
   await js(`document.querySelector('.sheet button[aria-label="סגור"]')?.click()`);
-  serving = 'B'; await offered(); await js('await lw.saveNow()'); was = await look(); await press('עדכן עכשיו'); await sleep(4000); await ready();
+  serving = 'B'; await offered(); was = await stored(); await press('עדכן עכשיו'); await sleep(4000); await ready();
   now = await look(); ok(now.build === 'apk-B', `a second version arrived inside the app, with no new APK (${old} -> ${now.build})`); same(was, now, 'and nothing was lost');
   sh(`am force-stop ${APP}`); start(); await ready(); ok((await look()).build === 'apk-B', 'the new version stays after a restart');
   await sleep(1000); shot('6-updated');
 
   // no internet at all
   serving = ''; sh('svc wifi disable; svc data disable'); await sleep(2000);
-  await js('await lw.saveNow()').catch(() => {}); was = await look();
+  was = await stored();
   sh(`am force-stop ${APP}`); start(); await ready(); await sleep(4000); same(was, await look(), 'works with no internet');
   ok(!(await says('לא הצלחתי')), 'and stays silent about it');
   sh('svc wifi enable; svc data enable'); await sleep(9000);
@@ -167,7 +169,7 @@ try {
   sh(`appops set ${APP} REQUEST_INSTALL_PACKAGES allow`);
   await offered(); await press('עדכן עכשיו'); await sleep(12000); shot('8-installer');
   ok(/packageinstaller/i.test(front()), "Android's installer opened: " + front().split('\n')[0].trim());
-  sh('input keyevent KEYCODE_BACK'); await sleep(1500); start(); await ready(); await js('await lw.saveNow()'); was = await look();
+  sh('input keyevent KEYCODE_BACK'); await sleep(1500); start(); await ready(); was = await stored();
   adb('install', '-r', path.join(dir, 'next.apk')); start(); await ready();
   same(was, await look(), 'the world is kept over a new APK');
   ok((await look()).build !== 'apk-B', 'and the newer files inside it are used');
