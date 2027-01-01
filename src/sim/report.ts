@@ -108,7 +108,7 @@ export class Reporter {
       const L: Ledger = w.bio.ledger(w.bio.bodies[sp.slot]!, c, sp.slot, m);
       const foods: [Food, number][] = [['gas', L.gas], ['soup', L.soup], ['dead', L.dead], ['light', L.light], ['prey', L.prey]];
       const id = (slot: number): number => (slot >= 0 ? by.get(slot)?.id ?? 0 : 0);
-      out.push({ id: sp.id, name: this.name(sp).one, genome: sp.genome, root: this.root(sp), mass: m, share: m / (all || 1), main: foods.sort((a, b) => b[1] - a[1])[0]![0], hunter: id(L.hunter), prey: id(L.food), born: sp.born });
+      out.push({ id: sp.id, name: this.name(sp).one, many: this.name(sp).many, genome: sp.genome, root: this.root(sp), mass: m, share: m / (all || 1), main: foods.sort((a, b) => b[1] - a[1])[0]![0], hunter: id(L.hunter), prey: id(L.food), born: sp.born });
     }
     return out.sort((a, b) => b.mass - a.mass);
   }

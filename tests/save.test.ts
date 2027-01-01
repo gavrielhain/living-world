@@ -4,14 +4,14 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { FORMAT, newView, packWorld, unpackWorld, upgradeSave, type SaveData, type StoredTerrain, type WorldMeta } from '../src/app/save';
 import { Store } from '../src/app/store';
 import { World } from '../src/sim/world';
-import { newStoryMemory } from '../src/text/story/teller';
+import { newSaga } from '../src/text/saga/teller';
 import { newPlaceMemory } from '../src/text/places';
 
 const DIR = 'tests/saves';
 let world: World;
 const meta = (id: string): WorldMeta => ({ id, name: 'עולם ' + id, seed: 'בדיקה', created: 1, played: 1 });
 const terrain = (id: string): StoredTerrain => ({ id, ...world.terrain });
-const save = (at: number): SaveData => ({ format: FORMAT, app: 'test', savedAt: at, world: structuredClone(world.state), view: { ...newView(), z: 4, vent: 2, px: 123.5, py: 456 }, paused: true, places: newPlaceMemory(), story: newStoryMemory(), chronicle: [{ tick: 5, kind: 'rise', text: 'משהו קרה.', cell: 3, strain: 1, weight: 0.5 }], speed: 1 });
+const save = (at: number): SaveData => ({ format: FORMAT, app: 'test', savedAt: at, world: structuredClone(world.state), view: { ...newView(), z: 4, vent: 2, px: 123.5, py: 456 }, paused: true, places: newPlaceMemory(), saga: newSaga(), chronicle: [{ tick: 5, kind: 'rise', text: 'משהו קרה.', cell: 3, species: 1, weight: 0.5 }], speed: 1, friends: [] });
 
 beforeAll(() => { world = World.create('בדיקה'); world.advance(5000); }, 60000);
 

@@ -28,7 +28,10 @@ export interface SaveData {
   saga: Saga;
   chronicle: Entry[];
   speed: number;
+  friends: Friend[];
 }
+/** A creature we walk beside. */
+export interface Friend { species: number; id: number; cell: number }
 /** One told piece of history. */
 export interface Entry { tick: number; kind: string; text: string; title?: string; cell: number; species: number; weight: number }
 export interface StoredTerrain { id: string; height: Int16Array; volcanoes: Spot[]; vents: Spot[]; landShare: number }
@@ -98,6 +101,7 @@ function check(s: SaveData): SaveData {
   s.saga = { ...newSaga(), ...s.saga };
   s.chronicle ??= [];
   if (!Number.isFinite(s.speed)) s.speed = 0;
+  s.friends = (Array.isArray(s.friends) ? s.friends : []).filter((f) => [f.species, f.id, f.cell].every(Number.isInteger));
   return s;
 }
 

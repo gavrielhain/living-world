@@ -10,7 +10,7 @@ import type { Act } from '../art/life/creature';
  * No drawing here, so whole days can be tested without a screen.
  */
 export type Food = 'gas' | 'soup' | 'dead' | 'light' | 'prey';
-export interface Resident { id: number; name: string; genome: Genome; root: number; mass: number; share: number; main: Food; hunter: number; prey: number; born: number }
+export interface Resident { id: number; name: string; many: string; genome: Genome; root: number; mass: number; share: number; main: Food; hunter: number; prey: number; born: number }
 export type Mode = 'swim' | 'walk' | 'fixed' | 'drift' | 'fly';
 export interface Kind extends Resident { body: Body; plan: Plan; mode: Mode; L: number; want: number; weight: number; v: (k: keyof typeof T) => number; eats: Map<number, number>; fearedBy: Map<number, number>; pace: number; sight: number; nightly: boolean; micro: boolean }
 export type Why =
@@ -25,7 +25,7 @@ export interface Agent {
   wind: number; // breath left for running
   rest: number; // earliest time to breed again
   fade: number; gone: boolean; dead: number; cause?: Why; by?: number;
-  kept: boolean; home: [number, number]; bite: number; name?: string;
+  kept: boolean; home: [number, number]; bite: number; name?: string; person?: number;
 }
 export interface Crumb { x: number; y: number; k: number; kind: 'snow' | 'meat' | 'fruit' | 'seed'; left: number; ph: number }
 export interface Arena {

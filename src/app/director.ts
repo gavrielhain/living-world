@@ -28,7 +28,8 @@ const CLOSE: Record<Env, [string, string]> = {
   vent: ['גן הארובות', 'בתוך הסלע'], shoal: ['החול המואר', 'בין הגרגרים'], deep: ['מישור החושך', 'בין יריעות החימר'], reef: ['השונית', 'בין הגרגרים'], slope: ['המדרון', 'בין הגרגרים'],
   shore: ['החוף', ''], forest: ['היער', ''], plain: ['הערבה', ''], desert: ['המדבר', ''], tundra: ['ארץ השלג', ''],
 };
-/** A place in the sea that can be entered. */
+const sunFrom = (lon: number): [number, number, number] => [Math.sin(lon + 0.5) * 0.94, 0.33, Math.cos(lon + 0.5) * 0.94];
+/** A place that can be entered. */
 export interface Spot { cell: number; env: Env; lat: number; lon: number; vent: number; dim: number }
 /** Default viewing angle: the sun stands to the upper left of the planet. */
 export const SUN_SIDE = 0.8;
@@ -87,7 +88,9 @@ export class Director {
   onNotes: (notes: Note[]) => void = () => {};
   /** Someone we follow, by species and by the number on its card. */
   friends: { species: number; id: number; cell: number }[] = [];
-  oxygen = 0;
+  /** Time stands still: nobody on the stage moves. */
+  halted = false;
+  sky = { night: false, rain: false };
   private noVentAt = -9;
   private time = 0;
   private idle = 0;
@@ -167,8 +170,15 @@ export class Director {
   private populate(quiet = true): void {
     const p = this.place;
     if (!p) return;
-    if (this.life) { this.life.fill(Director.seen(p, this.life.arena.medium === 'air'), quiet); this.join(this.life); }
+    if (this.life) { this.life.fill(Director.seen(p, this.life.arena.medium === 'air'), quiet); this.join(this.life); this.callByName(); }
     if (this.small) { this.small.fill(p.list.filter((r) => r.genome[T.size]! <= 4 && !visible(r.genome) || ['cell', 'ball', 'film'].includes(planOf(r.genome))).slice(0, 9), quiet); this.join(this.small); }
+  }
+  /** In a village everyone on the stage is somebody: the same people whose stories are told. */
+  private callByName(): void {
+    for (const v of this.place?.villages ?? []) {
+      const free = v.persons.filter((p) => !this.life?.agents.some((a) => a.person === p.id && !a.dead));
+      for (const a of this.life?.agents ?? []) if (a.k.id === v.species && !a.person && !a.dead) { const young = a.size < 0.8, i = Math.max(0, free.findIndex((p) => p.child === young)), p = free.splice(i, 1)[0]; if (p) { a.person = p.id; a.name = p.name; if (p.child) a.size = Math.min(a.size, 0.72); } }
+    }
   }
   /** Who can be seen with bare eyes: the heaviest, and one of every kind of body. */
   private static seen(p: PlaceReport, air: boolean): PlaceReport['list'] {
@@ -485,6 +495,7 @@ export class Director {
   private clockLight = 1;
   /** Let those on the stage we look at live on. */
   private live(dt: number): void {
+    if (this.halted) dt = 0;
     const v = this.view, night = clamp(1 - this.clockLight * 1.15, 0, 1);
     if (this.life && v.z > 2.2 && v.z < 3.7) { this.life.eye = v.fx; this.life.tick = this.tick; this.life.step(dt, night); }
     if (this.small && v.z > 3.1) { this.small.eye = v.px; this.small.tick = this.tick; this.small.step(dt, this.spot!.env === 'shoal' || this.spot!.env === 'reef' ? night : 0.3); }
@@ -524,6 +535,7 @@ export class Director {
     };
     const env = this.spot?.env ?? 'vent', micro = this.ground, dry = isLand(env);
     this.clockLight = light; this.tick = tick;
+    this.sky.night = light < 0.3; this.sky.rain = dry && (this.field?.rain ?? 0) > 0.3;
     const turn = smooth(0.004, 0.09, air.oxygen);
     const down = env === 'deep' ? light * this.spot!.dim : light;
     const inside = micro === 'shoal' ? light : 1;
@@ -585,6 +597,20 @@ export class Director {
     this.camBuf[0] = Math.round(x);
     this.camBuf[1] = Math.round(y);
     this.grade.u.uScale = scale;
+  }
+  /** A small portrait of the whole planet at another moment. */
+  picture(map: Uint8Array, air: Air, size: number): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    if (!this.planet) return c;
+    const keep = this.planet.climateNow(), r = size / 2 - 5, lon = this.view.lon, g = this.grade.u;
+    this.planet.setClimate(map);
+    this.planet.render(this.rtA, { ...this.cam, lat: this.view.lat * 0.6, lon, r, morph: 0, cx: size / 2, cy: size / 2 }, this.time, sunFrom(lon), air, false);
+    Object.assign(g, { uKindA: 0, uKindB: 0, uMix: 0, uWipe: 0, uSun: 1 });
+    this.gpu.draw(this.stage);
+    c.getContext('2d')!.drawImage(this.gpu.renderer.canvas as HTMLCanvasElement, 0, 0, size, size, 0, 0, size, size);
+    this.planet.setClimate(keep);
+    return c;
   }
   get heroActor(): Agent | undefined {
     return this.view.z > 4.5 ? this.star : undefined;

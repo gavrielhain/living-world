@@ -84,6 +84,7 @@ export class PlanetView {
     this.geoStage.addChild(this.geo.mesh);
     this.stage.addChild(this.paint.mesh);
   }
+  climateNow(): Uint8Array { return this.climate.slice(); }
   setClimate(map: Uint8Array): void {
     this.climate.set(map);
     this.climateSrc.update();

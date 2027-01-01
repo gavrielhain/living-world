@@ -71,3 +71,14 @@ button { all: unset; box-sizing: border-box; cursor: pointer; touch-action: mani
 .grid .btn.w3 { grid-column: span 3; }
 .live { display: flex; flex-direction: column; gap: 3px; }
 .veil.thin { inset: auto 20px calc(8px + var(--safeB)); background: none; border: 8px solid transparent; border-image: var(--card) 8 fill / 8px stretch; background: var(--ground) padding-box #1a1329; padding: 6px 0 8px; gap: 8px; }
+.quick { position: absolute; top: calc(50px + var(--safeT)); left: 6px; right: 6px; display: flex; gap: 6px; justify-content: center; }
+.pop { position: absolute; top: calc(50px + var(--safeT)); left: 8px; right: 8px; z-index: 5; display: flex; gap: 8px; align-items: flex-start; border: 8px solid transparent; border-image: var(--card) 8 fill / 8px stretch; background: var(--ground) padding-box #1a1329; animation: speak .4s steps(6); }
+.pop > div:last-child { display: flex; flex-direction: column; gap: 2px; }
+.flash { display: flex; align-items: center; gap: 8px; min-height: 66px; }
+.flash.in { animation: speak .35s steps(5); }
+.great { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.faces { display: flex; gap: 6px; }
+.planets { justify-content: space-around; }
+.then { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.treebox { display: flex; justify-content: center; }
+.tip { min-height: 44px; }

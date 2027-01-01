@@ -61,7 +61,7 @@ CASTS.plain = [CASTS.forest[0]!, { ...green, size: 6, stem: 1, flower: 3, hue: 6
 CASTS.desert = [{ ...green, size: 7, stem: 3, spikes: 2, hue: 3, leaf: 0 }, { ...green, size: 5, hue: 5, leaf: 0 }, { ...beast, size: 8, graze: 2, hue: 1, plates: 2, pattern: 1 }, { ...beast, size: 7, hunt: 3, jaws: 2, hue: 6 }, { ...CASTS.forest[7]!, hue: 0, hunt: 2, poison: 2 }];
 CASTS.tundra = [{ ...green, size: 5, hue: 3, leaf: 0 }, { ...green, size: 8, stem: 4, pipes: 1, hue: 8 }, { ...beast, size: 10, graze: 3, fur: 3, blood: 2, herd: 3, hue: 1 }, { ...beast, size: 9, hunt: 4, jaws: 2, fur: 3, blood: 2, hue: 8, herd: 2 }];
 CASTS.shore = [{ ...green, size: 5, hue: 3, leaf: 0 }, { ...green, size: 7, stem: 2, pipes: 1, hue: 4, leaf: 2 }, { ...soft, size: 7, plates: 3, legs: 3, arms: 1, skin: 2, lungs: 1, scav: 3, hue: 0, eyes: 2 }, { ...beast, size: 8, skin: 1, lungs: 1, hunt: 3, fins: 2, hue: 4 }, { ...CASTS.forest[9]!, hue: 7 }, CASTS.forest[8]!];
-const neighbours = (name: string, seed: number): Resident[] => CASTS[name]!.map((o, i) => { let g = gen(o), z = seed * 977 + i * 131; const plan = planOf(g), roll = (): number => { z = (z * 1103515245 + 12345) & 0x7fffffff; return z / 0x7fffffff; }; for (let k = 0; k < 10; k++) { const m = mutate(g, roll); if (m && planOf(m.genome) === plan) g = m.genome; } const b = bodyOf(g); return { id: seed * 40 + i + 1, name: String(i), genome: g, root: seed * 40 + i + 1, mass: b.fixed ? 2.2 : 0.9 / (1 + Math.max(0, b.size - 7)), share: 0.1, main: b.light ? 'light' : b.hunt + b.graze + b.filter > 0 ? 'prey' : 'dead', hunter: 0, prey: 0, born: 0 }; });
+const neighbours = (name: string, seed: number): Resident[] => CASTS[name]!.map((o, i) => { let g = gen(o), z = seed * 977 + i * 131; const plan = planOf(g), roll = (): number => { z = (z * 1103515245 + 12345) & 0x7fffffff; return z / 0x7fffffff; }; for (let k = 0; k < 10; k++) { const m = mutate(g, roll); if (m && planOf(m.genome) === plan) g = m.genome; } const b = bodyOf(g); return { id: seed * 40 + i + 1, name: String(i), many: String(i), genome: g, root: seed * 40 + i + 1, mass: b.fixed ? 2.2 : 0.9 / (1 + Math.max(0, b.size - 7)), share: 0.1, main: b.light ? 'light' : b.hunt + b.graze + b.filter > 0 ? 'prey' : 'dead', hunter: 0, prey: 0, born: 0 }; });
 
 const sheets: Record<string, (q: URLSearchParams) => void | Promise<void>> = {
   /** A living place with everybody in it, after it has run for a while. */
@@ -282,22 +282,6 @@ const sheets: Record<string, (q: URLSearchParams) => void | Promise<void>> = {
     const t = q.get('t') ?? 'עולם חי', lines = wrap(t, 400), w = Number(q.get('w') ?? 50), [, g] = canvas(w, 15 * lines.length);
     g.clearRect(0, 0, w, 99);
     lines.forEach((l, i) => { g.fillStyle = '#7f4a34'; drawLine(l, w - 2, 2 + i * 15, (x, y) => g.fillRect(x, y, 1, 1)); g.fillStyle = '#fdc660'; drawLine(l, w - 2, 1 + i * 15, (x, y) => g.fillRect(x, y, 1, 1)); });
-  },
-  /** Real strains from a real history: each row is one world, oldest ancestor to living cells. */
-  strains(q) {
-    const r = Number(q.get('r') ?? 15), box = Math.round(cellBox(r) * 0.8), off = Math.round((cellBox(r) - box) / 2);
-    const seeds = (q.get('seeds') ?? 'c,e5,2').split(','), cols = Number(q.get('n') ?? 7);
-    const [, g] = canvas(box * cols, box * seeds.length);
-    seeds.forEach((seed, j) => {
-      const w = World.create(seed);
-      for (let i = 0; i < Number(q.get('age') ?? 1500); i++) w.age();
-      const live = [...w.life.s.strains].sort((a, b) => b.total - a.total).slice(0, cols - 1);
-      [w.life.find(w.life.line(live[0]!.id).at(-1)!.id)!, ...live].forEach((s, i) => {
-        g.save(); g.beginPath(); g.rect(i * box, j * box, box, box); g.clip();
-        paint(g, drawCell(lookOf(s.genome, s.id), (q.get('a') as CellAnim) ?? 'idle', 2, Number(q.get('h') ?? -0.5), r), i * box - off, j * box - off);
-        g.restore();
-      });
-    });
   },
   cellfamily(q) {
     const r = Number(q.get('r') ?? 15);

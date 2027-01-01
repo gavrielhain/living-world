@@ -25,7 +25,7 @@ export type ToSim =
   | { type: 'folk?'; ask: number; species: number }
   | { type: 'best'; ask: number; n: number };
 export interface PeopleNews { species: number; kin?: Kin; people: People; deed: People['deeds'][number] }
-export interface PlaceReport { spot: Spot; tick: number; list: Resident[]; weight: number; villages: { name: string; species: number; size: number; style: number; skills: string[] }[] }
+export interface PlaceReport { spot: Spot; tick: number; list: Resident[]; weight: number; villages: { name: string; species: number; size: number; style: number; skills: string[]; persons: { id: number; name: string; child: boolean }[] }[] }
 /** One planet at one moment: enough to draw it and to compare it with another. */
 export interface Shot { tick: number; map: Uint8Array; air: WorldState['air']; page: Page; top: Kin[]; species: number }
 export interface Life { kin: Kin; from?: Kin; root?: Kin; heirs: number; first: string[] }
@@ -71,7 +71,7 @@ function sendEvents(): void {
   const events = report.drain(), folk = folkNews().slice(-40);
   if (events.length || folk.length) post({ type: 'events', events, folk });
 }
-const villagesAt = (c: number): PlaceReport['villages'] => world!.state.folk.list.flatMap((p) => (p.gone >= 0 ? [] : p.villages.filter((v) => v.cell === c && v.lost < 0).map((v) => ({ name: v.name, species: p.species, size: v.size, style: p.style, skills: Object.keys(p.skills) }))));
+const villagesAt = (c: number): PlaceReport['villages'] => world!.state.folk.list.flatMap((p) => (p.gone >= 0 ? [] : p.villages.filter((v) => v.cell === c && v.lost < 0).map((v) => ({ name: v.name, species: p.species, size: v.size, style: p.style, skills: Object.keys(p.skills), persons: world!.folk.main(p) === v ? p.persons.map((q) => ({ id: q.id, name: q.name, child: world!.folk.years(q) < 13 })) : [] }))));
 function sendPlace(): void {
   if (open < 0) return;
   const list = report.residents(open);
@@ -199,7 +199,7 @@ function handle(m: ToSim): void {
   if (m.type === 'advance') {
     w.advance(m.ticks);
     const q = Math.floor(w.state.tick / 360);
-    if (q !== lastMap) { lastMap = q; sendMap(); }
+    if (q !== lastMap) { lastMap = q; sendMap(); sendPlace(); }
     sendEvents();
   } else if (m.type === 'ages') {
     for (let i = 0; i < m.steps; i++) w.age(m.years);
