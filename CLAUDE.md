@@ -1,19 +1,20 @@
 # עולם חי (Living World)
 
-A whole planet that lives by itself, as an installable web app (PWA) for one phone.
+A whole planet that lives by itself, as a real Android app (APK) for one phone.
 **This file is the project's memory. A new conversation must be able to continue from it alone. Update it in every push.**
 
-Live link: https://gavrielhain.github.io/living-world/
+Download page: https://github.com/gavrielhain/living-world/releases/tag/latest
+The APK itself: https://github.com/gavrielhain/living-world/releases/latest/download/LivingWorld.apk
 
 ## Exact next step
 1. Stage 1 (first cells) is in progress; the owner wrote "המשך, אבל תשפר כל מה שאתה חושב שלא 10 מ10". Left: art review rounds (new environments to at least 5 rounds, older ones below 10), writing review rounds, docs. See "Status".
-2. GitHub Pages must be switched on once by the owner: repository Settings > Pages > Source: "GitHub Actions". Until then the `deploy` job fails with 404. Then re-run the failed `Publish` run, open the live link, check `version.json` and a live update.
+2. The owner changed the plan (2027-01-01): a real Android app instead of a website, and approved it ("אישור"). Built; waiting for the owner to install it once and to see one world update arrive inside the app.
 3. When stage 1 is finished: report, then stop until they write "המשך".
 
 ## Who we build for, and how to talk
 - The owner does not write code and has only a phone (Samsung Galaxy A35, Android 16, Chrome). Never ask them to run commands.
 - Speak simple, short, gender-neutral Hebrew. Code and comments in English. All text inside the world in Hebrew, correct RTL.
-- They see results only through the live link. Push to `main` after every working step (they approved this).
+- They see results only through the APK and the updates inside it. Push to `main` after every working step (they approved this).
 - One stage at a time. After a stage: report, then stop until they write "המשך".
 - Be honest: never say something works or looks good without checking it.
 
@@ -29,6 +30,11 @@ Live link: https://gavrielhain.github.io/living-world/
 | Art is painted by code in a background worker, seeded | Tiny download, endless variety, and creatures can be shaped by genes |
 | Own pixel typeface (`src/text/font.ts`) | Text belongs to the same pixel grid |
 | 1 tick = 1 world minute, x1 = 12 ticks/s, climate moves in fixed 360-tick steps | Same seed and same time give the same world, whatever the frame rate |
+| A small Kotlin shell (`android/`) around the TypeScript world, in a WebView | Owner's decision, replaces the PWA. There is no browser, service worker or GitHub Pages any more |
+| The page always lives at `https://appassets.androidplatform.net/` | Saved worlds belong to this address. Changing it, or the id `app.livingworld`, would lose every world |
+| World updates are a zip with a SHA-256, on the GitHub release "latest"; the shell downloads, checks, switches, and keeps the new one only after the page says `started` | Almost every update needs no new APK. A version that fails to start within 60 seconds, crashes or misses a file is taken back by itself |
+| versionCode = run number of `publish.yml`; `SHELL` = fingerprint of the native part | A new APK is offered only when the native part changed |
+| One signing key, in the repository with its passwords (`android/signing/`) | Owner accepted the risk. Losing it means no update could ever be installed over the app |
 | Saves: IndexedDB, 3 rolling + 3 pre-update backups, terrain stored separately | Damaged save falls back to the one before it; nothing is deleted except on a confirmed request |
 | Build id is a fingerprint of app files only | Changing notes or tests never shows "יש עדכון" |
 | No API keys, accounts, paid services or AI calls at run time | Owner's rule |
@@ -40,9 +46,11 @@ Live link: https://gavrielhain.github.io/living-world/
 - `src/app/` `main.ts` (shell and UI), `director.ts` (zoom levels 0-5, camera, transitions), `actors.ts` (cells on stage), input, painter, save, store, updates
 - `src/text/` typeface, Hebrew helpers, place descriptions
 - `src/ui/` pixel frames, buttons, icons, css
+- `src/app/native.ts` the line to the shell, `updates.ts` updates; `android/app/src/main/java/app/livingworld/`: `MainActivity.kt` (WebView, back, insets, haptics, files, installer), `Packs.kt` (versions of the world, trial and return), `Net.kt` (downloads from our release only)
+- `tools/pack.mjs` makes the package, `world.json` and `app.json`; `tools/apk-test.mjs` tests the real APK on a virtual phone (runs in the workflow, screenshots in its `shots` artifact); `tools/e2e.cjs` is the quick page test with a stand-in shell
 - `tools/sheet.cjs` renders art sheets from `lab.html`; `tools/phone.cjs` drives the app at the phone's size; both need `npx vite` running
 - `tests/` world, saves (`tests/saves/` holds a real save of every format ever published: never delete or regenerate one)
-- `.github/workflows/publish.yml` tests, builds and publishes on every push to `main`
+- `.github/workflows/publish.yml` tests, builds the APK and the world package, tests them on a virtual phone, and on `main` publishes them to the release "latest". Never rename or recreate it: its run number is the versionCode
 
 - `src/sim/genes.ts` the genome; `life.ts` every strain as numbers; `crew.ts` the cells of the watched place; `report.ts` facts for the story and the cards
 - `src/text/grammar.ts` Hebrew grammar; `names.ts`; `src/text/story/` the storyteller (facts come from `report.ts`, memory is in the save)
@@ -50,46 +58,59 @@ Live link: https://gavrielhain.github.io/living-world/
 
 ## Rules that must not be broken
 - An update or repair never deletes or breaks a world. Changing the save shape means: raise `FORMAT`, add a step to `MIGRATIONS`, add a new fixture, keep all old ones.
+- A new native command: raise `API` in `android/app/build.gradle.kts` and `NEEDS` in `src/changelog.ts` together, so an old shell is never given a world it cannot run.
 - New release: add an entry on top of `RELEASES` in `src/changelog.ts` (Hebrew, shown in the app) and the same version in `package.json`.
 - All art follows `docs/art-guide.md`. Nothing below 8/10 is accepted; at least 5 review rounds for every body plan and environment.
 - Writing: batches of ~200, then read 100 generated texts, fix causes, repeat.
 
 ## Status
 
-**Stage 0, foundation: built, waiting for the owner.**
+**Stage 0, foundation: built as an Android app, waiting for the owner.**
 
 | Done when | State |
 |---|---|
-| Works at phone size | Checked at 412x915 and 412x780, real touch events, all 6 zoom levels |
-| Seeds give different planets | 6 seeds in tests, land, climate, volcanoes and weather differ |
-| Reopening keeps the place | Checked, also offline |
-| A second version updates from inside, nothing lost | Checked with two local builds, including an update broken on purpose. NOT yet checked on the live site |
+| Works at phone size | 412x915 and 412x780, real touch, all 6 zoom levels, in the page. The APK on a virtual phone: test written, result not in yet |
+| Seeds give different planets | In tests |
+| The APK installs and opens, the world is kept after closing | The APK builds and is signed. Virtual phone test (`tools/apk-test.mjs`): result not in yet. NOT yet on the owner's A35 |
+| A second version arrives inside the app, no new APK, nothing lost | Passed in the page with a stand-in shell, also with a damaged and a broken version. On the virtual phone: result not in yet. NOT yet on the owner's A35 |
 | Owner approved the art style | Waiting |
 
-Stages 1-6: not started. Their "done when" lists are in the vision below.
+**Stage 1, first cells: built, being finished.**
+
+| Done when | State |
+|---|---|
+| Populations live without exploding or dying out in most seeds | In tests (`life`, `eras-1..3`) |
+| Natural selection is measurable | In tests |
+| Zoom levels agree | Individuals against numbers over about 20 seeds: mean 1.02, range 0.88-1.23 (`watch`) |
+| 50 narrator texts in a row feel alive | Read 100 near cells and 200 world texts in the last round; samples in `docs/writing/` |
+
+Stages 2-6: not started.
 
 ### Progress in numbers
 | | Now | Project total |
 |---|---|---|
-| Body plans | 1 | 12 |
-| Body parts and variants | first cell only | 250 |
-| Environments | 2 (vent garden, inside the rock) + planet and map | 15 |
-| Text pieces | 169, all place descriptions | 6,000 |
-| Story structures, dialogues, rumours, papers, legends, secrets | 0 | see vision |
+| Body plans | 1 (the cell, shaped by its genome) | 12 |
+| Body parts and variants | cell parts only | 250 |
+| Environments | 3 (vents, lit sand, cold lava plain), each from far, close and closest, plus ice ceilings, planet and map | 15 |
+| Text pieces | about 1,350 for the story and 169 place descriptions | 6,000 |
+| Story structures | 27 for news, 8 for moments | 400 |
+| Dialogues, rumours, papers, legends, secrets | 0 | see vision |
 
-Art scores and rounds: `docs/art/reviews.md`. Writing sample of 100 texts: `docs/writing/stage0-places.md` (own score 7.5: good single lines, but only two-part texts and sentences still repeat within 100 visits; the real text engine with a 200-text memory comes in stage 1).
+Art scores and rounds: `docs/art/reviews.md`. Writing: `docs/writing/stage1-narrator.md` (50 texts in a row, 100 world news, chapters after a skip), `stage1-compare.md` (20 generated beside 20 written freely). Own score 8.5; the free writing is still better at tying two events together.
 
-### How it was checked
-`npm test` (14 tests), `npm run build`, `node tools/e2e.cjs <dir>` (19 checks: create, dive, reload, offline, export, import, broken update, good update, repair).
+### How it is checked
+- `npm test` (28 tests; run in groups, in parallel), `npm run build`.
+- `node tools/e2e.cjs <dir>`: 26 checks of the page with a stand-in shell.
+- `cd android && gradle testDebugUnitTest`: 9 tests of installing, trial and return of versions.
+- `tools/apk-test.mjs`, in the workflow: the real APK on a virtual phone. Nothing is published to `main`'s release unless it passes.
 
 ### Known problems and limits
-- Never run on a real Galaxy A35. Speed was only measured with software drawing in the build machine (about 23-27 ms a frame). Ask the owner how smooth it feels.
-- Creating a world took 4-5 s here and may take longer on the phone (a progress bar is shown).
-- Cells are actors: they swim, eat and divide as animation only. The place card and the cell card say so. Real life starts in stage 1.
-- Diving works only at hot vents; elsewhere the app says so and offers to fly to the nearest one.
-- The close-up rock is a little smoother than the cell.
-- Clearing Chrome's site data deletes worlds; the backup button saves a file.
+- Never run on a real Galaxy A35. Smoothness is unknown; ask the owner.
+- Skipping 100 million years took about 3 s on the build machine, not measured on the phone (target: under 20 s).
+- Uninstalling the app, or "clear data" in Android's settings, deletes the worlds; the backup button saves a file.
+- The signing key is public, by the owner's decision: install the APK only from our release page.
 - `package.json` version must be kept equal to the newest entry in `RELEASES`.
+- Local Android builds: SDK at `$ANDROID_HOME`, Gradle 9.9.4 (not the 8.x on the machine), `android/local.properties` with `sdk.dir`.
 
 
 ## רעיונות (not approved, do not build without asking)
@@ -99,7 +120,7 @@ Art scores and rounds: `docs/art/reviews.md`. Writing sample of 100 texts: `docs
 
 ## The full vision (the owner's own words)
 
-Build me "עולם חי": a whole planet that runs by itself, as an installable web app on my phone. It starts with the first single-celled organisms, and I watch life evolve: cells, colonies, animals, minds, and maybe one day civilizations. I can skip any number of years, fast-forward, and zoom from the entire planet down to one organism.
+Build me "עולם חי": a whole planet that runs by itself, as a real Android app on my phone. It starts with the first single-celled organisms, and I watch life evolve: cells, colonies, animals, minds, and maybe one day civilizations. I can skip any number of years, fast-forward, and zoom from the entire planet down to one organism.
 
 THE TWO MOST IMPORTANT THINGS, above speed and above number of features:
 1. GRAPHICS: the most beautiful pixel art you can make.
@@ -112,7 +133,7 @@ Don't write any code yet. Show me a short plan in simple Hebrew (up to one phone
 === ABOUT ME ===
 - I don't write code. Talk to me in simple Hebrew. Code and comments in English. All text in the world in Hebrew, correct RTL.
 - I only have a phone: Samsung Galaxy A35, Android 16, Chrome. Never ask me to run commands.
-- I see results only through a web link (GitHub Pages). Push to main after every working step. If you can't, open a pull request and explain how to merge it from my phone.
+- I see results only through the APK and its updates. Push to main after every working step. If you can't, open a pull request and explain how to merge it from my phone.
 - Everything is free and works alone: no API keys, accounts, paid services or AI calls while the app runs. Never ask me for a key.
 
 === THE VISION ===
@@ -177,14 +198,30 @@ You are the writer. Since no AI runs inside the app, YOU write the material now,
 - Each decision uses only the 5 most relevant, by recency, importance and match. Weak ones fade, similar ones merge into opinions.
 - A rumor is a memory that passes on and may change each time. Keep the true event separately, so I can compare.
 
-=== APP AND UPDATES (no APK, ever) ===
-- An installable PWA with an icon, full screen and offline support. Show me in Hebrew how to install it once from Chrome.
-- When a new version is published, the app finds it by itself (on opening, on returning, and every 15 minutes) and shows "יש עדכון", what's new in Hebrew, and "עדכן עכשיו". Also "בדוק עדכונים" and the version number in settings.
-- Save and back up the world before updating, and continue from exactly the same moment. An update must NEVER delete or break a world: version the save format, convert old saves, test it on saves from every earlier version, and keep the old save if it fails.
-- Never get stuck on old cached files. Offer "תיקון" that clears cached files but never worlds.
+=== APP AND UPDATES (the owner's change of 2027-01-01: a real Android app, not a website) ===
+THE APP
+- A real Android app called "עולם חי", with its own icon and animated splash, full screen, working completely offline. No browser, no address bar.
+- Keep the world itself in TypeScript, and wrap it in a small native Kotlin app with a WebView. Bundle all files inside the APK, and serve them with WebViewAssetLoader from one fixed address, so Web Workers and IndexedDB work and saved worlds never disappear.
+- Handle the Android back button, pausing in the background, saving when the app closes, screen cutouts, haptics, and exporting and importing worlds through Android's file picker.
+- Hardware acceleration on. If the phone's WebView is missing something, show a clear Hebrew message.
+BUILD
+- GitHub Actions builds the APK on every push to main and publishes LivingWorld.apk to a Release tagged "latest". versionCode = the run number.
+- Kotlin, Gradle Kotlin DSL, recent stable compatible versions, minSdk 29, JDK 17. No Gradle wrapper jar: use gradle/actions/setup-gradle with a fixed version.
+- Every build is signed with the SAME key: generate it once and commit it with its passwords (personal project, I accept the risk).
+UPDATES
+1. World updates (almost all of them: graphics, writing, creatures, rules): the app finds them by itself, shows "יש עדכון" with what's new in Hebrew, and "עדכן עכשיו" downloads and applies them INSIDE the app, with no new APK and no installation.
+   - Publish each one as a versioned package with a hash. Download over HTTPS from this repo only, verify it, switch to it only when it's complete, and go back to the previous version automatically if the new one fails to start.
+2. App updates (rare, only when the native part changes): download the new APK from inside the app with a progress bar, and open Android's installer.
+- Always save and back up the world first. An update must NEVER delete or break a world. Convert old saves, and test it on saves from every earlier version.
+- Check on opening, on returning to the app, and with a "בדוק עדכונים" button. Silent when offline. Show both version numbers in settings.
+- The repo must be public for this. If it's private, tell me in Hebrew how to change it.
+PREVIEW
+You may also keep a web preview link for quick checks, but the APK is the real product, and every stage must be tested and delivered as an APK.
+STAGE 0 IS DONE ONLY WHEN
+I have an APK link, it installs and opens on my phone, the world is kept after closing, and a second version arrives inside the app without a new APK and with nothing lost.
 
 === TECHNOLOGY ===
-- A simple static site: TypeScript, Vite, PixiJS or Canvas/WebGL. No server.
+- TypeScript, Vite, PixiJS or Canvas/WebGL, inside the Android app. No server.
 - Simulation in Web Workers, typed arrays, seeded random generator, separate from drawing. Same seed and actions give the same world.
 - Save in IndexedDB every 30 seconds and when the page is hidden, keeping the last 3 saves. Persistent storage, several worlds, export and import. Time stops while the app is closed.
 - 30+ FPS on my phone, a first load under 8 MB with the rest loaded in the background, a graphics quality setting, and a battery-saving mode.
@@ -192,8 +229,8 @@ You are the writer. Since no AI runs inside the app, YOU write the material now,
 === STAGES ===
 One at a time. Never start the next until I write "המשך". Graphics and writing get their full review loops in EVERY stage, for what that stage adds. The amounts above are totals for the whole project: show progress toward them in CLAUDE.md.
 
-Stage 0, foundation: publishing, installable app, updates, saving, CLAUDE.md, the art guide, a beautiful living planet with oceans, land, climate and smooth zoom, and one finished sea environment with one finished cell.
-Done when: it works at phone size, seeds give different planets, reopening keeps my place, a second version updates from inside with nothing lost, and I approved the art style.
+Stage 0, foundation: publishing, the Android app, updates, saving, CLAUDE.md, the art guide, a beautiful living planet with oceans, land, climate and smooth zoom, and one finished sea environment with one finished cell.
+Done when: it works at phone size, seeds give different planets, reopening keeps my place, a second version updates from inside with nothing lost, and I approved the art style (and see "STAGE 0 IS DONE ONLY WHEN" above).
 
 Stage 1, first cells: cells across the oceans that move, feed, divide, mutate and die. A card with a portrait, genome, age, energy and ancestors. The narrator begins. Speeds and a basic skip.
 Done when: populations live without exploding or dying out in most seeds, natural selection is measurable, zoom levels agree, and 50 narrator texts in a row feel alive.

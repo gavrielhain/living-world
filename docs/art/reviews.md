@@ -24,12 +24,32 @@ Still to improve: the sleeping tail is a little stiff.
 5. Front layer was cut in a straight line; layers now cover any phone.
 6. The two zoom levels show exactly the same rock and cells. **8/9/8/8/8**
 
-Still to improve: the close-up rock is a little smooth compared with the cell.
+7. Fractured plates, cracks, gas pits and pyrite in the cracks. The rock is no longer smoother than the cell. **9/9/9/8/9**
+
+## Lit sand (environment 2): far, between the grains, one cell
+1-2. Black dashes in the sand, border between warm and pale sand too hard. Below the bar.
+3. Dithered border, basalt columns as a landmark.
+4. Ice ceiling over frozen shoals.
+5. Close up, the grains were brown and flat and did not look like they came from the golden sand.
+6. Golden mix, layers in the stone, light gathering inside clear grains, warm light from below. **9/9/8/8/9**
+
+Still to improve: the columns are very regular.
+
+## Cold lava plain (environment 3): far, between the mud plates, one cell
+1-3. Far cliffs too flat, mud too busy.
+4. Lava cliffs, glowing tufted mats, veils of cold light.
+5. Close up it was empty in the lower half.
+6. More plates, ochre films, far colonies like windows at night. **8/9/8/8/9**
 
 ## Planet, from space to map
 1-3. Continents, clouds, volcanoes, night side, map roll-out.
 4. Land up close was speckled: now ridges, dry rivers and cracks.
 5. Every planet had the same clouds, and sea ice looked like salt: own weather per planet, real plates of ice. **9/9/8/8/9**
+
+6. Living green water, lightning, shimmering night water. **9/9/9/8/9**
+
+## App icon and opening screen
+1. The first cell over the rim of a burning young planet, in layers; the same cell swims on the opening screen. Tail moved into the visible circle. **9/9/9/8/9**
 
 ## Interface
 Frames, 19 icons, typeface. The level name was lost on bright rock: it now has a plate. **8**
