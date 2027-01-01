@@ -159,6 +159,7 @@ try {
   was = await stored();
   sh(`am force-stop ${APP}`); start(); await ready(); await sleep(4000); same(was, await look(), 'works with no internet');
   ok(!(await says('לא הצלחתי')), 'and stays silent about it');
+  ok(await js(`const r = await fetch('./worlds/village.world'); return r.ok && (await r.blob()).size > 1e6`), 'the ready village is inside the app');
   sh('svc wifi enable; svc data enable'); await sleep(9000);
 
   // the rare kind: a new APK, downloaded inside, handed to Android's installer
@@ -180,6 +181,10 @@ try {
   ok(!!sh(`pidof ${APP}`) && !/FATAL|LivingWorld: (page:|missing|new version)/.test(log), 'the release APK runs cleanly');
   if (log) console.log(log.split('\n').slice(0, 12).join('\n'));
 } catch (e) {
+  // the emulator itself sometimes dies. That says nothing about the app, so it is told apart from a real failure and tried again on a fresh one
+  const alive = spawnSync('adb', ['get-state'], { encoding: 'utf8' }).stdout.trim() === 'device';
+  if (!alive) { console.log('THE EMULATOR DIED: ' + e.message); writeFileSync(path.join(dir, 'lost'), e.message);
+    console.log((spawnSync('sudo', ['-n', 'dmesg'], { encoding: 'utf8' }).stdout ?? '').split('\n').filter((l) => /qemu|oom|segfault|killed/i.test(l)).slice(-8).join('\n') || 'the system log says nothing about it'); spawnSync('pkill', ['-9', '-f', 'qemu-system']); server.close(); process.exit(3); }
   ok(false, 'stopped: ' + e.message); try { shot('fail'); } catch { /* no screen */ }
   console.log(spawnSync('adb', ['logcat', '-d', '-t', '150', '-s', 'LivingWorld:*', 'AndroidRuntime:E', 'chromium:E'], { encoding: 'utf8' }).stdout);
 }

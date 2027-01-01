@@ -45,7 +45,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     window.lwNative = l;
     window.shellSays = (event) => l.onmessage({ data: JSON.stringify({ event }) });
   });
-  const reloaded = (act) => { const n = p.waitForEvent('framenavigated', { timeout: 60000 }); return act().then(() => n); };
+  // a card that closes also counts as a navigation, so a real reload is known by the page having forgotten the mark
+  const reloaded = async (act) => { await p.evaluate(() => { window.__old = true; }); await act(); await p.waitForFunction(() => !window.__old, null, { timeout: 60000 }); };
   p.on('pageerror', (e) => errors.push(e.message));
   const ready = () => p.waitForFunction(() => window.lw?.state && window.__booted && !document.querySelector('.veil'), null, { timeout: 60000 });
   const look = () => p.evaluate(() => ({ seed: lw.state.seed, tick: lw.tick, view: { ...lw.director.view }, goal: lw.director.goal }));
@@ -168,12 +169,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     was = await look();
     await press('הגדרות'); await press('תיקון');
-    const nav2 = p.waitForEvent('framenavigated', { timeout: 30000 });
-    await press('לתקן עכשיו');
-    await nav2; await ready();
+    await reloaded(() => press('לתקן עכשיו')); await ready();
     same(was, await look(), 'repair keeps the world');
     await press('העולמות שלי'); await sleep(400);
     ok((await p.locator('.item').count()) === 3, 'all worlds there after repair');
+
+    // the world that comes ready: opens as one more world, on its village, with a paper to read
+    await press('לפתוח את הכפר');
+    await p.waitForFunction(() => !document.querySelector('.veil') && lw.state.folk?.list.some((q) => q.gone < 0) && lw.director.view.z > 2.9, null, { timeout: 60000 });
+    ok(await p.evaluate(() => new Set(lw.state.folk.list.flatMap((q) => q.villages.map((v) => v.cell))).has(lw.director.spot?.cell)), 'the ready world opens on its village');
+    await p.evaluate(() => { const q = lw.state.folk.list.find((x) => x.gone < 0 && x.villages.some((v) => v.cell === lw.director.spot.cell)); return __folk.press(q.species); });
+    await p.waitForFunction(() => document.querySelectorAll('.print').length > 1, null, { timeout: 20000 });
+    ok(!(await p.evaluate(() => /[{}]|undefined/.test([...document.querySelectorAll('.sheet [role=text]')].map((e) => e.getAttribute('aria-label')).join()))), 'its paper opens, without holes in the text');
+    await press('סגור'); await press('העולמות שלי'); await sleep(500);
+    ok((await p.locator('.item').count()) === 4, 'and the other worlds are untouched');
   } catch (e) { ok(false, 'stopped: ' + e.message.split('\n')[0]); await p.screenshot({ path: path.join(work, 'fail.png') }); }
   ok(errors.length === 0, 'no page errors ' + errors.join(' | '));
   await b.close(); server.close();

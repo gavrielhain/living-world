@@ -2,6 +2,7 @@ import { Rng } from './rng';
 import { SLOTS, type Species } from './biota';
 import { T, type Trait } from './traits';
 import type { World } from './world';
+import { caravan, converse, reveal, secretOf, spread, type Rumour, type Secret, type SecretKind, type Talk, type Ties } from './society';
 
 /**
  * The first talking peoples. A people exists only where evolution made a body
@@ -15,16 +16,17 @@ export const TEMPERS: Temper[] = ['hot', 'kind', 'greedy', 'shy', 'proud', 'merr
 export type Skill = 'fire' | 'pots' | 'fields' | 'boats' | 'songs' | 'marks';
 const SKILLS: [Skill, number, Skill[]][] = [['fire', 1, []], ['songs', 0.8, []], ['pots', 0.5, ['fire']], ['boats', 0.35, []], ['fields', 0.3, ['pots']], ['marks', 0.16, ['fields', 'songs']]];
 export interface Person { id: number; name: string; sex: 'm' | 'f'; born: number; ma: number; pa: number; mate: number; temper: Temper; home: number; died: number; fame: number; feel: Record<number, number>; kids: number }
-export interface Village { id: number; cell: number; name: string; founded: number; size: number; from: number; lost: number }
-export type DeedKind = 'gift' | 'quarrel' | 'court' | 'wed' | 'jealous' | 'born' | 'died' | 'taken' | 'theft' | 'caught' | 'peace' | 'lead' | 'feud' | 'village' | 'empty' | 'skill' | 'people' | 'lost' | 'grief' | 'joke';
-export interface Deed { tick: number; kind: DeedKind; a: number; b: number; c: number; village: number; over?: string; gap?: number; hunter?: number; skill?: Skill; w: number }
-interface Secret { a: number; b: number; over: string; tick: number; due: number }
-export interface People { species: number; since: number; name: string; open: string[]; close: string[]; villages: Village[]; persons: Person[]; legends: Person[]; deeds: Deed[]; lead: number; skills: Partial<Record<Skill, number>>; next: number; secrets: Secret[]; gone: number; style: number; wet?: boolean; /** who lived here before them, if anyone */ older?: string; /** what those before them had already found */ knew?: Skill[] }
+export interface Village { id: number; cell: number; name: string; founded: number; size: number; from: number; lost: number; /** goods that came by trade */ stock?: number }
+export type DeedKind = 'gift' | 'quarrel' | 'court' | 'wed' | 'jealous' | 'born' | 'died' | 'taken' | 'theft' | 'caught' | 'peace' | 'lead' | 'feud' | 'village' | 'empty' | 'skill' | 'people' | 'lost' | 'grief' | 'joke' | 'talk' | 'secret' | 'cleared' | 'trade';
+export interface Deed { tick: number; kind: DeedKind; a: number; b: number; c: number; village: number; over?: string; gap?: number; hunter?: number; skill?: Skill; w: number; secret?: SecretKind; /** seed of the conversation in `talks` */ talk?: number; rumour?: number }
+export interface People { species: number; since: number; name: string; open: string[]; close: string[]; villages: Village[]; persons: Person[]; legends: Person[]; deeds: Deed[]; lead: number; skills: Partial<Record<Skill, number>>; next: number; secrets: Secret[]; gone: number; style: number; /** by word of mouth; all three are missing in older worlds */ talks?: Talk[]; rumours?: Rumour[]; /** names of their hunters, and the air at the main village: filled in when it is sent to the screen */ foes?: Record<number, string>; temp?: number; wet?: boolean; /** who lived here before them, if anyone */ older?: string; /** what those before them had already found */ knew?: Skill[] }
 export interface FolkState { list: People[]; rng: [number, number, number, number]; watch: number }
 
 const OPEN = ['קו', 'שא', 'טי', 'מו', 'נה', 'רו', 'לי', 'זו', 'גא', 'דו', 'פי', 'חו', 'סה', 'יו', 'בא', 'אה', 'תמ', 'ער', 'קר', 'שמ'];
 const CLOSE: [string[], string[]] = [['ם', 'ן', 'ק', 'ש', 'רו', 'ל', 'בון', 'ר', 'מר', 'ז'], ['ה', 'לי', 'ית', 'נה', 'מה', 'רי', 'שה', 'לה', 'ני', 'יה']];
 const OVER = ['food', 'seat', 'word', 'debt', 'fish', 'shade'];
+/** Names that would be read as ordinary words in the middle of a sentence. */
+const WORDS = new Set(['שאלה', 'שאל', 'באה', 'גאה', 'באר', 'באמה', 'רומה', 'ליל', 'לילה', 'לילית', 'קרה', 'קרש', 'קרן', 'קרית', 'טיל', 'טיז', 'טין', 'מום', 'מומר', 'נהר', 'נהלה', 'נהנה', 'סהר', 'ערש', 'ערה', 'ערל', 'תמה', 'תמר', 'תמם', 'תמש', 'תמל', 'דור', 'דוש', 'דודה', 'גאלה', 'גאון', 'חוש', 'חול', 'חולה', 'חומה', 'יום', 'יורה', 'יורש', 'זול', 'זולה', 'זר', 'רוק', 'רום', 'רון', 'מול', 'מור', 'מורה', 'מוזר', 'פיל', 'פילה', 'פיש', 'פיה', 'שמש', 'שמן', 'שמר', 'שמה', 'שמרן', 'לים', 'קול', 'קום', 'קוף', 'קומה', 'קונה', 'אהל', 'אהלה', 'קרל', 'בם', 'ערם', 'ערמה', 'שמלה', 'נהמה', 'דומה', 'דולר', 'גאל']);
 const YEAR = 525600;
 
 export class Folks {
@@ -118,24 +120,24 @@ export class Folks {
   }
   private crowd(p: People, v: Village, n = 18): Person[] {
     const r = this.rng, out: Person[] = [];
-    for (let i = 0; i < n; i++) out.push(this.person(p, v, this.tick - r.range(4, 46) * YEAR, r.chance(0.5) ? 'f' : 'm'));
+    for (let i = 0; i < n; i++) out.push(this.person(p, v, this.tick - r.range(4, 46) * YEAR, r.chance(0.5) ? 'f' : 'm', out));
     const grown = out.filter((q) => this.years(q) > 17);
     for (const a of grown) if (a.sex === 'f' && r.chance(0.55)) { const b = grown.find((q) => q.sex === 'm' && !q.mate && Math.abs(q.born - a.born) < 12 * YEAR); if (b) { a.mate = b.id; b.mate = a.id; a.feel[b.id] = r.range(0.4, 1); b.feel[a.id] = r.range(0.4, 1); } }
     for (const k of out) if (this.years(k) < 15) { const m = grown.find((q) => q.sex === 'f' && q.mate && this.years(q) - this.years(k) > 15 && q.kids < 3); if (m) { k.ma = m.id; k.pa = m.mate; m.kids++; const f = out.find((q) => q.id === m.mate); if (f) f.kids++; } }
     for (const a of out) for (const b of out) if (a !== b && a.feel[b.id] === undefined && r.chance(0.3)) a.feel[b.id] = a.ma === b.id || a.pa === b.id ? 0.8 : r.range(-0.3, 0.5);
     return out;
   }
-  private person(p: People, v: Village, born: number, sex: 'm' | 'f'): Person {
-    const r = this.rng, used = new Set([...p.persons, ...p.legends].map((q) => q.name));
+  private person(p: People, v: Village, born: number, sex: 'm' | 'f', more: Person[] = []): Person {
+    const r = this.rng, used = new Set([...p.persons, ...p.legends, ...more].map((q) => q.name));
     let name = '';
-    for (let i = 0; i < 40; i++) { name = `${r.pick(p.open)}${r.chance(0.35) ? r.pick(['ר', 'ל', 'מ', 'נ']) : ''}${sex === 'm' ? r.pick(p.close) : r.pick(CLOSE[1])}`; if (!used.has(name)) break; }
+    for (let i = 0; i < 40; i++) { name = `${r.pick(p.open)}${r.chance(0.35) ? r.pick(['ר', 'ל', 'מ', 'נ']) : ''}${sex === 'm' ? r.pick(p.close) : r.pick(CLOSE[1])}`; if (!used.has(name) && !WORDS.has(name)) break; }
     return { id: p.next++, name, sex, born, ma: 0, pa: 0, mate: 0, temper: r.pick(TEMPERS), home: v.id, died: -1, fame: 0, feel: {}, kids: 0 };
   }
   years(q: Person): number { return ((q.died >= 0 ? q.died : this.tick) - q.born) / YEAR; }
   private generations(p: People): void {
     for (const q of p.persons) if (q.fame >= 2) this.legend(p, q);
     p.persons = [];
-    p.secrets = [];
+    p.secrets = []; p.talks = []; p.rumours = [];
     p.persons = this.crowd(p, this.main(p));
     p.lead = 0;
     this.elect(p, true);
@@ -149,12 +151,22 @@ export class Folks {
   private deed(p: People, d: Partial<Deed> & { kind: DeedKind; village: number; w: number }): void {
     const e: Deed = { tick: this.tick, a: 0, b: 0, c: 0, ...d };
     p.deeds.push(e);
-    if (p.deeds.length > 90) p.deeds.splice(0, p.deeds.length - 90);
+    if (p.deeds.length > 170) { const low = p.deeds.slice(0, 90).reduce((m, q, i) => (q.w < p.deeds[m]!.w ? i : m), 0); p.deeds.splice(low, 1); } // small things are forgotten first
     this.deeds.push({ people: p, deed: e });
     if (this.deeds.length > 400) this.deeds.splice(0, 200);
   }
   private feel(a: Person, b: Person, by: number): number { return (a.feel[b.id] = Math.max(-1, Math.min(1, (a.feel[b.id] ?? 0) + by))); }
 
+  private get ties(): Ties { return { rng: this.rng, tick: this.tick, years: (q) => this.years(q), deed: (p, d) => this.deed(p, d), feel: (a, b, by) => this.feel(a, b, by * 0.6) }; }
+  /** Two who met in front of us. It counts like any other meeting, only a little less, because we see so many of them. */
+  encounter(p: People, a: number, b: number): Talk | undefined {
+    const x = p.persons.find((q) => q.id === a), y = p.persons.find((q) => q.id === b), t = this.ties, v = this.main(p);
+    if (!x || !y || p.gone >= 0) return undefined;
+    const before = p.talks?.[p.talks.length - 1], soft: Ties = { ...t, feel: (m, n, by) => this.feel(m, n, by * 0.25) };
+    for (let i = 0; i < 6; i++) if (converse(p, x, y, v, soft) || converse(p, y, x, v, soft)) break;
+    const last = p.talks?.[p.talks.length - 1];
+    return last === before ? undefined : last;
+  }
   /** Ordinary days. Each step is one day for the village we can visit. */
   private debt = 0;
   private live(p: People, days: number): void {
@@ -167,7 +179,7 @@ export class Folks {
     if (!here.length) { p.persons = this.crowd(p, v); return; }
     const sp = this.w.bio.find(p.species);
     for (const q of [...here]) {
-      const y = this.years(q), risk = (y > 44 ? 0.00035 * Math.pow(1.16, y - 44) : 0.00002) * n;
+      const y = this.years(q), weak = p.secrets.some((s) => s.kind === 'sick' && s.a === q.id) ? 8 : 1, risk = weak * (y > 44 ? 0.00035 * Math.pow(1.16, y - 44) : 0.00002) * n;
       if (r.next() < risk) this.die(p, q, v, 'died');
     }
     if (sp && r.next() < 0.0006 * n) { // only a hunter that really lives here
@@ -180,8 +192,14 @@ export class Folks {
       const k = this.person(p, v, this.tick, r.chance(0.5) ? 'f' : 'm'); k.ma = a.id; k.pa = pa.id; if (r.chance(0.5)) k.temper = r.pick([a, pa]).temper; a.kids++; pa.kids++; k.feel[a.id] = 0.9; k.feel[pa.id] = 0.8; a.feel[k.id] = 1; pa.feel[k.id] = 0.9; here.push(k);
       this.deed(p, { kind: 'born', a: a.id, b: pa.id, c: k.id, village: v.id, w: 0.5 });
     }
-    for (const s of [...p.secrets]) if (this.tick >= s.due) { p.secrets.splice(p.secrets.indexOf(s), 1); const a = here.find((q) => q.id === s.a), b = here.find((q) => q.id === s.b); if (a && b) { const close = (b.feel[a.id] ?? 0) > 0.3; this.feel(b, a, -0.7); this.deed(p, { kind: 'caught', a: a.id, b: b.id, village: v.id, over: s.over, gap: this.tick - s.tick, w: close ? 0.9 : 0.75 }); } }
-    if (r.next() < 1 - Math.exp(-0.55 * n)) this.meet(p, v);
+    for (const s of [...p.secrets]) if (this.tick >= s.due) { p.secrets.splice(p.secrets.indexOf(s), 1); reveal(p, s, v, this.ties); }
+    for (const u of p.rumours ?? []) if (!u.over && (this.tick - u.path[u.path.length - 1]!.tick > 220 * 1440 || !here.some((q) => q.id === u.truth.a))) u.over = this.tick; // nobody speaks of it any more
+    // what nobody feeds fades: old warmth and old anger both, except at home
+    if (r.next() < 0.04 * n) for (const a of here) for (const id in a.feel) { const o = Number(id); if (o !== a.mate && o !== a.ma && o !== a.pa && !here.some((q) => q.id === o && (q.ma === a.id || q.pa === a.id))) a.feel[o]! *= 0.95; }
+    if (r.next() < 0.3 * n) { const u = (p.rumours ?? []).find((q) => !q.over && q.path.some((s) => s.to === q.truth.b && s.believed && s.claim.a && s.claim.b === s.to) && !q.path.some((s) => s.by === q.truth.b)), a = u && here.find((q) => q.id === u.truth.b), b = a && here.find((q) => q.id === u!.path.find((s) => s.to === a.id)!.claim.a); if (a && b) converse(p, a, b, v, this.ties); }
+    if (r.next() < 0.05 * n) secretOf(p, r.pick(here), this.ties, v);
+    if (r.next() < 0.02 * n) caravan(p, v, (c) => this.w.elev[c]! > 0, this.ties);
+    for (let i = 0, k = Math.min(3, 1.5 * n); i < k; i++) if (r.next() < Math.min(1, k - i)) this.meet(p, v);
     if (r.next() < 0.03 * n) this.elect(p);
     if (here.length < 10) { const k = this.person(p, v, this.tick - r.range(17, 30) * YEAR, r.chance(0.5) ? 'f' : 'm'); here.push(k); }
   }
@@ -191,6 +209,7 @@ export class Folks {
     if (grown.length < 2) return;
     const a = r.pick(grown), known = grown.filter((q) => q !== a && a.feel[q.id] !== undefined), b = known.length && r.chance(0.75) ? r.pick(known) : r.pick(grown.filter((q) => q !== a));
     const f = a.feel[b.id] ?? 0, kin = a.ma === b.id || a.pa === b.id || b.ma === a.id || b.pa === a.id || (a.ma > 0 && a.ma === b.ma);
+    if (r.chance(0.45) && converse(p, a, b, v, this.ties)) return;
     const say = (kind: DeedKind, w: number, more: Partial<Deed> = {}): void => this.deed(p, { kind, a: a.id, b: b.id, village: v.id, w, ...more });
     const rough = (a.temper === 'hot' ? 0.3 : a.temper === 'proud' ? 0.2 : 0.08) - f * 0.25;
     const ready = (q: Person): boolean => !q.mate && this.years(q) > 16 && this.years(q) < 50;
@@ -211,9 +230,9 @@ export class Folks {
       if (now < -0.75 && was >= -0.75) { b.fame += 1; a.fame += 1; say('feud', 0.8, { over: r.pick(OVER) }); } else say('quarrel', f > 0.4 ? 0.6 : 0.4, { over: r.pick(OVER) });
       return;
     }
-    if ((a.temper === 'greedy' || a.temper === 'sly') && r.chance(0.2)) { const over = r.pick(['food', 'fish', 'tool', 'beads']); p.secrets.push({ a: a.id, b: b.id, over, tick: this.tick, due: this.tick + Math.round(r.range(3, 900)) * 1440 }); say('theft', 0.55, { over }); return; }
+    if ((a.temper === 'greedy' || a.temper === 'sly') && p.secrets.filter((s) => (s.kind ?? 'theft') === 'theft').length < 3 && !p.secrets.some((s) => s.a === a.id) && r.chance(0.12)) { const over = r.pick(['food', 'fish', 'tool', 'beads']); p.secrets.push({ kind: 'theft', a: a.id, b: b.id, over, tick: this.tick, due: this.tick + Math.round(r.range(3, 900)) * 1440 }); say('theft', 0.55, { over }); const eye = grown.find((q) => q !== a && q !== b && r.chance(0.07)); if (eye) spread(p, { kind: 'theft', a: a.id, b: b.id, over, size: 0 }, eye, this.ties); return; }
     if (f < -0.3) { if (a.temper === 'kind' || a.temper === 'loyal' || r.chance(0.12)) { this.feel(a, b, 0.6); this.feel(b, a, 0.5); say('peace', 0.7); } return; }
-    this.feel(a, b, 0.1); this.feel(b, a, a.temper === 'kind' ? 0.25 : 0.15);
+    this.feel(a, b, 0.05); this.feel(b, a, a.temper === 'kind' ? 0.14 : 0.08); if (r.chance(0.5)) return;
     if (a.temper === 'merry' && r.chance(0.5)) say('joke', 0.3); else say('gift', 0.3, { over: r.pick(OVER) });
   }
   private die(p: People, q: Person, v: Village, kind: 'died' | 'taken', hunter?: number): void {

@@ -392,6 +392,12 @@ export class Director {
     for (const a of s?.agents ?? []) { if (a.fade > 0.5 || !ok(a)) continue; const q = Math.hypot(a.x - x - Math.round((a.x - x) / s!.arena.w) * s!.arena.w, a.y - y); if (q < d) { d = q; best = a; } }
     return best;
   }
+  /** Where the head of someone is on the screen, in art pixels; null when out of the picture. */
+  headOf(a: Agent): [number, number] | null {
+    const v = this.view, s = this.life; if (!s || v.z <= 2.7 || v.z > 3.5 || !s.agents.includes(a)) return null;
+    const w = s.arena.w, x = a.x - v.fx - Math.round((a.x - v.fx) / w) * w + this.w / 2, y = a.y - a.k.L * a.size * (a.k.mode === 'walk' ? 0.72 : 0.4) - v.fy + this.h / 2;
+    return x > 6 && x < this.w - 6 && y > 20 && y < this.h - 40 ? [x, y] : null;
+  }
   /** What is under a finger? */
   tap(x: number, y: number): { kind: 'place'; lat: number; lon: number } | { kind: 'agent'; agent: Agent } | { kind: 'rock' } | null {
     const v = this.view;

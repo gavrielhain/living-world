@@ -8,8 +8,8 @@ The APK itself: https://github.com/gavrielhain/living-world/releases/latest/down
 
 ## Exact next step
 1. The owner wrote "תמשיך עם כל השלבים עד הסוף". Read as: do not stop between the stages; go on through 3-6 in order, each with its review loops and its "Done when" list.
-2. 0.4.0 (real evolution) and 0.5.0 (stage 3, minds) arrive inside the app, no new APK. Check on the release "latest" which version is really published before saying so.
-3. Next: stage 4 (speech and society): dialogue with intentions, relationships, secrets, trade, rumours that change as they pass (`Memory.from/by` in `src/life/mind.ts` is ready for it), love, quarrels, settlements, the daily newspaper, and a ready-made world with a social species for testing. Already there: villages, persons, one kind of secret, quarrels, love, inventions (`src/sim/folk.ts`).
+2. 0.4.0 is published. 0.5.0 (stage 3, minds) was never published by itself: the virtual phone on GitHub died twice in the middle of its test. It arrives together with 0.6.0 (stage 4, speech). Check on the release "latest" which version is really published before saying so.
+3. Next: stage 5 (culture and civilization): customs, beliefs, leaders, laws, art, several peoples, trade and conflict. Ready for it: `People.lead`, `skills`, `foes`, rumours and how common each version is (`common` in `src/text/saga/talk.ts`): a belief can begin from a rumour that everybody believes. "Done when": results differ across 10 seeds, every one has a traceable cause, and a law or a belief measurably changes behaviour.
 4. Ask the owner when they write: did the update arrive inside the app, how smooth is it, how long does a skip of 100 million years take on the phone.
 
 ## Who we build for, and how to talk
@@ -45,14 +45,14 @@ The APK itself: https://github.com/gavrielhain/living-world/releases/latest/down
 | No API keys, accounts, paid services or AI calls at run time | Owner's rule |
 
 ## Code map
-**The world** `src/sim/`: `grid` (4002 linked cells), `terrain`, `world.ts` (climate, air, ice, disasters, `advance` for days and `age` for millions of years), `traits.ts` (the genome, `mutate`, `planOf` = which body), `body.ts` (what a genome is worth in a place: food, price, heat, speed, defence), `biota.ts` (species, food web, splitting, spreading, extinction), `folk.ts` (peoples, villages, persons, secrets, inventions), `journey.ts` (a skip: runs it, notes firsts, falls and followed families), `report.ts` (facts for cards and stories), `sim.worker.ts`, `rng.ts`.
+**The world** `src/sim/`: `grid` (4002 linked cells), `terrain`, `world.ts` (climate, air, ice, disasters, `advance` for days and `age` for millions of years), `traits.ts` (the genome, `mutate`, `planOf` = which body), `body.ts` (what a genome is worth in a place: food, price, heat, speed, defence), `biota.ts` (species, food web, splitting, spreading, extinction), `folk.ts` (peoples, villages, persons, inventions), `society.ts` (talking: 12 kinds of secrets, rumours with the true event kept beside every told version, trade, what a talk does to feelings), `journey.ts` (a skip: runs it, notes firsts, falls and followed families), `report.ts` (facts for cards and stories), `sim.worker.ts`, `rng.ts`.
 **Life up close** `src/life/`: `mind.ts` (memory, temper, the chapters of one life), `arena.ts` (the ground and water of a place), `stage.ts` (every actor chooses what to do and why, steering, hunts, schools, nests, villages), `micro.ts` (the same for cells among grains), `cast.ts` (sprites, shadows, lamps).
 **Art** `src/art/`: `palette`, `relief`, `envs` (shoal, deep), `vent-field`, `pore`, `habitats.ts` (reef, forest, plain, desert, tundra, shore), `life/` (`sculpt.ts` the clay, `creature.ts` swimmers and the entry `drawCreature`, `land.ts` beasts, fliers, folk, `plants.ts` clusters and everything rooted, `village.ts`, `hue.ts` leaf colours), `cell.ts` the single cell, `particles`, `paint.worker.ts`.
 **Drawing** `src/render/`: shaders `glsl.ts`, `gpu.ts`, planet, region layers, sprite atlas.
-**App** `src/app/`: `main.ts` (shell, skip, speed, firsts), `director.ts` (zoom levels 0-5, camera), `narrator.ts` (what to tell and when), `life-ui.ts` and `folk-ui.ts` (cards), `painter`, `save`, `store`, `native.ts` the line to the shell, `updates.ts`.
-**Words** `src/text/`: `grammar.ts`, `places.ts`, and `saga/`: `teller.ts` (the storyteller; its memory is in the save), `era-lines` (chapters after a skip), `news-lines` (what happens here and now), `folk-lines` (villages), `firsts` (every first), `traits` (what a trait did for its owner), `why` (why it does what it does), `mind.ts` and `mind-lines.ts` (thoughts, memories, because, whole lives), `names`, `words` (`fill`: melts the article after ב, ל, כ; new slots that hold a definite phrase go into `DEF`).
+**App** `src/app/`: `main.ts` (shell, skip, speed, firsts), `director.ts` (zoom levels 0-5, camera), `narrator.ts` (what to tell and when), `bubbles.ts` (speech over the heads), `life-ui.ts` and `folk-ui.ts` (cards), `painter`, `save`, `store`, `native.ts` the line to the shell, `updates.ts`.
+**Words** `src/text/`: `grammar.ts`, `places.ts`, and `saga/`: `teller.ts` (the storyteller; its memory is in the save), `era-lines` (chapters after a skip), `news-lines` (what happens here and now), `folk-lines` (villages), `talk.ts` and `talk-lines.ts` (conversations; a voice = temper + a habit of the tongue + a beloved subject), `paper.ts` and `paper-lines.ts` (the village paper; every item keeps its source), `firsts` (every first), `traits` (what a trait did for its owner), `why` (why it does what it does), `mind.ts` and `mind-lines.ts` (thoughts, memories, because, whole lives), `names`, `words` (`fill`: melts the article after ב, ל, כ; new slots that hold a definite phrase go into `DEF`).
 **Shell** `android/app/src/main/java/app/livingworld/`: `MainActivity.kt`, `Packs.kt` (versions, trial and return), `Net.kt` (downloads from our release only).
-**Tools** `tools/`: `ages.ts` (many worlds without graphics, one JSON line each: the table in `docs/progress/results.md`), `stories.ts` (writing samples: modes era, news, folk), `lives.ts` (thoughts, memories and whole lives from a saved world), `creatures.ts` (sheets of bodies: plans, many, acts, world), `sheet.cjs` (places from `lab.html`) and `phone.cjs` (drives the app at the phone's size), both need `npx vite`; `e2e.cjs` (page test with a stand-in shell), `apk-test.mjs` (the real APK on a virtual phone), `pack.mjs`. The `.ts` tools run after `npx rolldown tools/X.ts --file X.mjs --platform node`.
+**Tools** `tools/`: `ages.ts` (many worlds without graphics, one JSON line each: the table in `docs/progress/results.md`), `stories.ts` (writing samples: modes era, news, folk), `lives.ts` (thoughts, memories and whole lives from a saved world), `village.ts` (talks, rumours and papers of one village, day by day), `ready.ts` (makes `public/worlds/village.world`, the ready village, from a saved world), `creatures.ts` (sheets of bodies: plans, many, acts, world), `sheet.cjs` (places from `lab.html`) and `phone.cjs` (drives the app at the phone's size), both need `npx vite`; `e2e.cjs` (page test with a stand-in shell), `apk-test.mjs` (the real APK on a virtual phone), `pack.mjs`. The `.ts` tools run after `npx rolldown tools/X.ts --file X.mjs --platform node`.
 **Tests** `tests/` (`tests/saves/` holds a real save of every format ever published: never delete or regenerate one).
 **Workflow** `.github/workflows/publish.yml`: tests, builds, tests on a virtual phone, and on `main` publishes to the release "latest". Never rename or recreate it: its run number is the versionCode.
 
@@ -93,7 +93,15 @@ Tables, species over time and honest notes: `docs/progress/results.md`. Why noth
 - Measured on the same saved world while building it: deaths by hunger among animals with minds fell from about two thirds to about a quarter, after full hunters stopped frightening everybody.
 - Own score: thoughts 9, memories 8, whole lives 8 (the middle of a life is still a list). Samples: `docs/writing/minds.md`.
 
-Stage 4: first version of villages, persons, secrets, quarrels, love. Stages 5-6: not started, except first inventions.
+**Stage 4, speech and society: built, waiting for the owner (0.6.0).**
+- Conversations with an aim (ask, trade, gossip, confide, blame, sorry, court, comfort, boast, warn, advice, a child's question) and three outcomes; they change feelings, secrets and who knows what. Seen as bubbles over the heads, and kept on the cards.
+- A rumour passes from mouth to mouth and may grow, lose its name, get another name, or mix up what was lost. Its card shows the truth first and then every telling.
+- A paper for each village: 30 kinds of items, all from real events. A test follows one village for more than 30 papers: every item has a source, at most two texts come back, no page is built like one of the last 15.
+- Voices: a simple word count guesses who said a line, out of 16 people or so, in about 30% of the lines; by chance it would be 6-8%.
+- The ready village is in "העולמות שלי", at the bottom. It opens as one more world.
+- Own score: talks 8, rumours 9, paper 8.5. Samples, and 20 beside 20: `docs/writing/talk.md`.
+
+Stages 5-6: not started, except first inventions.
 
 ### Progress in numbers
 | | Now | Project total |
@@ -102,20 +110,25 @@ Stage 4: first version of villages, persons, secrets, quarrels, love. Stages 5-6
 | Traits | 68 | 60 |
 | Body parts and variants | not counted yet; count them in stage 3 | 250 |
 | Environments | 9: vents, lit sand, lava plain, reef, forest, plain, desert, snow land, shore; planet and map | 15 |
-| Text pieces | about 1,740 for stories, 630 for minds and lives, and 169 place descriptions | 6,000 |
+| Text pieces | about 1,740 for stories, 630 for minds and lives, 169 place descriptions, 917 for talks and rumours, 401 for papers | 6,000 |
 | Story structures | 5 kinds of chapters with changing parts, and about 40 kinds of news and village events | 400 |
-| Dialogues, rumours, papers, legends | 0 | see vision |
-| Kinds of secrets | 1 (a theft, kept until it comes out) | 80 |
+| Dialogues | 14 aims with 3 outcomes each, built from lines; not 300 written scenes | 300 |
+| Rumours | 12 kinds of events, 5 ways to go wrong | 200 |
+| Paper formats | 30 kinds of items | 150 |
+| Legends | 0 | 120 |
+| Kinds of secrets | 12 | 80 |
 
-Art scores and rounds: `docs/art/reviews.md`. Writing samples: `docs/writing/eras-12.md`, `eras-7.md`, `news.md`, `villages.md`, `minds.md`, and 20 beside 20 in `compare.md`. Own score for the writing 8.5; the weakness is that all chapters share a skeleton.
+Art scores and rounds: `docs/art/reviews.md`. Writing samples: `docs/writing/eras-12.md`, `eras-7.md`, `news.md`, `villages.md`, `minds.md`, `talk.md`, and 20 beside 20 in `compare.md`. Own score for the writing 8.5; the weakness is that all chapters share a skeleton.
 
 ### How it is checked
-- `npx vitest run save text world mind`, `evolution stage story`, `long` (about 2 minutes), `npm run build`.
-- `node tools/e2e.cjs <dir>`: 29 checks of the page with a stand-in shell. Build with `LW_BUILD=e2e-B LW_SEQ=2 npx vite build --outDir <dir>/B`, and put a build of a published version in `<dir>/A`.
+- `npx vitest run save text world mind society`, `evolution stage story`, `long` (about 2 minutes), `npm run build`.
+- `node tools/e2e.cjs <dir>`: 32 checks of the page with a stand-in shell. Build with `LW_BUILD=e2e-B LW_SEQ=2 npx vite build --outDir <dir>/B`, and put a build of a published version in `<dir>/A`.
 - `cd android && gradle testDebugUnitTest`: 9 tests of installing, trial and return of versions.
 - `tools/apk-test.mjs`, in the workflow. Nothing is published unless it passes.
 
 ### Known problems and limits
+- The virtual phone on GitHub dies in the middle of the test in about half of the runs ("device not found"). Measured: the page itself holds steady memory (12 textures, 42 MB for 90 seconds), so it is not our leak. The workflow tries once more on a fresh virtual phone, only when the phone died (`check/lost`); a failure of the app is never tried again.
+- While watching one village, the caption may tell news of another one.
 - Speed on the real phone is not measured: frames per second and the time of a skip are unknown.
 - From space, a world of 2, 3 and 3.8 billion years looks alike: continents do not move.
 - Speech is much more common (84%) than asked (15%), mostly under the sea.

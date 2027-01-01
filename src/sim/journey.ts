@@ -16,12 +16,19 @@ const YEAR = 525600;
 const big = (e: Happening): boolean => e.kind === 'first' || e.kind === 'dying' || e.kind === 'meteor' || e.kind === 'landfall' || (e.kind === 'green' && e.weight > 0.8) || (e.kind === 'oxygen' && e.key === 'o1') || e.kind === 'iceUp';
 const meets = (until: string, e: Happening, track: number[]): boolean => (until === 'event' ? big(e) : until === 'lost' ? e.kind === 'extinct' && !!e.who && track.includes(e.who.id) : until === 'dying' ? e.kind === 'dying' : e.kind === 'first' && e.key === until);
 /** Only those a deed can speak about. */
-const slim = (p: People): People => ({ ...p, deeds: p.deeds.slice(-30), villages: [...p.villages], legends: [...p.legends], persons: [...p.persons] });
+export const slim = (p: People): People => ({ ...p, rumours: (p.rumours ?? []).map((u) => ({ ...u, path: [...u.path] })), talks: [...(p.talks ?? [])], deeds: p.deeds.slice(-30), villages: [...p.villages], legends: [...p.legends], persons: [...p.persons] });
 
 /** Travels through time and brings back everything a story needs. The app, the tests and the writing samples all use this. */
 export class Journey {
   constructor(private readonly w: World, private readonly report: Reporter) {}
-  folkNews(): PeopleNews[] { return this.w.folk.drain().map(({ people, deed }) => { const kin = this.report.kin(people.species); return { species: people.species, people: slim(people), deed, ...(kin ? { kin } : {}) }; }); }
+  /** A people as the screen gets it: with the names of its hunters and the air at home. */
+  folkOf(p: People): People {
+    const foes: Record<number, string> = {}, ids = new Set([...p.deeds.slice(-60), ...(p.talks ?? [])].map((d) => d.hunter ?? 0));
+    for (const id of ids) { const k = id ? this.report.kin(id) : undefined; if (k) foes[id] = k.one; }
+    const v = p.gone < 0 && p.villages.length ? this.w.folk.main(p) : undefined;
+    return { ...slim(p), deeds: [...p.deeds], foes, ...(v ? { temp: this.w.state.temp[v.cell]! } : {}) };
+  }
+  folkNews(): PeopleNews[] { return this.w.folk.drain().map(({ people, deed }) => { const kin = this.report.kin(people.species), foe = deed.hunter ? this.report.kin(deed.hunter) : undefined; return { species: people.species, people: { ...slim(people), ...(foe ? { foes: { [foe.id]: foe.one } } : {}) }, deed, ...(kin ? { kin } : {}) }; }); }
   villagesAt(c: number): PlaceReport['villages'] {
     const f = this.w.folk;
     return this.w.state.folk.list.flatMap((p) => (p.gone >= 0 ? [] : p.villages.filter((v) => v.cell === c && v.lost < 0).map((v) => ({ name: v.name, species: p.species, size: v.size, style: p.style, skills: Object.keys(p.skills), persons: f.main(p) === v ? p.persons.map((q) => ({ id: q.id, name: q.name, child: f.years(q) < 13 })) : [] }))));

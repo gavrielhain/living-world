@@ -26,6 +26,7 @@ export type ToSim =
   | { type: 'tree'; ask: number }
   | { type: 'ages?'; ask: number }
   | { type: 'folk?'; ask: number; species: number }
+  | { type: 'meet'; ask: number; species: number; a: number; b: number }
   | { type: 'best'; ask: number; n: number };
 export interface CellMap { lat: Float32Array; lon: Float32Array; elev: Float32Array }
 export type FromSim =
@@ -170,7 +171,8 @@ function handle(m: ToSim): void {
   else if (m.type === 'roster') post({ type: 'answer', ask: m.ask, value: roster() });
   else if (m.type === 'tree') post({ type: 'answer', ask: m.ask, value: tree() });
   else if (m.type === 'ages?') { const value: Ages = { tick: w.state.tick, pages: [...w.bio.s.pages, trip.page()], firsts: w.bio.s.firsts.map((f) => { const kin = report.kin(f.species); return { key: f.key, tick: f.tick, cell: f.cell, ...(kin ? { kin } : {}) }; }) }; post({ type: 'answer', ask: m.ask, value }); }
-  else if (m.type === 'folk?') post({ type: 'answer', ask: m.ask, value: w.state.folk.list.find((p) => p.species === m.species) ?? null });
+  else if (m.type === 'folk?') post({ type: 'answer', ask: m.ask, value: (() => { const p = [...w.state.folk.list].reverse().find((q) => q.species === m.species); return p ? trip.folkOf(p) : null; })() });
+  else if (m.type === 'meet') { const p = [...w.state.folk.list].reverse().find((q) => q.species === m.species), talk = p && w.folk.encounter(p, m.a, m.b); post({ type: 'answer', ask: m.ask, value: p && talk ? { people: trip.folkOf(p), talk } : null }); }
   else if (m.type === 'best') { const c = report.best(m.n); post({ type: 'answer', ask: m.ask, value: c < 0 ? null : { ...report.spot(c), small: report.small(c) } }); }
   else if (m.type === 'place') {
     const c = w.cellAt(m.lat, m.lon), list = report.residents(c);
