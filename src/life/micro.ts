@@ -1,6 +1,7 @@
 import { clamp } from '../art/bitmap';
-import { ANIM_SECONDS, FRAMES, type CellAnim, type CellGenome } from '../art/cell';
-import { ACT_FRAMES, HUES, type Act } from '../art/life/creature';
+import { ANIM_SECONDS, FRAMES, type CellAnim, type CellForm, type CellGenome } from '../art/cell';
+import { ACT_FRAMES, type Act } from '../art/life/creature';
+import { mainHue } from '../art/life/hue';
 import type { RampName } from '../art/palette';
 import type { Extra } from '../render/region';
 import type { Atlas, Slot } from '../render/sprites';
@@ -14,13 +15,25 @@ export function cellLook(g: Genome, id: number): CellGenome {
   const v = (k: Trait): number => g[T[k]]!, q = (k: number): number => hash2(id, k, 77) - 0.5;
   const ways: [number, RampName, RampName][] = [[v('light') * 1.3, 'leaf', 'mint'], [v('hunt') * 1.25, 'coral', 'violet'], [v('gas'), 'ember', 'coral'], [v('soup'), 'ochre', 'ember'], [v('scav'), 'violet', 'ice']];
   ways.sort((a, b) => b[0] - a[0]);
-  const body = v('light') >= 2 ? (['leaf', 'mint', 'ochre', 'coral'] as const)[v('pigment')]! : HUES[v('hue') % 12]![0];
+  const body = mainHue(g, id);
   let [, core, accent] = ways[0]!;
   if (core === body) core = body === 'ember' ? 'ochre' : 'ember';
   if (accent === body) accent = 'ochre';
+  // the walls follow the way of living: hunters reach, drifters with armour are little stars, sievers open a mouth
+  const forms: CellForm[] = ['drop'];
+  if (v('filter')) forms.push('bell', 'bell');
+  if (v('hunt') >= 2 && v('wall') < 2) forms.push('amoeba', 'amoeba', 'bean');
+  if (v('light') >= 2) forms.push('spindle', v('wall') ? 'star' : 'rod', 'star');
+  if (v('gas') >= 2) forms.push('rod', 'rod', 'spindle');
+  if (v('tail') >= 2) forms.push('spiral', 'spindle');
+  if (v('soup') >= 2) forms.push('bean', 'spiral', 'rod');
+  if (v('scav') >= 2) forms.push('amoeba', 'bean');
+  if (v('wall') >= 2) forms.push('star', 'rod');
+  const form = id === 0 ? 'drop' : forms[Math.floor(hash2(id, 31, 77) * forms.length)]!, LONG: Partial<Record<CellForm, number>> = { rod: 2, spiral: 3, spindle: 2.1, bean: 1.5, bell: 1.25, star: 1.05, amoeba: 1.1 };
+  const long = LONG[form];
   return {
-    seed: id, size: 0.74 + v('size') * 0.13 + v('core') * 0.06, elong: clamp(1.02 + v('tail') * 0.13 + v('hunt') * 0.07 + q(1) * 0.16, 1, 1.75), pear: clamp(0.18 + v('tail') * 0.1 + q(2) * 0.5, -0.25, 0.6), wobble: clamp(0.85 - v('wall') * 0.22 + v('hunt') * 0.06, 0.08, 1),
-    body, core, accent, flagella: Math.min(3, v('tail')), flagLen: 1.3 + v('tail') * 0.25 + hash2(id, 5, 7) * 0.5, pili: clamp(v('hunt') * 4 + v('smell') * 5 + (v('root') ? 8 : 0) + v('filter') * 4, 0, 22), vesicles: 1 + Math.min(4, v('haste') + v('light')), granules: clamp(2 + v('store') * 2 + v('core'), 2, 9), thick: clamp(v('wall') / 3, 0, 1), slime: v('hide') / 4 + v('poison') / 5, spore: v('spore') / 3,
+    form, seed: id, size: 0.74 + v('size') * 0.13 + v('core') * 0.06, elong: long ? long * (1 + q(1) * 0.3) : clamp(1.02 + v('tail') * 0.13 + v('hunt') * 0.07 + q(1) * 0.16, 1, 1.75), pear: clamp(0.18 + v('tail') * 0.1 + q(2) * 0.5, -0.25, 0.6), wobble: clamp(0.85 - v('wall') * 0.22 + v('hunt') * 0.06, 0.08, 1),
+    body, core, accent, flagella: form === 'bell' ? 0 : Math.min(3, v('tail')), flagLen: (1.3 + v('tail') * 0.25 + hash2(id, 5, 7) * 0.5) * ((long ?? 1) > 1.8 ? 0.7 : 1), pili: clamp(v('hunt') * 4 + v('smell') * 5 + (v('root') ? 8 : 0) + v('filter') * 4, 0, 22), vesicles: 1 + Math.min(4, v('haste') + v('light')), granules: clamp(2 + v('store') * 2 + v('core'), 2, 9), thick: clamp(v('wall') / 3, 0, 1), slime: v('hide') / 4 + v('poison') / 5, spore: v('spore') / 3,
   };
 }
 const ANIM: Record<Act, CellAnim> = { idle: 'idle', move: 'move', eat: 'eat', sleep: 'sleep', fight: 'fight', fear: 'fear', die: 'die', birth: 'divide', court: 'idle' };

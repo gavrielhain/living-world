@@ -1,6 +1,11 @@
 // Paints contact sheets of creatures straight to PNG. Bundle with rolldown, then: node X.mjs out.png scale mode [args]
 import { deflateSync } from 'node:zlib';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { unpackWorld } from '../src/app/save';
+import { World } from '../src/sim/world';
+import { Reporter } from '../src/sim/report';
+import { cellBox, drawCell } from '../src/art/cell';
+import { cellLook } from '../src/life/micro';
 import { Bitmap } from '../src/art/bitmap';
 import { R } from '../src/art/palette';
 import { ACT_FRAMES, boxOf, drawCreature, lookOf, type Act } from '../src/art/life/creature';
@@ -40,3 +45,12 @@ const gen = (n: string, extra = {}): Genome => { const g = genomeOf({ ...SAMPLES
 if (mode === 'plans') png(sheet(Object.keys(SAMPLES).map((n, i) => ({ g: gen(n, { hue: (i * 5) % 12, pattern: i % 6, tone: 1 + (i % 2) }), id: 100 + i })), Number(rest[1] ?? 7), Number(rest[0] ?? 48)), Number(sc), out!);
 if (mode === 'many') png(sheet(Array.from({ length: Number(rest[2] ?? 24) }, (_, i) => ({ g: vary(rest[0]!, i), id: 7 + i * 13 })), 6, Number(rest[1] ?? 48)), Number(sc), out!);
 if (mode === 'acts') png(sheet((['idle', 'move', 'eat', 'fight', 'fear', 'sleep', 'die'] as Act[]).flatMap((act) => Array.from({ length: 8 }, (_, f) => ({ g: gen(rest[0]!, { hue: 1, pattern: 1, tone: 2 }), id: Number(rest[2] ?? 11), act, f: f % ACT_FRAMES[act] }))), 8, Number(rest[1] ?? 40)), Number(sc), out!);
+/** Real species of a saved world: node X.mjs out.png scale world file.world L count */
+if (mode === 'world') {
+  const o = await unpackWorld(new Blob([readFileSync(rest[0]!)])), w = new World((o.save as { world: never }).world, o.terrain), rep = new Reporter(w), L = Number(rest[1] ?? 40), n = Number(rest[2] ?? 48), cols = Number(rest[3] ?? 8);
+  const list = [...w.bio.s.species].filter((q) => q.total > 0.05).sort((a, b) => b.total - a.total).slice(0, n), box = Math.round(boxOf(L) * 0.72), b = new Bitmap(cols * box, Math.ceil(list.length / cols) * box);
+  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) b.set(x, y, R.abyss, 2.2 + ((Math.floor(x / box) + Math.floor(y / box)) % 2) * 0.35);
+  list.forEach((sp, i) => { const k = rep.of(sp), r = Math.round(L * 0.3), d = k.plan === 'cell' ? drawCell(cellLook(k.genome, k.id), 'move', 2, -0.4, r) : drawCreature(lookOf(k.genome, k.id, k.root), 'move', 0.1, 1, 0, L), cut = new Bitmap(box, box), q = Math.round((box - (k.plan === 'cell' ? cellBox(r) : d.w)) / 2); cut.blit(d, q, q); b.blit(cut, (i % cols) * box, Math.floor(i / cols) * box); });
+  console.log(list.map((q) => `${rep.of(q).many} (${rep.of(q).plan})`).join(' | '));
+  png(b, Number(sc), out!);
+}

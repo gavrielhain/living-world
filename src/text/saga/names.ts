@@ -1,5 +1,7 @@
 import { T, planOf, type Genome, type Plan, type Trait } from '../../sim/traits';
 import { hash2 } from '../../sim/rng';
+import { R } from '../../art/palette';
+import { mainHue } from '../../art/life/hue';
 
 /**
  * Names of species. Every name is masculine, stored as one and many, so verbs
@@ -66,7 +68,7 @@ export function nameSpecies(g: Genome, id: number, root: number, home: string, u
   const noun = pool[Math.floor(hash2(root, 7, 3) * pool.length)]!;
   const adj: Adj[] = [];
   for (const [k, n, list] of SAYS) if (v(k) >= n) adj.push(...list);
-  adj.push(...HUE[v('hue')]!, ...PATTERN[v('pattern')]!);
+  adj.push(...HUE[R[mainHue(g, id, root)] - 1]!, ...PATTERN[v('pattern')]!);
   for (const [n, list] of SIZE) if (n ? v('size') >= n : v('size') === 0) adj.push(...list);
   const at = Math.floor(hash2(id, 3, 9) * adj.length);
   for (let i = 0; i < adj.length; i++) { const q = join(noun, adj[(at + i) % adj.length]!); if (!used.has(q.many)) return q; }

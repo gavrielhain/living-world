@@ -1,3 +1,4 @@
+import { HUES, steady } from './hue';
 import type { Bitmap } from '../bitmap';
 import type { RampName } from '../palette';
 import { T, planOf, type Genome, type Plan, type Trait } from '../../sim/traits';
@@ -12,22 +13,17 @@ export const ACT_FRAMES: Record<Act, number> = { idle: 8, move: 8, eat: 6, sleep
 export const ACT_SECONDS: Record<Act, number> = { idle: 2, move: 0.9, eat: 0.9, sleep: 3.2, fight: 0.6, fear: 0.45, die: 2.2, birth: 2.4, court: 1.4 };
 export const TAU = Math.PI * 2;
 
-/** Body, underside, accent. Shadows and lights shift hue inside each ramp. */
-export const HUES: [RampName, RampName, RampName][] = [
-  ['coral', 'ochre', 'violet'], ['ember', 'ochre', 'coral'], ['haze', 'ochre', 'ember'], ['ochre', 'haze', 'ember'],
-  ['leaf', 'ochre', 'coral'], ['lagoon', 'leaf', 'ochre'], ['mint', 'ice', 'coral'], ['abyss', 'ice', 'ember'],
-  ['ice', 'haze', 'violet'], ['violet', 'ice', 'coral'], ['basalt', 'haze', 'ember'], ['stone', 'haze', 'mint'],
-];
+export { HUES } from './hue';
 /** Everything a drawing needs to know about one kind of creature. */
 export interface Look {
-  plan: Plan; id: number; g: Genome;
+  plan: Plan; id: number; root: number; g: Genome;
   body: RampName; belly: RampName; accent: RampName; tone: number;
   v: (k: Trait) => number;
   r: (k: number) => number; // steady random numbers that belong to this species
 }
 export function lookOf(g: Genome, id: number, root = id): Look {
   const [body, belly, accent] = HUES[g[T.hue]! % 12]!;
-  return { plan: planOf(g), id, g, body, belly, accent, tone: 3.1 + g[T.tone]! * 0.32, v: (k) => g[T[k]]!, r: (k) => (k < 20 ? hash2(root, k, 911) * 0.8 + hash2(id, k, 912) * 0.2 : hash2(id, k, 911)) };
+  return { plan: planOf(g), id, root, g, body, belly, accent, tone: 3.1 + g[T.tone]! * 0.32, v: (k) => g[T[k]]!, r: steady(id, root) };
 }
 /** Skin of the whole animal: countershading, its own pattern, and a little life in every patch. */
 export function hide(k: Look, o: Partial<Skin> = {}): Skin {
@@ -192,12 +188,18 @@ function snail({ s, k, act, t, w, L }: Ctx): void {
 }
 
 function worm({ s, k, act, t, w, L }: Ctx): void {
-  const v = k.v, fat = L * (0.05 + k.r(1) * 0.035), amp = L * (act === 'sleep' ? 0.05 : 0.1) * (act === 'idle' ? 0.6 : 1), rings = 6 + v('segments') * 4, n = 20, p: V[] = [];
+  // a plain thread, a ruffled leaf, a fat grub, a whip, or a hammer-headed ribbon
+  const kind = Math.floor(hash2(k.id, 62, 911) * 5), F = [1, 0.95, 2, 0.55, 0.9][kind]!, reach = [1, 0.95, 0.68, 1.1, 1][kind]!;
+  const v = k.v, fat = L * (0.05 + k.r(1) * 0.035) * F, amp = L * (act === 'sleep' ? 0.05 : 0.1) * (act === 'idle' ? 0.6 : 1) * (kind === 2 ? 0.35 : kind === 3 ? 1.25 : 1), rings = 6 + v('segments') * 4, n = 20, p: V[] = [];
   const curl = act === 'sleep' || act === 'die' ? 1.6 : 0;
-  for (let i = 0; i <= n; i++) { const q = i / n, a = q * curl * 2.6; p.push(curl ? [Math.cos(a) * L * 0.2 * (1 - q * 0.3), Math.sin(a) * L * 0.2 * (1 - q * 0.3)] : [L * (0.46 - 0.92 * q), Math.sin(w - q * 8.5) * amp * (0.35 + q * 0.8)]); }
+  for (let i = 0; i <= n; i++) { const q = i / n, a = q * curl * 2.6; p.push(curl ? [Math.cos(a) * L * 0.2 * (1 - q * 0.3), Math.sin(a) * L * 0.2 * (1 - q * 0.3)] : [L * (0.46 - 0.92 * q) * reach, Math.sin(w - q * (kind === 3 ? 12 : 8.5)) * amp * (0.35 + q * 0.8)]); }
   const skin = hide(k, { from: 0.4 }), plain = skin.paint!;
+  if (kind === 1 || kind === 4) { // a wide ruffled hem that carries it through the water
+    for (const side of [-1, 1]) { const b: V[] = [], e: V[] = []; for (let i = 0; i <= n; i++) { const a = p[i]!, q = i / n, h = fat * (kind === 1 ? 2.3 : 1.25) * Math.sin(0.25 + q * 2.7) * (1 + 0.22 * Math.sin(w * 2 - i * 1.5 + side)); b.push(a); e.push([a[0], a[1] + side * h]); } s.membrane(b, e, { ramp: side < 0 ? k.body : k.belly, base: k.tone + (side < 0 ? 0.5 : -0.3), line: 1.5, paint: (u, vv) => (vv > 0.8 ? { ramp: k.accent, add: 1 } : { add: (u * 15) % 1 < 0.3 ? -0.7 : 0.3 }) }); }
+    s.bake({ shadow: 0 });
+  }
   // bristles or little paddles on every ring
-  if (v('segments') || v('spikes') || v('fins')) for (const side of [1, -1]) {
+  if (kind !== 1 && kind !== 4 && (v('segments') || v('spikes') || v('fins'))) for (const side of [1, -1]) {
     for (let i = 2; i < n - 1; i++) { const a = p[i]!, b = p[i + 1]!, l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l, len = fat * (1.1 + v('spikes') * 0.5 + v('fins') * 0.5) * (1 - (i / n) * 0.4), sw = Math.sin(w * 2 - i * 0.9) * 0.5; s.tube([[a[0] + nx * side * fat * 0.7, a[1] + ny * side * fat * 0.7], [a[0] + (nx * side - sw * 0.5) * (fat + len) * 0.9, a[1] + ny * side * (fat + len)]], [v('fins') ? fat * 0.34 : 0.7, 0.55], { ramp: v('spikes') ? 'ice' : k.accent, base: k.tone + 0.9, line: 1.6 }); }
     s.bake({ dim: side > 0 ? 0.9 : 0, shadow: 0 });
   }
@@ -205,32 +207,43 @@ function worm({ s, k, act, t, w, L }: Ctx): void {
   s.blob(p[0]!, fat * 1.15, fat * 1.02, { ...skin, base: k.tone + 0.3 }, 0, 1);
   s.bake();
   const h = p[0]!, ga = gaze(act, t);
+  if (kind === 4) { s.tube(curve([[h[0] - fat, h[1] - L * 0.13], [h[0] + fat * 0.9, h[1]], [h[0] - fat, h[1] + L * 0.13]], 8), [fat * 0.5, fat * 0.95, fat * 0.5], { ...skin, base: k.tone + 0.5 }, 3); s.bake({ shadow: 0.4 }); }
+  if (kind === 2) for (let i = 2; i < n - 2; i += 3) { const a = p[i]!; s.blob([a[0], a[1] - fat * 0.75], fat * 0.24, fat * 0.22, { ramp: k.accent, base: k.tone + 1.3, gloss: 1 }); } s.bake({ shadow: 0.3 });
   if (v('smell') || v('arms')) for (let i = 0; i < 2 + v('arms'); i++) { const a = (i % 2 ? 1 : -1) * (0.45 + Math.floor(i / 2) * 0.4) + Math.sin(w + i) * 0.15; s.line([h[0] + fat * 0.6, h[1] + Math.sign(a) * fat * 0.5], [h[0] + fat + Math.cos(a) * L * 0.11, h[1] + Math.sin(a) * L * 0.12], k.accent, 4.6); }
   if (v('jaws')) { const o = act === 'eat' || act === 'fight' ? Math.abs(Math.sin(w)) : 0.25; for (const q of [-1, 1]) s.tube([[h[0] + fat * 0.8, h[1] + q * fat * 0.45], [h[0] + fat * 1.5, h[1] + q * fat * (0.5 + o * 0.7)], [h[0] + fat * 1.9, h[1] + q * fat * 0.16 * (1 + o * 2)]], [fat * 0.24, fat * 0.2, 0.55], { ramp: 'ochre', base: 4.4 }); s.bake({ shadow: 0 }); } else if (act === 'eat') s.line([h[0] + fat, h[1]], [h[0] + fat * 0.5, h[1]], 'abyss', 0.4);
   if (v('eyes')) s.eye([h[0] + fat * 0.3, h[1] - fat * 0.3], clamp(eyeSize(k, L), 1, fat * 0.75), iris(k), ga.look, ga.lid, k.body);
   if (v('glow')) for (let i = 3; i < n; i += 3) s.pixel(p[i]!, 'mint', 6.8, 0.4);
 }
 
+/** Six ways to be a bell: dome, saucer, lantern, box, crown, and the glass berry with its rows of combs. */
+const BELLS: { w: number; h: number; n: number; len: number; round: number; frill: number }[] = [
+  { w: 1, h: 1, n: 1, len: 1, round: 2, frill: 1 }, { w: 1.34, h: 0.52, n: 2.1, len: 0.5, round: 2.6, frill: 1.5 }, { w: 0.68, h: 1.5, n: 0.5, len: 1.25, round: 2.2, frill: 0.7 },
+  { w: 0.82, h: 1.02, n: 0, len: 1.35, round: 5, frill: 0 }, { w: 0.96, h: 1.2, n: 1.2, len: 0.62, round: 1.35, frill: 0.8 }, { w: 0.72, h: 1, n: 0, len: 1.5, round: 2, frill: 0 },
+];
 function jelly({ s, k, act, t, w, L }: Ctx): void {
-  const v = k.v, beat = act === 'move' || act === 'fear' ? Math.sin(w) : Math.sin(w) * 0.45, R0 = L * (0.3 + k.r(1) * 0.07), wide = R0 * (1 - beat * 0.15), tall = R0 * (0.72 + k.r(2) * 0.35) * (1 + beat * 0.13), top = -L * 0.16 - beat * L * 0.02;
-  const n = 5 + v('arms') * 2 + Math.round(k.r(3) * 4), len = L * (0.32 + k.r(4) * 0.3 + v('arms') * 0.04);
+  const kind = Math.floor(hash2(k.id, 61, 911) * BELLS.length), B = BELLS[kind]!;
+  const v = k.v, beat = (act === 'move' || act === 'fear' ? Math.sin(w) : Math.sin(w) * 0.45) * (kind === 5 ? 0.3 : 1), R0 = L * (0.3 + k.r(1) * 0.07), wide = R0 * B.w * (1 - beat * 0.15), tall = R0 * B.h * (0.72 + k.r(2) * 0.35) * (1 + beat * 0.13), top = -L * 0.16 - beat * L * 0.02;
+  const n = B.n ? Math.round((5 + v('arms') * 2 + k.r(3) * 4) * B.n) : kind === 3 ? 4 : 2, len = L * (0.32 + k.r(4) * 0.3 + v('arms') * 0.04) * B.len;
   for (let i = 0; i < n; i++) {
     const q = (i / (n - 1)) * 2 - 1, p: V[] = [];
     for (let j = 0; j <= 6; j++) { const u = j / 6; p.push([q * wide * (0.86 - u * 0.3) + Math.sin(w - u * 4 + i * 0.8) * L * 0.045 * u, top + tall * 0.34 * (1 - q * q * 0.5) + u * len * (0.75 + 0.25 * hash2(i, k.id, 3)) * (1 - beat * 0.1)]); }
-    s.tube(curve(p, 10), (u) => Math.max(0.55, L * 0.012 * (1 - u * 0.5)), { ramp: v('poison') ? 'coral' : k.accent, base: k.tone + (i % 2 ? 0.6 : 1.4), line: -1, paint: (u) => ({ add: v('poison') && (u * 9) % 1 > 0.6 ? 1.4 : -u * 0.6 }) });
+    s.tube(curve(p, 10), (u) => Math.max(0.55, L * (B.n ? 0.012 : 0.022) * (1 - u * 0.5)), { ramp: v('poison') ? 'coral' : k.accent, base: k.tone + (i % 2 ? 0.6 : 1.4), line: -1, paint: (u) => ({ add: v('poison') && (u * 9) % 1 > 0.6 ? 1.4 : -u * 0.6 }) });
   }
   s.bake({ shadow: 0 });
   // frilled arms under the bell
-  if (v('hunt') || v('filter')) for (const q of [-0.35, 0.05, 0.4]) { const p: V[] = []; for (let j = 0; j <= 5; j++) { const u = j / 5; p.push([q * wide * 0.7 + Math.sin(w * 1 - u * 5 + q * 4) * L * 0.035, top + tall * 0.2 + u * len * 0.68]); } s.tube(curve(p, 10), (u) => L * 0.042 * (1 - u * 0.7) * (1 + 0.35 * Math.sin(u * 26 + w)), { ramp: k.belly, base: k.tone + 0.7, line: 1.8 }); }
+  if (B.frill && (v('hunt') || v('filter'))) for (const q of [-0.35, 0.05, 0.4]) { const p: V[] = []; for (let j = 0; j <= 5; j++) { const u = j / 5; p.push([q * wide * 0.7 + Math.sin(w * 1 - u * 5 + q * 4) * L * 0.035, top + tall * 0.2 + u * len * 0.68]); } s.tube(curve(p, 10), (u) => L * 0.042 * B.frill * (1 - u * 0.7) * (1 + 0.35 * Math.sin(u * 26 + w)), { ramp: k.belly, base: k.tone + 0.7, line: 1.8 }); }
   s.bake({ shadow: 0 });
   const dome: V[] = [], rim: V[] = [], scal = 5 + Math.round(k.r(5) * 5);
-  for (let i = 0; i <= 18; i++) { const q = (i / 18) * 2 - 1; dome.push([q * wide * 1.0, top + tall * 0.42 - Math.sqrt(1 - q * q * 0.98) * tall]); rim.push([q * wide * 0.97, top + tall * (0.42 + 0.13 * (1 - q * q)) + Math.abs(Math.sin(q * scal * 1.57 + 1.57)) * L * 0.028 - beat * 1.2]); }
+  for (let i = 0; i <= 18; i++) { const q = (i / 18) * 2 - 1; dome.push([q * wide * 1.0, top + tall * 0.42 - Math.pow(1 - Math.pow(Math.abs(q), B.round) * 0.99, 1 / Math.min(B.round, 2)) * tall * (kind === 4 && Math.abs(q) < 0.25 ? 1.14 - Math.abs(q) * 0.5 : 1)]); rim.push([q * wide * 0.97, top + tall * (0.42 + (kind === 5 ? 1.15 : kind === 1 ? 0.3 : 0.13) * (kind === 5 ? Math.sqrt(1 - q * q * 0.98) : 1 - q * q)) + Math.abs(Math.sin(q * scal * 1.57 + 1.57)) * L * 0.028 - beat * 1.2]); }
   const pat = v('pattern'), seed = k.id;
   s.membrane(dome, rim, {
     ramp: k.body, base: k.tone + 0.3, line: 1.6, paint: (u, vv) => {
       const c = (u - 0.5) * 2, round = Math.sqrt(Math.max(0, 1 - c * c * 0.9));
       let add = (0.35 - c) * 1.1 + (0.55 - vv) * 1.5 + round * 0.4 + (vv > 0.9 ? 0.9 : 0) - (vv > 0.72 && vv < 0.86 ? 0.8 : 0);
       const m = Math.abs(((c / (0.25 + round * 0.75)) * 2.4 + 9) % 1 - 0.5);
+      if (kind === 5) return m < 0.13 ? { ramp: (['coral', 'ochre', 'mint', 'lagoon', 'violet'] as RampName[])[Math.floor((((vv * 2.2 - t * 2) % 1) + 1) % 1 * 5)]!, add: add + ((vv * 14 - t * 8) % 2 < 0 ? 1.4 : 0.9) } : { add: add - 0.2 };
+      if (kind === 4 && vv > 0.5 && vv < 0.58) return { add: add - 1.5 };
+      if (kind === 1 && vv < 0.9 && Math.hypot(c * 1.6, (vv - 0.35) * 2) < 0.5 && Math.hypot(c * 1.6, (vv - 0.35) * 2) > 0.28) return { ramp: k.accent, add: add + 1 };
       if (pat && m < 0.1 + pat * 0.012 && vv > 0.16) return { ramp: k.accent, add: add + 0.5 };
       if (pat > 2 && noise2(c * 5 + 9, vv * 5, seed) > 0.68) return { ramp: k.belly, add: add + 0.6 };
       if (vv > 0.3 && vv < 0.62 && Math.abs(c) < 0.5 && Math.abs(Math.sin(c * 9)) > 0.45) { add += 1.1; return { ramp: k.accent, add }; }
@@ -302,11 +315,12 @@ function bug(c: Ctx): void {
   if (many) { for (const near of [false, true]) { const n = 10 + v('legs') * 2; for (let i = 0; i < n; i++) { const x = L * 0.3 - (i / n) * L * 0.78; s.tube([[x, y + L * 0.03 - Math.sin(w - i * 0.5) * L * 0.015], [x + L * 0.02 + Math.cos(w * 2 - i * 0.9) * L * 0.02, ground - Math.max(0, Math.sin(w * 2 - i * 0.9)) * L * 0.03 - 1]], [L * 0.014, 0.6], { ramp: near ? k.accent : k.body, base: k.tone + (near ? 0.3 : -1) }); } s.bake({ shadow: 0 }); if (!near) { const m: V[] = []; for (let i = 0; i <= 16; i++) m.push([L * 0.36 - (i / 16) * L * 0.84, y - Math.sin(w - i * 0.55) * L * 0.016]); s.tube(m, (q) => L * 0.052 * (q > 0.9 ? 1 - (q - 0.9) * 6 : 1), { ...hard, paint: (u, vv, px, py) => { const a = coat(u, vv, px, py) ?? {}; return { ...a, add: (a.add ?? 0) + ((u * 15) % 1 < 0.22 ? -1.5 : (u * 15) % 1 > 0.8 ? 0.6 : 0) }; } }); s.bake(); } } } else {
     if (kind === 'wing') wing(false);
     for (let i = 2; i >= 0; i--) legAt(i, false); if (kind === 'sting') leg([chest[0] - L * 0.1, y + L * 0.03], -0.26, w + 5, false, 0.07, 0.02); s.bake({ shadow: 0 });
-    const long = kind === 'wing' ? 0.2 + (1 - slim) * 0.18 : 0.24, belly: V = [chest[0] - L * (0.06 + long * 0.62), y + (kind === 'wing' ? -L * 0.01 : -L * 0.015)], br = L * (kind === 'wing' ? 0.035 + slim * 0.06 : 0.1 + k.r(5) * 0.05);
+    const mark = Math.floor(hash2(k.id, 63, 911) * 5), long = kind === 'wing' ? 0.2 + (1 - slim) * 0.18 : [0.24, 0.36, 0.16, 0.26, 0.3][mark]!, belly: V = [chest[0] - L * (0.06 + long * 0.62), y + (kind === 'wing' ? -L * 0.01 : -L * 0.015)], br = L * (kind === 'wing' ? 0.035 + slim * 0.06 : (0.1 + k.r(5) * 0.05) * [1, 0.74, 1.3, 1, 0.9][mark]!);
     const ring = (u: number): number => ((u * 6) % 1 < 0.2 ? -1.2 : 0.1);
     s.tube([[chest[0] - L * 0.05, y], belly, [belly[0] - L * long * 0.55, belly[1] + L * 0.02 * Math.sin(w)]], (q) => br * (0.5 + 0.55 * Math.sin(0.3 + q * 2.5)), { ...hard, paint: (u, vv, px, py) => { const a = coat(u, vv, px, py) ?? {}; return { ...a, add: (a.add ?? 0) + ring(u) }; } });
     s.blob(chest, L * 0.095, L * 0.075, hard, 0, 4); s.bake();
-    if ((kind === 'beetle' && v('plates') > 1) || v('shell')) { s.blob([belly[0] + L * 0.03, belly[1] - L * 0.02], L * 0.2, br * 1.15, { ...hard, ramp: k.accent, gloss: 1.2, paint: (u, vv) => ({ add: Math.abs(vv - 0.1) < 0.05 ? -1.4 : (Math.floor(u * 7) + Math.floor(vv * 3 + 9)) % 3 === 0 && k.v('pattern') ? -0.7 : 0.2 }) }); s.bake({ shadow: 0.7 }); }
+    if ((kind === 'beetle' && v('plates') > 1) || v('shell')) { s.blob([belly[0] + L * 0.03, belly[1] - L * 0.02], L * [0.2, 0.25, 0.17, 0.2, 0.22][mark]!, br * 1.15, { ...hard, ramp: mark % 2 ? k.body : k.accent, gloss: 1.2, paint: (u, vv) => mark === 2 && Math.hypot((u * 4) % 1 - 0.5, (vv * 2 + 4) % 1 - 0.5) < 0.27 ? { ramp: k.belly, add: 0.9 } : mark === 3 && (u * 5) % 1 < 0.4 ? { ramp: k.belly, add: 0.2 } : ({ add: Math.abs(vv - 0.1) < 0.05 ? -1.4 : (Math.floor(u * 7) + Math.floor(vv * 3 + 9)) % 3 === 0 && k.v('pattern') ? -0.7 : 0.2 }) }); s.bake({ shadow: 0.7 }); }
+    if (kind === 'beetle' && mark === 4) { s.tube(curve([[hd[0], hd[1] - L * 0.03], [hd[0] + L * 0.13, hd[1] - L * 0.06], [hd[0] + L * 0.16, hd[1] - L * 0.2]], 8), [L * 0.032, 0.7], { ...hard, ramp: k.accent }); s.bake({ shadow: 0.3 }); } // a horn
     for (let i = 0; i < 4; i++) spikes([belly[0] + (i - 1.5) * L * 0.09, belly[1] - br * 0.9], 1.8 + i * 0.12); s.bake({ shadow: 0 });
     if (kind === 'sting') { const e: V = [belly[0] - L * long * 0.5, belly[1]], hit = act === 'fight' ? Math.sin(w) * L * 0.06 : 0, p = curve([e, [e[0] - L * 0.13, e[1] - L * 0.08], [e[0] - L * 0.11, e[1] - L * 0.25], [e[0] + L * 0.05 + hit, e[1] - L * 0.3]], 14); s.tube(p, (u) => L * 0.036 * (1 - u * 0.4), { ...hard, paint: (u) => ({ add: (u * 6) % 1 < 0.22 ? -1.4 : 0.1 }) }); const q = p[p.length - 1]!; s.blob(q, L * 0.036, L * 0.03, { ramp: 'coral', base: 4.5, gloss: 1 }, 0, 3); s.tube([q, [q[0] + L * 0.07, q[1] + L * 0.05]], [L * 0.016, 0.5], { ramp: 'coral', base: 3.4 }); s.bake({ shadow: 0.3 }); }
     for (let i = 2; i >= 0; i--) legAt(i, true); if (kind === 'sting') leg([chest[0] - L * 0.1, y + L * 0.03], -0.24, w + 2, true, 0.08, 0.02); s.bake({ shadow: 0.5 });

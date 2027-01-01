@@ -20,7 +20,10 @@ export interface CellGenome {
   thick: number; // 0..1 membrane thickness
   slime?: number; // 0..1 soft coat around the body
   spore?: number; // 0..1 a sleeping seed inside
+  form?: CellForm;
 }
+/** The plan of the walls. Every form is a different animal to the eye, even as a shadow. */
+export type CellForm = 'drop' | 'rod' | 'amoeba' | 'spiral' | 'star' | 'spindle' | 'bell' | 'bean';
 
 export const ANIMS = ['idle', 'move', 'eat', 'divide', 'sleep', 'fight', 'fear', 'die'] as const;
 export type CellAnim = (typeof ANIMS)[number];
@@ -231,7 +234,9 @@ export function drawCell(g: CellGenome, anim: CellAnim, frame: number, heading: 
   // body space (radii) -> pixels. Sag and sinking happen in world space, downward.
   const sink = anim === 'die' ? P.shiftV * rad : 0;
   const sv = anim === 'die' ? 0 : P.shiftV;
-  const curve = (u: number): number => P.bend * (u * u - 0.45);
+  const form = g.form ?? 'drop', points = 3 + ((g.seed >>> 3) % 4);
+  const snake = form === 'spiral' ? 0.34 + 0.08 * Math.sin(f * TAU) : 0;
+  const curve = (u: number): number => (snake && anim !== 'divide' ? snake * Math.sin(u * 3.4 + (anim === 'move' ? -f * TAU : 0.4)) : (P.bend + (form === 'bean' && anim !== 'divide' ? 0.42 : 0)) * (u * u - 0.45));
   const toPx = (u: number, v: number): [number, number] => {
     const uu = (u + P.shiftU) * rad;
     const vv = (v + sv + curve(clamp(u, -1.3, 1.6))) * rad;
@@ -242,16 +247,19 @@ export function drawCell(g: CellGenome, anim: CellAnim, frame: number, heading: 
   const lobeSdf = (l: Lobe, u: number, v: number): number => {
     const du = u - l.u;
     const dv = v - l.v;
-    const taper = 1 + g.pear * 0.42 * clamp(du / l.a, -1, 1);
+    const taper = form === 'bell' ? 0.96 + 0.52 * clamp(du / l.a, -1, 0.8) : 1 + g.pear * 0.42 * clamp(du / l.a, -1, 1);
     const x = du / l.a;
     const y = dv / (l.b * taper);
     const th = Math.atan2(y, x);
-    const w =
+    const grow = form === 'amoeba' ? 0.2 * Math.sin(3 * th + h3 + f * TAU) + 0.15 * Math.sin(5 * th + h5 - f * TAU) - 0.08 : form === 'star' ? 0.24 * Math.cos(points * th) - 0.1 : 0;
+    const w = grow +
       wob *
       (0.055 * Math.sin(2 * th + h2 + f * TAU) +
         0.03 * Math.sin(3 * th + h3 - f * TAU) +
         0.018 * Math.sin(5 * th + h5 + f * TAU * 2));
-    return (Math.hypot(x, y) - 1 - w) * Math.min(l.a, l.b * taper);
+    const ax = Math.abs(x), ay = Math.abs(y);
+    const q = form === 'rod' || form === 'spiral' ? Math.pow(ax ** 4 + ay ** 4, 0.25) : form === 'spindle' ? Math.pow(ax ** 1.25 + ay ** 1.25, 0.8) : form === 'bell' && x > 0.72 ? Math.max(Math.hypot(0.72, y), x + 0.28) : Math.hypot(x, y);
+    return (q - 1 - w) * Math.min(l.a, l.b * taper);
   };
   const sdf = (u: number, v: number): number => {
     let d = lobeSdf(P.lobes[0]!, u, v);
@@ -329,6 +337,11 @@ export function drawCell(g: CellGenome, anim: CellAnim, frame: number, heading: 
     if (grow > 0.05) tail(lead.u + lead.a * 0.93, lead.v, 1, 0, g.flagLen * 0.62 * grow, 0.2);
   }
 
+  // --- a bell wears a crown of lashes around its mouth and stands on a thin stalk
+  if (form === 'bell' && anim !== 'divide' && P.rupture < 0.4) {
+    for (let i = 0; i < 9; i++) { const q = i / 8 - 0.5, beat = Math.sin(f * TAU * 2 - i * 0.9) * 0.16, v0 = q * 2.5 * lead.b * (P.spikes < 0.6 ? 0.4 : 1); drawLine([toPx(lead.a * 0.6, v0), toPx(lead.a * 0.72 + 0.42, v0 * 1.16 + beat)], hero ? 0.8 : 0.55, 0.5, accent, 5.6 + P.dim, 4 + P.dim); }
+    const stalk: [number, number][] = []; for (let i = 0; i <= 12; i++) stalk.push(toPx(-lead.a * 0.85 - i * 0.1, Math.sin(i * 0.9 + f * TAU) * 0.1 * (i / 12))); drawLine(stalk, hero ? 1.5 : 0.8, hero ? 1 : 0.55, body, 5 + P.dim, 2.4 + P.dim);
+  }
   // --- pili: short hairs that lean with the motion
   if (!tiny) {
     for (let i = 0; i < g.pili; i++) {
