@@ -1,6 +1,6 @@
-import { BAYER4, Bitmap, clamp, lerp, smooth } from './bitmap';
+import { BAYER4, Bitmap, clamp, lerp, smooth, span } from './bitmap';
 import { R } from './palette';
-import { HERO_ZOOM, PORE_H, PORE_VIEW, PORE_W, nearTo, paintHero, paintPore, pn, poreSolid } from './pore';
+import { Clear, HERO_ZOOM, PORE_H, PORE_VIEW, PORE_W, nearTo, paintHero, paintPore, pn, poreSolid } from './pore';
 import { Relief, stoneGrain } from './relief';
 import { MAT, farPaint, floorLumps, loopFbm, paintVentField, plant, rootTuft, type Env, type PaintedScene, type SceneLayer, type Tuft } from './vent-field';
 import { Rng, fbm2, hash2, noise2 } from '../sim/rng';
@@ -9,7 +9,7 @@ export type { Env } from './vent-field';
 /**
  * Environments 2 and 3.
  * shoal: sunlit sand under moving light. Close up, every grain is a boulder of glass or stone.
- * deep:  cold pillows of old lava under falling mud. Close up, a card house of clay plates in the dark.
+ * deep:  the pillars and arches of a drained lava lake, cold pillows, falling mud. Close up, clay built like a honeycomb of crumpled sheets.
  */
 
 // ---------------------------------------------------------------- close views
@@ -44,6 +44,54 @@ function bookOf(env: Env, i: number, seed: number): { list: (Stone | null)[]; co
   }
   return { list, cols, cw };
 }
+/**
+ * Clay that settled in still water: thin crumpled sheets standing edge to edge, a honeycomb with half its walls missing.
+ * d: distance to the nearest sheet measured from its surface (negative inside), t: -1..1 across it, nx ny: the way it faces.
+ */
+interface Sheet { d: number; t: number; nx: number; ny: number; id: number; s: number; half: number; clear: number }
+const SHEET: Sheet = { clear: 0, d: 0, t: 0, nx: 0, ny: 0, id: 0, s: 0, half: 0 };
+const PX = new Float64Array(25), PY = new Float64Array(25), PK = new Int32Array(25);
+const TALL = 1.28; // rooms are wider than they are high
+function sheetAt(i: number, seed0: number, wx: number, wy: number): Sheet {
+  const cell = DEEP[i]!.cell, cols = Math.max(3, Math.round(PORE_W / cell)), cw = PORE_W / cols, seed = seed0 + i * 100;
+  // sheets are never straight: they sway widely and crumple finely
+  const X = wx + (pn(wx, wy, cw * 0.62, seed + 1) - 0.5) * cw * 0.62 + (pn(wx, wy, cw * 0.14, seed + 2) - 0.5) * cw * 0.11;
+  const Y = (wy + (pn(wx + 77, wy, cw * 0.62, seed + 3) - 0.5) * cw * 0.5 + (pn(wx, wy + 99, cw * 0.14, seed + 4) - 0.5) * cw * 0.1) * TALL;
+  const ci = Math.floor(X / cw), cj = Math.floor(Y / cw);
+  let bx = 0, by = 0, bk = 0, best = 1e9;
+  let m = 0;
+  for (let j = cj - 2; j <= cj + 2; j++) for (let c = ci - 2; c <= ci + 2; c++) {
+    const w = ((c % cols) + cols) % cols, x = (c + 0.5 + (hash2(w, j + 60, seed + 5) - 0.5) * 0.86) * cw, y = (j + 0.5 + (hash2(w, j + 60, seed + 6) - 0.5) * 0.86) * cw, k = w + (j + 60) * 64;
+    const q = (x - X) * (x - X) + (y - Y) * (y - Y);
+    PX[m] = x; PY[m] = y; PK[m++] = k;
+    if (q < best) { best = q; bx = x; by = y; bk = k; }
+  }
+  SHEET.d = SHEET.clear = 1e9;
+  for (let n = 0; n < m; n++) {
+    const k = PK[n]!;
+    if (k === bk) continue;
+    let ax = PX[n]! - bx, ay = PY[n]! - by;
+    const l = span(ax, ay); ax /= l; ay /= l;
+    const mx = X - (PX[n]! + bx) / 2, my = Y - (PY[n]! + by) / 2;
+    const off = -(mx * ax + my * ay); // distance to the middle of the sheet, never negative
+    if (off > SHEET.d + cw * 0.08) continue;
+    const lo = Math.min(k, bk), hi = Math.max(k, bk), sign = k > bk ? 1 : -1, h = hash2(lo, hi, seed + 7);
+    SHEET.clear = Math.min(SHEET.clear, off - (h < 0.3 ? 0 : cw * 0.074)); // missing and torn sheets count too: beyond them other rooms begin
+    if (h < 0.3) continue;
+    const s = (mx * -ay + my * ax) * sign;
+    let half = cw * (0.023 + 0.034 * hash2(lo, hi, seed + 8)) * (0.72 + 0.56 * pn(wx, wy, cw * 0.22, seed + 9));
+    if (h < 0.56) { // torn: it stands from one side only and thins out
+      const left = (h < 0.43 ? s : -s) + cw * (0.1 + (pn(wx, wy, cw * 0.1, seed + 10) - 0.5) * 0.2);
+      if (left <= 0) continue;
+      half *= smooth(0, cw * 0.28, left);
+    }
+    const d = off - half;
+    if (d < SHEET.d) { SHEET.d = d; SHEET.t = clamp(off / Math.max(0.01, half), 0, 1) * sign; SHEET.nx = -ax; SHEET.ny = -ay * TALL; SHEET.id = lo * 31 + hi; SHEET.s = s; SHEET.half = half; }
+  }
+  const q = span(SHEET.nx, SHEET.ny) || 1;
+  SHEET.nx /= q; SHEET.ny /= q;
+  return SHEET;
+}
 function makeStone(env: Env, s: Style, seed: number, c: number, j: number, cw: number): Stone | null {
   const h = (k: number): number => hash2(c * 7 + k * 131, j + 40, seed);
   const x = (c + 0.5 + (h(1) - 0.5) * 0.7 + (j & 1 ? 0.25 : -0.25)) * cw, y = (j + 0.5 + (h(2) - 0.5) * 0.7) * cw;
@@ -60,7 +108,7 @@ function makeStone(env: Env, s: Style, seed: number, c: number, j: number, cw: n
   for (let k = 0; k < SIDES; k++) {
     const a = ((k + (h(10 + k) - 0.5) * 0.62) / SIDES) * Math.PI * 2;
     // distance of this side: an ellipse, chipped at random
-    const d = Math.hypot(Math.cos(a), Math.sin(a) * flat) * (0.84 + 0.3 * h(30 + k)) * r;
+    const d = span(Math.cos(a), Math.sin(a) * flat) * (0.84 + 0.3 * h(30 + k)) * r;
     const ca = Math.cos(a + turn), sa = Math.sin(a + turn);
     n.set([ca, sa, d], k * 3);
     reach = Math.max(reach, d * 1.32);
@@ -103,6 +151,7 @@ function stoneAt(book: ReturnType<typeof bookOf>, x: number, y: number): Hit {
 }
 export function placeSolid(env: Env, seed: number, x: number, y: number): boolean {
   if (env === 'vent') return poreSolid(seed, x, y);
+  if (env === 'deep') return sheetAt(2, seed, x, y).d < 7;
   const h = stoneAt(bookOf(env, 2, seed), ((x % PORE_W) + PORE_W) % PORE_W, y);
   return !!h.stone || h.near < 7;
 }
@@ -114,7 +163,78 @@ const SANDS = [
 ] as const;
 const CLAYS = [[R.basalt, 2.9, 0], [R.abyss, 3.1, 0], [R.violet, 2.5, 0], [R.stone, 2.8, 0], [R.basalt, 2.4, 0]] as const;
 
+const CLAY_RAMPS = [R.stone, R.basalt, R.violet, R.stone, R.basalt, R.violet, R.abyss] as const;
+/** Sheets with a lit rim, and behind each rim its face, hanging away into the dark like a curtain. */
+function paintClay(seed0: number, i: number, w: number, h: number, ox: number, oy: number, k: number, alive: number, tufts: Tuft[]): Bitmap {
+  const s = DEEP[i]!, seed = seed0 + i * 100, b = new Bitmap(w, h), px = 1 / k, wrap = k === 1;
+  const drop = Math.round(s.cell * 0.34 * k), slide = 0.42, pad = drop + 2;
+  // how far below a rim this pixel lies, and which sheet it belongs to
+  let hang = new Int16Array(w).fill(999), from = new Int32Array(w), face = new Float32Array(w);
+  const roots: { x: number; y: number; a: number }[] = [];
+  const free = new Clear(w, 5 / k, -pad);
+  for (let y = -pad; y < h; y++) {
+    const shift = Math.floor(y * slide) - Math.floor((y - 1) * slide);
+    const nextHang = new Int16Array(w).fill(999), nextFrom = new Int32Array(w), nextFace = new Float32Array(w);
+    for (let x = 0; x < w; x++) {
+      const wx = ox + x * px, wy = oy + y * px, by = BAYER4[(y & 3) * 4 + (x & 3)]!;
+      const open = free.at(x, y), q = open ? SHEET : sheetAt(i, seed0, wx, wy);
+      if (!open && q.clear > 0) free.mark(x, y, q.clear);
+      const lit = q.nx * LX + q.ny * LY;
+      if (!open && q.d <= 0 && q.half > px * 0.45) {
+        nextHang[x] = 0; nextFrom[x] = q.id; nextFace[x] = Math.abs(q.ny);
+        if (y < 0) continue;
+        let ramp: number = CLAY_RAMPS[Math.floor(hash2(q.id, 3, seed) * CLAY_RAMPS.length)]!;
+        // laid down one skin at a time: bands run along the sheet and split at its worn places
+        const wear = pn(wx, wy, 11, seed + 12), band = Math.sin((1 - Math.abs(q.t)) * q.half * 2.1 + wear * 4 + q.id);
+        let v = 2.9 + lit * 1.5 * Math.abs(q.t) + (wear - 0.5) * 1.5 + (band > 0.5 ? 0.6 : band < -0.6 ? -0.9 : 0), up = clamp(-q.ny, 0, 1) * 0.8;
+        if (-q.d < px * 1.1) { v = lit > 0.1 ? 5 + lit * 0.9 : Math.max(0.8, 1.7 + lit); if (lit > 0.1 && ramp === R.basalt) ramp = R.stone; }
+        else if (lit < -0.2 && by < 0.5) ramp = R.violet;
+        // life sits on what faces up, in patches
+        const where = pn(wx, wy, 52, seed + 45);
+        if (alive > 0 && !s.haze && q.ny < 0.1 && where > 0.98 - alive * 0.5 && -q.d < 2 + 3.5 * pn(wx, wy, 13, seed + 44)) {
+          const grit = (hash2(x, y, seed + 18) - 0.5) * 0.16, warm = pn(wx, wy, 110, seed + 46) + grit * 0.5 > 0.5;
+          ramp = warm ? R.ochre : pn(wx, wy, 70, seed + 47) + grit > 0.5 ? R.mint : R.coral;
+          v = 2.5 + clamp(lit, -0.4, 1) * 2 + (pn(wx, wy, 2.6, seed) > 0.62 ? 1.1 : 0) + (k > 1 && pn(wx, wy, 1.2, seed + 19) > 0.64 ? -1.2 : 0) + (-q.d < px * 1.1 ? 0.9 : 0);
+          if (-q.d < px * 1.1 && hash2(x, y, seed + 13) > 0.7) roots.push({ x: wx, y: wy, a: Math.atan2(q.ny, q.nx) });
+        }
+        if (s.haze) {
+          const rim = -q.d < px * 1.1 && lit > 0.1;
+          ramp = R.abyss; v = (s.haze > 0.8 ? 1.9 : 2.5) + (rim ? 0.9 : 0) + (v - 3) * 0.16;
+          if (alive > 0.2 && rim && where > 0.6 && pn(wx, wy, 3, seed + 49) > 0.55) { ramp = pn(wx, wy, 90, seed + 50) > 0.5 ? R.lagoon : R.violet; v = 4.3; }
+          up *= 0.5;
+        }
+        b.set(x, y, ramp, clamp(v, 0, 7), 0, up);
+        continue;
+      }
+      const sx = wrap ? (x - shift + w) % w : x - shift;
+      if (sx < 0 || sx >= w) continue;
+      const deep = hang[sx]! + 1, id = from[sx]!, flat = face[sx]!;
+      if (deep > drop) continue;
+      nextHang[x] = deep; nextFrom[x] = id; nextFace[x] = flat;
+      if (y < 0) continue;
+      // the curtain: folds follow the slant, its hem is torn, and it lets the dark through as it goes
+      const along = (x - y * slide) * px, far = deep / drop, hem = 0.42 + 0.58 * pn(along, id % 97, 17, seed + 14) - (pn(wx, wy, 8, seed + 15) > 0.8 ? 0.25 : 0);
+      if (far > hem) continue;
+      if (far > hem - 0.3 && by > (hem - far) / 0.3) continue;
+      const fold = Math.sin(along * 0.55 + pn(along, wy * 0.35, 12, seed + 16) * 5);
+      let v = lerp(2.5, 0.9, far / hem) + fold * 0.4 - (deep * px < 2.2 ? 1.1 : 0) + flat * 0.25;
+      let ramp: number = by < 0.55 ? R.violet : R.abyss;
+      if (s.haze) { ramp = R.abyss; v = (s.haze > 0.8 ? 1.5 : 1.8) + fold * 0.14 - far * 0.35; }
+      b.set(x, y, ramp, clamp(v, 0, 7), 0, 0);
+    }
+    hang = nextHang; from = nextFrom; face = nextFace;
+  }
+  if (!s.haze && alive > 0) {
+    const rng = Rng.from('clay' + seed0), step = Math.max(1, Math.floor(roots.length / (150 * alive * (k > 1 ? 0.5 : 1))));
+    for (let n = rng.int(0, step); n < roots.length; n += step) {
+      const q = roots[Math.min(roots.length - 1, n + rng.int(0, step))]!, warm = pn(q.x, q.y, 110, seed + 46) > 0.5;
+      rootTuft(tufts, (q.x - ox) * k, (q.y - oy) * k, q.a, warm ? 2 : 3, k > 1 ? rng.int(3, 4) : rng.int(2, 3), k > 1 ? 17 : 11);
+    }
+  }
+  return b;
+}
 function paintStones(env: Env, seed0: number, i: number, w: number, h: number, ox: number, oy: number, k: number, alive: number, tufts: Tuft[] = []): Bitmap {
+  if (env === 'deep') return paintClay(seed0, i, w, h, ox, oy, k, alive, tufts);
   const s = styles(env)[i]!;
   const book = bookOf(env, i, seed0);
   const seed = seed0 + i * 100;
@@ -172,7 +292,7 @@ function paintStones(env: Env, seed0: number, i: number, w: number, h: number, o
           v += band > 0.55 ? 0.6 : band < -0.72 ? -0.7 : 0;
         }
         // light gathers inside clear grains, low on the side away from the sun
-        if (front && glass) { const q = Math.hypot(hit.dx + LX * st.r * 0.3, hit.dy + LY * st.r * 0.26) / st.r; if (q < 0.3) v += (0.3 - q) * 7; }
+        if (front && glass) { const q = span(hit.dx + LX * st.r * 0.3, hit.dy + LY * st.r * 0.26) / st.r; if (q < 0.3) v += (0.3 - q) * 7; }
       }
       if (!sand && !s.haze && !front && lit < -0.2 && by < 0.5) ramp = R.violet; // cold glow of the dark under each plate
       // what lives here coats the upper faces
@@ -295,7 +415,7 @@ function boulders(rel: Relief, rng: Rng, n: number, y0: number, y1: number, r0: 
 }
 /** One six-sided column between two points, seen from a little above: two or three faces, joints, a worn lid. */
 function prism(rel: Relief, x0: number, y0: number, x1: number, y1: number, size: number, z: number, id: number, bow: number, slant: number, lying = false): void {
-  const len = Math.hypot(x1 - x0, y1 - y0), ax = (x1 - x0) / len, ay = (y1 - y0) / len, half = size / 2, cap = size * 0.3;
+  const len = span(x1 - x0, y1 - y0), ax = (x1 - x0) / len, ay = (y1 - y0) / len, half = size / 2, cap = size * 0.3;
   const turn = (hash2(id, 1, 5) - 0.5) * 0.5, a = -0.45 + turn, b = 0.45 + turn, drum = size * (1.1 + hash2(id, 3, 5) * 1.5), phase = hash2(id, 2, 5) * 40;
   const pad = half + cap + Math.abs(bow) + Math.abs(slant) * half + 2;
   for (let y = Math.max(0, Math.floor(Math.min(y0, y1) - pad)); y <= Math.min(rel.h - 1, Math.max(y0, y1) + pad); y++)
@@ -417,6 +537,59 @@ function pillows(rel: Relief, rng: Rng, x0: number, base: number, width: number,
     for (let k = 0; k < long; k++) rel.lump(x0 + x + k * s * 0.62 * Math.sign(q || 1), base - t * height + k * s * 0.5, s * (1.12 - k * 0.08), s * (0.84 - k * 0.05), z + k * 2.5, s * 0.95, MAT.rock, 0.16, id + k, tone);
   }
 }
+/** A pillar left standing when a lake of lava drained away: every level the lake rested at is a glassy ledge. */
+function pillar(rel: Relief, rng: Rng, x0: number, base: number, tall: number, r: number, z0: number, torn: number): { x: number; y: number; r: number } {
+  const id = rng.int(1, 1e6), lean = rng.range(-0.1, 0.1), step = r * rng.range(0.3, 0.46), waist = rng.range(0.35, 0.65), tone = rng.range(-0.3, 0.3);
+  const wide = (q: number): number => r * (0.62 + (q < waist ? 0.85 : torn ? 0.1 : 0.16) * Math.pow(Math.abs(q - waist) / Math.max(waist, 1 - waist), 2) + (noise2((q * tall) / (r * 1.7), 3, id) - 0.5) * 0.7);
+  for (let y = Math.max(0, Math.floor(base - tall)); y < Math.min(rel.h, base + r * 0.5); y++) {
+    const q = (base - y) / tall, x = x0 + lean * (base - y) + (noise2((q * tall) / (r * 2.6), 8, id) - 0.5) * r * 1.1, w = wide(clamp(q, 0, 1));
+    for (let px = Math.floor(x - w * 1.35); px <= x + w * 1.35; px++) {
+      if (y < base - tall + noise2(px * 0.11, 5, id) * (torn || r * 0.35)) continue;
+      const u0 = (px + 0.5 - x) / w, round = Math.sqrt(Math.max(0, 1 - Math.min(1, u0 * u0)));
+      // ledges sag a little towards us, and some have broken off
+      const up = base - y + round * r * 0.24 + (noise2(px * 0.16, y * 0.02, id + 2) - 0.5) * step * 0.9 + (noise2(px * 0.03, y * 0.03, id + 7) - 0.5) * step * 2;
+      const lv = up / step + noise2(up / (step * 2.3), 4, id) * 2.4, n = Math.floor(lv), f = lv - n, whole = noise2(u0 * 2.2 + n * 7.3, n, id + 4) > 0.3;
+      const out = whole ? 0.2 * smooth(0.1, 0.72, f) * (f > 0.86 ? 1 - (f - 0.86) * 4 : 1) * (0.5 + hash2(n, id, 5)) : 0.02;
+      const u = u0 / (1 + out);
+      if (Math.abs(u) > 1) continue;
+      const z = z0 + w * 0.95 * Math.sqrt(1 - u * u) * (1 + out) + out * w * 0.9, i = rel.idx(px, y);
+      if (z < rel.z[i]!) continue;
+      rel.z[i] = z; rel.mat[i] = MAT.crust; rel.glowCut[i] = 0;
+      rel.tone[i] = tone + (whole && f > 0.62 && f < 0.9 ? 0.8 : 0) + (hash2(n, id, 9) - 0.5) * 0.3;
+    }
+  }
+  return { x: x0 + lean * tall + (noise2(tall / (r * 2.6), 8, id) - 0.5) * r * 1.1, y: base - tall, r: wide(1) };
+}
+/** What is left of the lake's frozen roof between pillars: a sagging slab with drips under it. */
+function roof(rel: Relief, rng: Rng, xa: number, ya: number, xb: number, yb: number, thick: number, z0: number, whole: boolean): void {
+  const id = rng.int(1, 1e6), len = xb - xa, broke = !whole && rng.chance(0.6) ? rng.range(0.35, 0.7) : 2, out = thick * 1.6;
+  for (let x = Math.floor(xa - out); x <= xb + out; x++) {
+    const q = clamp((x - xa) / len, 0, 1), edge = smooth(0, out, Math.min(x - xa + out, xb + out - x));
+    if (Math.abs(q - broke) < 0.09 + noise2(x * 0.2, 1, id) * 0.05) continue;
+    const arch = Math.sin(q * Math.PI), top = lerp(ya, yb, q) - thick * 0.4 * edge - arch * thick * 0.5 + (noise2(x * 0.06, 2, id) - 0.5) * thick * 0.6;
+    const drip = Math.pow(noise2(x * 0.24, 4, id), 3) * thick * 1.7;
+    const low = lerp(ya, yb, q) + thick * (0.45 + 0.55 * Math.pow(Math.abs(q * 2 - 1), 3)) * edge - arch * thick * 0.15 + drip * edge;
+    for (let y = Math.max(0, Math.floor(top)); y < Math.min(rel.h, low); y++) {
+      const t = (y - top) / (low - top), i = rel.idx(x, y), z = z0 + Math.sin(Math.min(1, t * 1.15 + 0.12) * Math.PI) * thick * 0.55 + (noise2(x * 0.1, y * 0.2, id + 3) - 0.5) * 3;
+      if (z < rel.z[i]!) continue;
+      rel.z[i] = z; rel.mat[i] = MAT.crust; rel.glowCut[i] = 0; rel.tone[i] = t < 0.25 ? 0.4 : (Math.sin(y * 0.9 + noise2(x * 0.05, y * 0.1, id) * 5) > 0.5 ? 0.3 : -0.15);
+    }
+  }
+}
+/** A stand of pillars, tallest in the middle, with what remains of the roof on some of them. */
+function ruins(rel: Relief, rng: Rng, x0: number, base: number, width: number, height: number, r: number, z0: number): void {
+  const n = Math.max(2, Math.round(width / (r * 3.1))), tops: { x: number; y: number; r: number; whole: boolean }[] = [], level = rng.range(0.78, 0.95), arch = rng.int(0, n - 2);
+  for (let i = 0; i < n; i++) {
+    const q = (i / (n - 1)) * 2 - 1, whole = i === arch || i === arch + 1 || (Math.abs(q) < 0.8 && rng.chance(0.4));
+    const x = x0 + (q * width) / 2 + rng.range(-0.6, 0.6) * r, tall = height * (whole ? level * rng.range(0.97, 1.04) : rng.range(0.16, 0.7)), y = base + rng.range(-4, 8), z = z0 + rng.range(0, 10), thick = r * rng.range(0.7, 1.3);
+    // nearly every pillar is two or three that froze into each other
+    for (let j = rng.int(0, 2); j > 0; j--) pillar(rel, rng, x + rng.range(-1.1, 1.1) * thick, y + rng.range(0, 6), tall * rng.range(0.2, 0.85), thick * rng.range(0.5, 0.95), z + rng.range(-4, 8), thick * 1.3);
+    tops.push({ ...pillar(rel, rng, x, y, tall, thick, z, whole ? 0 : thick * 1.6), whole });
+  }
+  for (let i = 1; i < n; i++) { const a = tops[i - 1]!, b = tops[i]!; if (a.whole && b.whole) roof(rel, rng, a.x, a.y, b.x, b.y, r * rng.range(0.75, 1.05), z0 + 14, i - 1 === arch); }
+  for (const t of tops) if (rng.chance(0.6)) pillows(rel, rng, t.x, base + 8, r * rng.range(2.5, 5), r * rng.range(0.6, 1.6), r * 0.6);
+  for (let k = 0; k < n * 2; k++) { const s = r * rng.range(0.25, 0.6); rel.lump(x0 + rng.range(-0.62, 0.62) * width, base + rng.range(0, 14), s * 1.3, s * 0.8, z0 + 16, s * 0.7, MAT.crust, 0.35, rng.int(1, 9999), rng.range(-0.3, 0.3)); }
+}
 function paintDeep(seed: number, alive: number): PaintedScene {
   const rng = Rng.from('deep' + seed);
   const layers: SceneLayer[] = [];
@@ -424,18 +597,20 @@ function paintDeep(seed: number, alive: number): PaintedScene {
   const sizes: [number, number, number, number, number][] = [[512, 520, 0.35, 0.8, 9], [640, 600, 0.62, 0.45, 15]];
   sizes.forEach(([w, h, parallax, depth, size], i) => {
     const rel = new Relief(w, h);
-    // an old fault: a cliff of stacked lava that loses itself in the dark above
-    const cliff = rng.range(0.1, 0.9) * w, tall = i ? 330 : 400;
-    for (let step = 0, y = h - 84; step < 9; step++) { const k = step / 9; pillows(rel, rng, cliff + rng.range(-16, 16) * (1 + k), y, (i ? 210 : 180) * (1 - k * 0.72), 64, size * 1.05); y -= tall / 9; }
-    for (let x = rng.range(20, 110); x < w - 20; x += rng.range(120, 240)) pillows(rel, rng, x, h - 84, rng.range(70, 190), rng.range(30, i ? 150 : 190), size);
+    const stand = rng.range(0.1, 0.9) * w;
+    ruins(rel, rng, stand, h - 84, i ? 250 : 190, i ? 300 : 330, i ? 21 : 13, 20);
+    ruins(rel, rng, stand + w * rng.range(0.4, 0.6), h - 84, i ? 150 : 130, rng.range(90, 190), i ? 17 : 11, 14);
+    for (let x = rng.range(20, 110); x < w - 20; x += rng.range(120, 240)) pillows(rel, rng, x, h - 84, rng.range(90, 210), rng.range(24, 66), size);
     floorLumps(rel, rng, h - 96, h, 22, 32, 0, MAT.floor);
     const mud = (x: number, y: number, u: number): boolean => u > 0.3 && loopFbm(x, y, 0.05, 0.07, seed + 3, 2, w) > 0.42;
     layers.push({ w, h, parallax, depth, pixels: rel.shade((x, y, _m, l, u, c) => [R.abyss, c > 0.3 ? 0.6 : (i ? 1.35 : 1.25) + clamp(l, -0.2, 1) * (i ? 1.75 : 0.95) + (mud(x, y, u) ? 0.55 : 0)], []).pack(), vents: [] });
   });
   {
     const rel = new Relief(W, H);
-    const n = 3;
-    for (let i = 0; i < n; i++) pillows(rel, rng, ((i + rng.range(0.25, 0.75)) / n) * W, H - 96 + rng.range(-8, 20), i === 0 ? rng.range(280, 340) : rng.range(170, 260), i === 0 ? rng.range(240, 320) : rng.range(60, 150), rng.range(19, 25));
+    const stand = rng.range(0, W);
+    ruins(rel, rng, stand, H - 112, 300, rng.range(270, 340), 31, 20);
+    ruins(rel, rng, stand + W * rng.range(0.42, 0.58), H - 104, 150, rng.range(90, 160), 24, 20);
+    for (let i = 0; i < 3; i++) pillows(rel, rng, stand + W * (0.28 + i * 0.22) + rng.range(-40, 40), H - 96 + rng.range(-8, 20), rng.range(190, 290), rng.range(44, 92), rng.range(19, 25));
     sandFloor(rel, H - 150, seed + 51, 0.42);
     for (let i = 0; i < 9; i++) pillows(rel, rng, rng.range(0, W), H - rng.range(14, 90), rng.range(34, 90), rng.range(8, 26), rng.range(12, 22));
     for (let i = 0; i < 90; i++) { // metal stones that take a million years to grow a finger's width
@@ -444,13 +619,17 @@ function paintDeep(seed: number, alive: number): PaintedScene {
     }
     // a lake under the sea: brine too heavy to mix, with a shore of its own
     const lake = { x: rng.range(0, W), y: H - 84, rx: rng.range(105, 135), ry: 21 };
-    const shore = (x: number, y: number): number => { let dx = x - lake.x; dx -= Math.round(dx / W) * W; return Math.hypot(dx / lake.rx, (y - lake.y) / lake.ry) + (loopFbm(x, y * 2, 0.03, 0.03, seed + 61, 2, W) - 0.5) * 0.6; };
+    const shore = (x: number, y: number): number => { let dx = x - lake.x; dx -= Math.round(dx / W) * W; return span(dx / lake.rx, (y - lake.y) / lake.ry) + (loopFbm(x, y * 2, 0.03, 0.03, seed + 61, 2, W) - 0.5) * 0.6; };
     const mats = Array.from({ length: Math.round(alive * 9) }, (_, i) => ({ x: ((i + rng.range(0.15, 0.85)) / (alive * 9)) * W, y: H - rng.range(26, 138), r: rng.range(13, 40), ramp: i % 3 ? R.ochre : R.violet, rim: i % 3 ? R.ember : R.coral }));
     glows.push(...mats.filter((q) => q.r > 22).map((q) => ({ x: q.x, y: q.y, r: 3.5, power: 0.55 * alive, kind: 'shimmer' as const })));
     const b = rel.shade((x, y, m, l, u, c, t) => {
       const by = BAYER4[(y & 3) * 4 + (x & 3)]!;
       let ramp: number = R.basalt;
       let s = 1.5 + l * 3.4 + t * 0.4;
+      if (m === MAT.crust) { // ledges of lava glass: the lips shine, the hollows under them stay black
+        s = 1.2 + l * 3.1 + t * 1.1 + stoneGrain(x, y, seed) * 0.45;
+        if (t > 0.45 && l > 0.5) { ramp = l > 0.78 ? R.ice : R.stone; s = l > 0.78 ? 3.6 + l : 3.2 + l; } else if (l > 0.4 && (l - 0.4) * 2 > by) ramp = R.abyss;
+      }
       if (m === MAT.rock) { // glass skin: dark, wet, with fine polygonal cracks
         const crack = Math.abs(fbm2(x * 0.16, y * 0.16, seed + 4, 2) - 0.5);
         if (crack < 0.017) s -= 1.4;
@@ -458,7 +637,7 @@ function paintDeep(seed: number, alive: number): PaintedScene {
         if (l > 0.8 && crack > 0.03) { ramp = R.ice; s = l > 0.88 ? 4.6 : 3; } else if (l > 0.42 && (l - 0.42) * 2.6 > by) { ramp = R.abyss; s += 0.5; }
       }
       // pale mud settles on everything that faces up
-      const mud = clamp(u, 0, 0.8) + loopFbm(x, y, 0.04, 0.06, seed + 6, 3, W) * 0.6 + (m === MAT.sand ? 9 : -0.3);
+      const mud = clamp(u, 0, 0.8) + loopFbm(x, y, 0.04, 0.06, seed + 6, 3, W) * 0.6 + (m === MAT.sand ? 9 : m === MAT.crust ? -0.42 : -0.3);
       if (mud > 0.74) {
         const soft = loopFbm(x, y * 2.2, 0.014, 0.02, seed + 17, 2, W) - 0.5; // slow dunes of ooze
         ramp = m === MAT.sand && l + soft * 0.9 < 0.44 && by < 0.6 ? R.violet : R.stone;
@@ -470,7 +649,7 @@ if (m === MAT.sand && noise2(x * 0.5, y * 0.5, seed + 23) > 0.9) s += 0.8; // pa
       for (const q of mats) {
         let dx = x - q.x;
         dx -= Math.round(dx / W) * W;
-        const d = Math.hypot(dx, (y - q.y) * (m === MAT.sand ? 2.3 : 1.2)) / q.r + (fbm2(x * 0.07, y * 0.1, seed + q.r, 3) - 0.5) * 1.15;
+        const d = span(dx, (y - q.y) * (m === MAT.sand ? 2.3 : 1.2)) / q.r + (fbm2(x * 0.07, y * 0.1, seed + q.r, 3) - 0.5) * 1.15;
         if (d > 1.25 || c > 0.35) continue;
         // thick in the middle, and only scattered tufts where it still grows outward
         const tuft = noise2(x * 0.42, y * 0.62, seed + 41), thick = 1.25 - d;

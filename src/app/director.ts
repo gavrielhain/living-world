@@ -19,7 +19,7 @@ import type { ViewState } from './save';
 
 /** Zoom levels: 0 globe, 1-2 map, 3 vent garden, 4 inside the rock, 5 one cell. */
 export const LEVELS = ['כוכב הלכת', 'מפת העולם', 'ממעוף ציפור', 'גן הארובות', 'בתוך הסלע', 'תא אחד'];
-const CLOSE: Record<Env, [string, string]> = { vent: ['גן הארובות', 'בתוך הסלע'], shoal: ['החול המואר', 'בין הגרגרים'], deep: ['מישור החושך', 'בין שכבות הבוץ'] };
+const CLOSE: Record<Env, [string, string]> = { vent: ['גן הארובות', 'בתוך הסלע'], shoal: ['החול המואר', 'בין הגרגרים'], deep: ['מישור החושך', 'בין יריעות החימר'] };
 /** A place in the sea that can be entered. */
 export interface Spot { cell: number; env: Env; lat: number; lon: number; vent: number; dim: number }
 const CELL_R = 15;

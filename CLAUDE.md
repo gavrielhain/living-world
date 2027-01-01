@@ -7,8 +7,8 @@ Download page: https://github.com/gavrielhain/living-world/releases/tag/latest
 The APK itself: https://github.com/gavrielhain/living-world/releases/latest/download/LivingWorld.apk
 
 ## Exact next step
-1. The APK is published (2027-01-01, app 0.3.0.15) and stage 1 is reported. Waiting for the owner to install it on the A35.
-2. When the owner says it is installed: publish a second world version (new entry in `RELEASES`) and ask them to confirm that it arrived inside the app with the world intact. Only then is stage 0 done.
+1. The APK is published (0.3.0.15). World version 0.3.1 followed it (2027-01-01): a polish round of stage 1, graphics, interface and writing, no native change. It is the "second version" that must arrive inside the installed app.
+2. Ask the owner: is the app installed, did the update to 0.3.1 arrive inside it, and is the world intact? Only then is stage 0 done.
 3. Ask how smooth it is on the phone, and whether the art style is approved.
 4. Do not start stage 2 until they write "המשך".
 
@@ -55,8 +55,9 @@ The APK itself: https://github.com/gavrielhain/living-world/releases/latest/down
 - `.github/workflows/publish.yml` tests, builds the APK and the world package, tests them on a virtual phone, and on `main` publishes them to the release "latest". Never rename or recreate it: its run number is the versionCode
 
 - `src/sim/genes.ts` the genome; `life.ts` every strain as numbers; `crew.ts` the cells of the watched place; `report.ts` facts for the story and the cards
-- `src/text/grammar.ts` Hebrew grammar; `names.ts`; `src/text/story/` the storyteller (facts come from `report.ts`, memory is in the save)
-- `src/app/narrator.ts` chooses what to tell; `life-ui.ts` cards of cells, strains, chronicle; `src/art/envs.ts` sand (shoal) and deep lava
+- `src/text/grammar.ts` Hebrew grammar; `names.ts`; `src/text/story/` the storyteller (facts come from `report.ts`, memory is in the save); `links.ts` the lines that join an event to an older one, chosen by `tie()` in `teller.ts`, whose truth is checked in `tests/story.test.ts`
+- `src/app/narrator.ts` chooses what to tell; `life-ui.ts` cards of cells, strains, chronicle; `src/art/envs.ts` sand (shoal: `prism`, `columns`, `paintStones`) and deep lava (`pillar`, `roof`, `ruins`; close up `sheetAt`, `paintClay`)
+- Swaying threads: planted while painting (`rootTuft`, `plant`), drawn from sprites in `particles.ts` by `region.ts`. `Clear` in `pore.ts` skips empty water while painting, and must never change a pixel: it was checked against the full painting
 
 ## Rules that must not be broken
 - An update or repair never deletes or breaks a world. Changing the save shape means: raise `FORMAT`, add a step to `MIGRATIONS`, add a new fixture, keep all old ones.
@@ -84,7 +85,7 @@ The APK itself: https://github.com/gavrielhain/living-world/releases/latest/down
 | Populations live without exploding or dying out in most seeds | In tests (`life`, `eras-1..3`) |
 | Natural selection is measurable | In tests |
 | Zoom levels agree | Individuals against numbers over about 20 seeds: mean 1.02, range 0.88-1.23 (`watch`) |
-| 50 narrator texts in a row feel alive | Read 100 near cells and 200 world texts in the last round; samples in `docs/writing/` |
+| 50 narrator texts in a row feel alive | Read 100 near cells and about 250 world texts in the last round; samples in `docs/writing/` |
 
 Stages 2-6: not started.
 
@@ -94,15 +95,15 @@ Stages 2-6: not started.
 | Body plans | 1 (the cell, shaped by its genome) | 12 |
 | Body parts and variants | cell parts only | 250 |
 | Environments | 3 (vents, lit sand, cold lava plain), each from far, close and closest, plus ice ceilings, planet and map | 15 |
-| Text pieces | about 1,350 for the story and 169 place descriptions | 6,000 |
+| Text pieces | about 1,540 for the story and 169 place descriptions | 6,000 |
 | Story structures | 27 for news, 8 for moments | 400 |
 | Dialogues, rumours, papers, legends, secrets | 0 | see vision |
 
-Art scores and rounds: `docs/art/reviews.md`. Writing: `docs/writing/stage1-narrator.md` (50 texts in a row, world news, chapters after a skip; made by `tools/stories.mjs`), `stage1-compare.md` (20 generated beside 20 written freely). Own score 8.5; the free writing is still better at tying two events together.
+Art scores and rounds: `docs/art/reviews.md`. Writing: `docs/writing/stage1-narrator.md` (50 texts in a row, world news, chapters after a skip; made by `tools/stories.mjs`), `stage1-compare.md` (20 generated beside 20 written freely). The storyteller now ties two events together (who overthrew whom and when, what the mountain left behind, whom we saw born). Own score 9; the free writing is still sharper in about a third of the pairs.
 
 ### How it is checked
-- `npm test` (28 tests; run in groups, in parallel), `npm run build`.
-- `node tools/e2e.cjs <dir>`: 27 checks of the page with a stand-in shell, including a slow phone.
+- `npm test` (29 tests; run in groups, in parallel), `npm run build`.
+- `node tools/e2e.cjs <dir>`: 29 checks of the page with a stand-in shell, including a slow phone. Put a build of the published version in `<dir>/A` to test the real update from it.
 - `cd android && gradle testDebugUnitTest`: 9 tests of installing, trial and return of versions.
 - `tools/apk-test.mjs`, in the workflow: the real APK on a virtual phone. Nothing is published to `main`'s release unless it passes.
 

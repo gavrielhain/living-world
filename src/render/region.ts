@@ -64,7 +64,7 @@ export class RegionView {
       const cam = new Float32Array(2);
       const pass = new Pass('layer', LAYER_FRAG, {
         uView: { value: this.view, type: 'vec2<f32>' }, uCam: { value: cam, type: 'vec2<f32>' }, uScale: { value: 1, type: 'f32' }, uTime: { value: 0, type: 'f32' },
-        uSun: { value: 1, type: 'f32' }, uDepth: { value: layer.depth, type: 'f32' }, uSize: { value: new Float32Array([layer.w, layer.h]), type: 'vec2<f32>' }, uWrap: { value: scene.kind === 'hero' ? 0 : 1, type: 'f32' },
+        uSun: { value: 1, type: 'f32' }, uDepth: { value: layer.depth, type: 'f32' }, uSize: { value: new Float32Array([layer.w, layer.h]), type: 'vec2<f32>' }, uWrap: { value: scene.kind === 'hero' ? 0 : 1, type: 'f32' }, uFloor: { value: scene.kind === 'field' ? 1 : 0, type: 'f32' },
       }, { uTex: dataTexture(layer.pixels, layer.w, layer.h) });
       const batch = new SpriteBatch(atlas, this.view);
       // smoke sits behind its own chimney lip, so the batch goes under the layer for the far ones

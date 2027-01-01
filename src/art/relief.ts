@@ -62,7 +62,7 @@ export class Relief {
         const u2 = c(this.get(x, y - 2)), d2 = c(this.get(x, y + 2));
         let nx = (l - r) * 0.6 + (l2 - r2) * 0.3;
         let ny = (u - d) * 0.6 + (u2 - d2) * 0.3;
-        const nl = Math.hypot(nx, ny, 1.5);
+        const nl = Math.sqrt(nx * nx + ny * ny + 2.25);
         nx /= nl;
         ny /= nl;
         const nz = 1.5 / nl;
@@ -86,7 +86,7 @@ export class Relief {
           if (dx > w / 2) dx -= w;
           if (dx < -w / 2) dx += w;
           const dy = g.y - y;
-          const q = Math.hypot(dx, dy);
+          const q = Math.sqrt(dx * dx + dy * dy);
           if (q > g.r) continue;
           const f = 1 - q / g.r;
           const facing = (nx * dx + ny * dy) / (q + 0.01);

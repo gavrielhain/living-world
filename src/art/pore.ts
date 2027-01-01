@@ -1,4 +1,4 @@
-import { BAYER4, Bitmap, clamp, smooth } from './bitmap';
+import { BAYER4, Bitmap, clamp, smooth, span } from './bitmap';
 import { R } from './palette';
 import { Relief, type Glow } from './relief';
 import { rootTuft, type PaintedScene, type SceneLayer, type Tuft, type Vent } from './vent-field';
@@ -18,6 +18,19 @@ export const pn = (x: number, y: number, scale: number, seed: number): number =>
   const q = n / PORE_W;
   return noise2p(x * q, y * q, seed, n);
 };
+
+/** Remembers how far around a looked-at pixel there is certainly nothing. `slope`: how fast that certainty runs out per pixel. */
+export class Clear {
+  private readonly until: Float32Array;
+  constructor(private readonly w: number, private readonly slope: number, private readonly top = 0) { this.until = new Float32Array(w).fill(-1e9); }
+  at(x: number, y: number): boolean {
+    return this.until[x]! > y - this.top;
+  }
+  mark(x: number, y: number, room: number): void {
+    const n = Math.floor(room / this.slope);
+    for (let q = Math.max(0, x - n); q <= Math.min(this.w - 1, x + n); q++) { const v = y - this.top + n - Math.abs(q - x) + 0.5; if (v > this.until[q]!) this.until[q] = v; }
+  }
+}
 
 interface Foam { cell: number; wall: number; ramp: number; lo: number; range: number; parallax: number; depth: number; warm: number }
 const FOAMS: Foam[] = [
@@ -43,7 +56,7 @@ function foamAt(f: Foam, x: number, y: number, seed: number): Room {
       const wi = ((i % cols) + cols) % cols;
       const px = (i + 0.5 + (hash2(wi, j, seed) - 0.5) * 0.86 + (j & 1 ? 0.25 : -0.25)) * cw;
       const py = (j + 0.5 + (hash2(wi, j, seed + 9) - 0.5) * 0.8) * cw;
-      const d = Math.hypot(px - x, py - y);
+      const d = span(px - x, py - y);
       NEAR[n++] = px;
       NEAR[n++] = py;
       if (d < f1) { f1 = d; ax = px; ay = py; id = wi * 131 + j; }
@@ -52,7 +65,7 @@ function foamAt(f: Foam, x: number, y: number, seed: number): Room {
   let best = 1e9, bx = ax, by = ay;
   for (let q = 0; q < n; q += 2) {
     const px = NEAR[q]!, py = NEAR[q + 1]!;
-    const gap = Math.hypot(px - ax, py - ay);
+    const gap = span(px - ax, py - ay);
     if (gap < 1e-6) continue;
     const d = ((px - x) ** 2 + (py - y) ** 2 - f1 * f1) / (2 * gap);
     if (d < best) { best = d; bx = px; by = py; }
@@ -74,7 +87,7 @@ function hotSpots(seed: number, i: number): Vent[] {
   for (let k = 0; k < 900 && out.length < (i === 1 ? 10 : 8); k++) {
     const x = rng.range(0, PORE_W), y = rng.range(40, PORE_H - 20);
     if (foamAt(f, x, y, seed + i * 100).d > 2.5) continue;
-    if (out.some((v) => Math.hypot(v.x - x, v.y - y) < 130)) continue;
+    if (out.some((v) => span(v.x - x, v.y - y) < 130)) continue;
     out.push({ x, y, r: i === 2 ? rng.range(6, 10) : rng.range(4, 7), power: rng.range(0.7, 1), kind: 'shimmer' });
   }
   return out;
@@ -94,7 +107,7 @@ function plateAt(wx: number, wy: number, size: number, seed: number): Plate {
   for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
     const a = (((gx + i) % n) + n) % n, b = gy + j;
     const qx = (gx + i + 0.15 + 0.7 * hash2(a, b, seed)) * c - X, qy = (b + 0.15 + 0.7 * hash2(a, b, seed + 1)) * c - Y;
-    const d = Math.hypot(qx, qy * 1.25);
+    const d = span(qx, qy * 1.25);
     if (d < d1) { d2 = d1; d1 = d; id = a * 131 + b; px = qx; py = qy; } else if (d < d2) d2 = d;
   }
   const t = hash2(id, 5, seed) * 6.283, k = 0.16 + 0.3 * hash2(id, 6, seed);
@@ -109,7 +122,7 @@ function pitAt(wx: number, wy: number, seed: number): number {
     const a = (((gx + i) % n) + n) % n, b = gy + j;
     if (hash2(a, b, seed + 9) < 0.45) continue;
     const qx = (gx + i + 0.2 + 0.6 * hash2(a, b, seed + 10)) * c - wx, qy = (b + 0.2 + 0.6 * hash2(a, b, seed + 11)) * c - wy;
-    best = Math.min(best, Math.hypot(qx, qy * 1.2) / (1.3 + 3.1 * hash2(a, b, seed + 12) ** 2));
+    best = Math.min(best, span(qx, qy * 1.2) / (1.3 + 3.1 * hash2(a, b, seed + 12) ** 2));
   }
   return best;
 }
@@ -121,10 +134,15 @@ function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, o
   const f = FOAMS[i]!;
   const seed = seed0 + i * 100;
   const rel = new Relief(w, h);
+  const plates: [Plate, Plate, number][] = [], plate = i === 2 ? new Int32Array(w * h) : undefined;
+  // most of a room is open water: a wall this far away cannot reach the next pixels either
+  const reach = f.wall * 1.86, free = new Clear(w, 3.2 / k);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
+      if (free.at(x, y)) continue;
       const wx = ox + x / k, wy = oy + y / k;
       const room = foamAt(f, wx, wy, seed);
+      if (room.d > reach) { free.mark(x, y, room.d - reach); continue; }
       const th = f.wall * wallSwell(f, wx, wy, seed);
       // rounded knobs of mineral along the wall
       const knob = pn(wx, wy, 17, seed + 5) * 0.65 + pn(wx, wy, 8, seed + 6) * 0.35;
@@ -135,6 +153,7 @@ function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, o
       const lumps = (Math.abs(pn(wx, wy, 21, seed + 7) - 0.5) * -15 + (knob - 0.5) * 9 + (pn(wx, wy, 4, seed + 8) - 0.5) * 1.5) * Math.min(1, th / 20);
       if (i === 2) {
         const big = plateAt(wx, wy, 27, seed + 60), small = plateAt(wx, wy, 11, seed + 70), pit = pitAt(wx, wy, seed + 80);
+        plate![idx] = plates.push([big, small, pit]) - 1;
         const inside = Math.min(1, th / 20) * clamp(e * 3, 0, 1);
         rel.z[idx] = (round * th * 0.9 + (knob - 0.5) * 7 + (big.lift * 1.5 + small.lift * 0.55 - (big.crack < 1.3 ? 1.6 : 0) - (pit < 1 ? 2.6 * (1 - pit * pit) : 0)) * inside) * k;
       } else rel.z[idx] = (round * th * 0.9 + lumps) * k;
@@ -151,7 +170,7 @@ function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, o
     let ramp: number = f.ramp;
     let s = f.lo + light * f.range + (pn(wx, wy, 5, seed + 21) + pn(wx, wy, 11, seed + 22) - 1) * (i === 2 ? 0.8 : 0.3);
     if (i < 2) return [ramp, crease > 0.3 ? f.lo - 0.8 : s];
-    const big = plateAt(wx, wy, 27, seed + 60), small = plateAt(wx, wy, 11, seed + 70), pit = pitAt(wx, wy, seed + 80);
+    const [big, small, pit] = plates[plate![y * w + x]!]!;
     s = f.lo + light * f.range * 1.06 + big.tone * 0.7 + small.tone * 0.45 + (k > 1 && noise2(x * 0.5, y * 0.5, seed) > 0.8 ? 0.45 : 0);
     if (e > 0.12) {
       const line = k > 1 ? 0.62 : 0.5; // cracks stay one or two pixels wide at any magnification
@@ -177,7 +196,7 @@ function paintFoam(seed0: number, i: number, w: number, h: number, ox: number, o
     const r = v.r * (i === 2 ? 0.95 : 0.6);
     for (let y = -Math.ceil(r + 2); y <= r + 2; y++)
       for (let x = -Math.ceil(r + 2); x <= r + 2; x++) {
-        const q = Math.hypot(x, y * 1.35) / r + (noise2(x * 0.6 + v.x, y * 0.6, seed) - 0.5) * 0.35;
+        const q = span(x, y * 1.35) / r + (noise2(x * 0.6 + v.x, y * 0.6, seed) - 0.5) * 0.35;
         const X = Math.round(v.x + x), Y = Math.round(v.y + y);
         const Xw = k === 1 ? ((X % w) + w) % w : X;
         if (q > 1.25 || !b.rampAt(Xw, Y)) continue;

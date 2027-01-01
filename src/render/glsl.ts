@@ -100,7 +100,7 @@ void main() {
 
 /** One painted parallax layer. */
 export const LAYER_FRAG = `${HEAD}${NOISE}${CAUSTIC}
-uniform sampler2D uTex; uniform vec2 uView; uniform vec2 uCam; uniform float uScale; uniform float uTime; uniform float uSun; uniform float uDepth; uniform vec2 uSize; uniform float uWrap;
+uniform sampler2D uTex; uniform vec2 uView; uniform vec2 uCam; uniform float uScale; uniform float uTime; uniform float uSun; uniform float uDepth; uniform vec2 uSize; uniform float uWrap; uniform float uFloor;
 out vec4 o;
 void main() {
   vec2 w = floor((floor(gl_FragCoord.xy) + 0.5 - floor(uView * 0.5)) / uScale + uCam);
@@ -121,14 +121,15 @@ void main() {
   float s = t.g * 255.0 / 32.0;
   float up = max(0.0, t.a * 255.0 - 128.0) / 127.0;
   float rp = floor(t.r * 255.0 + 0.5);
-  if ((rp == 6.0 || rp == 11.0) && up > 0.02 && uDepth < 0.7) { // pale sand takes the dancing light whole, small and quick far away, wide and slow near us
+  if (uFloor > 0.5 && (rp == 6.0 || rp == 11.0) && up > 0.02 && uDepth < 0.7) { // pale sand takes the dancing light whole, small and quick far away, wide and slow near us
     float near = clamp((w.y / uSize.y - 0.62) * 2.6, 0.0, 1.0);
     float net = caustic(vec2(w.x * mix(0.1, 0.05, near), w.y * mix(0.34, 0.13, near)), uTime * 0.62);
     s += smoothstep(0.05, 0.3, net) * 1.5 * uSun * (1.0 - uDepth) - 0.18;
     up = 0.0;
   }
   if (up > 0.12 && uDepth < 0.7) {
-    float c = caustic(vec2(w.x * 0.055, w.y * 0.11), uTime * 0.55);
+    vec2 bend = vec2(vn(w * 0.021 + 3.0), vn(w * 0.021 + 47.0)) * 5.0; // so the net never shows that it repeats
+    float c = caustic(vec2(w.x * 0.055, w.y * (uFloor > 0.5 ? 0.11 : 0.055)) + bend, uTime * 0.55);
     float high = 1.0 - smoothstep(0.35, 1.0, w.y / uSize.y) * 0.55;
     s += step(0.2, c) * (c > 0.4 ? 1.7 : 0.9) * smoothstep(0.12, 0.55, up) * high * uSun * (1.0 - uDepth);
   }

@@ -91,3 +91,5 @@ export const smooth = (a: number, b: number, v: number): number => {
   const t = clamp((v - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 };
+/** Length of a vector. Math.hypot guards against overflow and is many times slower; painting asks millions of times. */
+export const span = (x: number, y: number): number => Math.sqrt(x * x + y * y);
