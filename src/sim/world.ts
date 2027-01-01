@@ -1,5 +1,7 @@
 import { buildGrid, latOf, lonOf, type Grid } from './grid';
+import { adopt, type OldLife } from './adopt';
 import { AGE_YEARS, Biota, type BiotaState } from './biota';
+import { Folks, type FolkState } from './folk';
 import { Rng } from './rng';
 import { buildTerrain, heightAt, type Terrain } from './terrain';
 
@@ -24,10 +26,11 @@ export interface WorldState {
   ice: Float32Array;
   wet: Float32Array;
   bio: BiotaState;
+  folk: FolkState;
   coarse: boolean; // long steps ran; seasons must settle before days continue
 }
 /** A world as it is before life is added (also what version 0.1 saved). */
-export type BareState = Omit<WorldState, 'bio' | 'coarse'> & Partial<Pick<WorldState, 'bio' | 'coarse'>>;
+export type BareState = Omit<WorldState, 'bio' | 'coarse' | 'folk'> & Partial<Pick<WorldState, 'bio' | 'coarse' | 'folk'>> & { old?: OldLife };
 
 let sharedGrid: Grid | undefined;
 export const grid = (): Grid => (sharedGrid ??= buildGrid());
@@ -43,6 +46,7 @@ export class World {
 
   readonly state: WorldState;
   readonly bio: Biota;
+  readonly folk: Folks;
 
   constructor(state: BareState, readonly terrain: Terrain, progress?: (p: number) => void) {
     this.state = state as WorldState;
@@ -76,7 +80,11 @@ export class World {
       this.upwind[i] = pick;
     }
     state.coarse ??= false;
-    if (!state.bio) {
+    if (!state.bio && state.old) {
+      this.bio = adopt(this, state.old);
+      state.bio = this.bio.s;
+      delete state.old;
+    } else if (!state.bio) {
       // let the climate settle before the first cell wakes up
       const settle = 5 * DAYS_PER_YEAR;
       if (!state.tick) for (let d = 0; d < settle; d++) {
@@ -86,6 +94,7 @@ export class World {
       this.bio = Biota.begin(this);
       state.bio = this.bio.s;
     } else this.bio = new Biota(this, state.bio);
+    this.folk = new Folks(this, (state.folk ??= Folks.empty()));
   }
 
   static create(seed: string, progress?: (p: number) => void): World {
@@ -111,6 +120,7 @@ export class World {
     const end = s.tick + ticks;
     for (let step = Math.floor(s.tick / CLIMATE_TICKS) + 1; step * CLIMATE_TICKS <= end; step++) this.climate(((step * CLIMATE_TICKS) / TICKS_PER_DAY) % DAYS_PER_YEAR, CLIMATE_TICKS / TICKS_PER_DAY);
     s.tick = end;
+    this.folk.days(ticks / TICKS_PER_DAY);
   }
 
   /** One long step. Seasons pass as four broad strokes; populations settle in between. */
@@ -119,6 +129,7 @@ export class World {
     s.tick += Math.round(years * DAYS_PER_YEAR) * TICKS_PER_DAY;
     this.climate((s.bio.beats * 90) % 360, 30);
     this.bio.age(years);
+    this.folk.age(years);
     s.coarse = true;
   }
   /** Two quiet years that bring the seasons back in step with the calendar. */

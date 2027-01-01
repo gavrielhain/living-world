@@ -574,7 +574,7 @@ export class Biota {
     this.tally();
     for (let k = s.species.length - 1; k >= 0; k--) {
       const sp = s.species[k]!;
-      if (sp.total > 0.06 || this.guard?.(sp.id)) continue;
+      if (sp.total > 0.06) continue;
       const c = this.seenN[sp.slot] ? this.seen[sp.slot * 6]! : sp.cell;
       const L = this.ledger(this.bodies[sp.slot]!, c, sp.slot, 0.01);
       const bad: [Why, number][] = [['uv', L.uv], ['cold', L.cold], ['dry', L.dry], ['air', L.air], ['hunted', L.hunted]];
@@ -648,7 +648,8 @@ export class Biota {
       if (share > sp.peak) sp.peak = share;
     }
   }
-  guard?: (id: number) => boolean;
+  /** Species the player has met: gone or not, they are never forgotten. */
+  remember: readonly number[] = [];
   private once(key: string): boolean {
     if (this.s.told[key]) return false;
     this.s.told[key] = this.w.state.tick + 1;
@@ -735,6 +736,7 @@ export class Biota {
     const save = (id: number): void => { for (let q = all.get(id); q && !keep.has(q.id); q = all.get(q.parent)) keep.add(q.id); };
     for (const sp of this.s.species) save(sp.id);
     for (const f of this.s.firsts) save(f.species);
+    for (const id of this.remember) save(id);
     for (const sp of [...this.s.gone].sort((a, b) => b.peak - a.peak).slice(0, 260)) save(sp.id);
     this.s.gone = this.s.gone.filter((q) => keep.has(q.id));
   }
