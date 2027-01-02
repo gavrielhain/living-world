@@ -19,7 +19,7 @@ void main(){ ivec2 p=ivec2(gl_FragCoord.xy)-ivec2(uAt.xy); p.y=int(uAt.w)-1-p.y;
   ivec2 D[4]=ivec2[4](ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1)); ivec2 mid=b+uSS/2; float line=1.,hid=0.; int R=int(.16*uS*float(uSS));
   for(int i=0;i<4;i++){ vec4 d=texelFetch(uD,mid+D[i]*uSS,0); if(d.a>.5&&d.r>0.&&dep(d)-z>.20) line=.45; }
   for(int i=0;i<8;i++){ float an=float(i)*.7854+.39; vec2 t=vec2(cos(an),sin(an))*float(R)*(i%2==0?1.:2.1); vec4 d=texelFetch(uD,mid+ivec2(t),0); if(d.r>0.){ float e=dep(d)-z; hid+=smoothstep(.05,.22,e)*smoothstep(1.5,.6,e); } }
-  float ao=a.a*line*(1.-.07*hid); vec2 N=a.xy*2.-1.; ivec3 q=ivec3(int(floor((N.x*.5+.5)*31.+.5))<<3|int(floor(clamp(ao,0.,1.)*7.+.5)),int(floor((N.y*.5+.5)*31.+.5))<<3|int(floor(clamp(a.z,0.,1.)*7.+.5)),m<<3); o=vec4(vec3(q)/255.,1); }`;
+  float ao=a.a*line*(1.-.07*hid); vec2 N=a.xy*2.-1.; ivec3 q=ivec3(int(floor((N.x*.5+.5)*31.+.5))<<3|int(floor(clamp(ao,0.,1.)*7.+.5)),int(floor((N.y*.5+.5)*31.+.5))<<3|int(floor(clamp(a.z,0.,1.)*7.+.5)),m<<3); o=vec4(vec3(q)/255.,(1.+floor(clamp((z+16.)/32.,0.,1.)*254.+.5))/255.); }`;
 export interface Level { cell: number; count: number; vao: WebGLVertexArrayObject; type: number }
 export interface Skin { joints: Record<string, V>; balls: [number, number, number, number][]; lo: V; span: number; levels: Level[]; raw?: ArrayBuffer }
 export async function loadBody(gl: GL, url: string): Promise<Skin> {
@@ -32,7 +32,7 @@ export async function loadBody(gl: GL, url: string): Promise<Skin> {
 export type Cell = [number, number, number, number, number, number];
 /** Draws posed bodies, many times too large, and settles them into pixels on one sheet of this moment. */
 export class Sculptor {
-  readonly atlas: Target; private readonly fine: WebGLFramebuffer; private readonly a: Tex; private readonly d: Tex; private readonly skin: ReturnType<GL['program']>; private readonly settle: ReturnType<GL['program']>; private x = 0; private y = 0; private row = 0; private readonly bones = new Float32Array(MAXB * 12); private readonly quad: WebGLVertexArrayObject; private readonly size: [number, number];
+  /** how far we look down */ pitch = 0.22; readonly atlas: Target; private readonly fine: WebGLFramebuffer; private readonly a: Tex; private readonly d: Tex; private readonly skin: ReturnType<GL['program']>; private readonly settle: ReturnType<GL['program']>; private x = 0; private y = 0; private row = 0; private readonly bones = new Float32Array(MAXB * 12); private readonly quad: WebGLVertexArrayObject; private readonly size: [number, number];
   constructor(private readonly gl: GL, w = 2048, h = 1024, fw = 1536, fh = 1280) {
     const g = gl.g; this.size = [fw, fh]; this.atlas = gl.target(w, h); this.a = gl.texture(fw, fh, null); this.d = gl.texture(fw, fh, null); this.fine = g.createFramebuffer()!; g.bindFramebuffer(g.FRAMEBUFFER, this.fine); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, this.a.t, 0); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT1, g.TEXTURE_2D, this.d.t, 0);
     const z = g.createRenderbuffer()!; g.bindRenderbuffer(g.RENDERBUFFER, z); g.renderbufferStorage(g.RENDERBUFFER, g.DEPTH_COMPONENT24, fw, fh); g.framebufferRenderbuffer(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.RENDERBUFFER, z); g.drawBuffers([g.COLOR_ATTACHMENT0, g.COLOR_ATTACHMENT1]);
@@ -42,7 +42,7 @@ export class Sculptor {
   begin(): void { const g = this.gl.g; this.x = this.y = this.row = 0; this.gl.into(this.atlas); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT); }
   /** yaw 0: to the right, + towards us. size: 1 is an adult. */
   draw(s: Skin, pose: M[], yaw: number, S: number, size = 1): Cell | undefined {
-    const g = this.gl.g, V = times(rotX(0.22), rotY(-yaw)), B = this.bones; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    const g = this.gl.g, V = times(rotX(this.pitch), rotY(-yaw)), B = this.bones; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     pose.forEach((m, i) => { const q = times(V, m); for (let r = 0; r < 3; r++) { B[i * 12 + r * 4] = q[r]! * size; B[i * 12 + r * 4 + 1] = q[3 + r]! * size; B[i * 12 + r * 4 + 2] = q[6 + r]! * size; B[i * 12 + r * 4 + 3] = q[9 + r]! * size; } const [bx, by, bz, br] = s.balls[i]!; if (!br) return; const X = (q[0]! * bx + q[3]! * by + q[6]! * bz + q[9]!) * size, Y = (q[1]! * bx + q[4]! * by + q[7]! * bz + q[10]!) * size, R = br * size + 0.05; x0 = Math.min(x0, X - R); x1 = Math.max(x1, X + R); y0 = Math.min(y0, Y - R); y1 = Math.max(y1, Y + R); });
     const X0 = Math.floor(x0 * S) - 1, X1 = Math.ceil(x1 * S) + 1, Y0 = Math.floor(y0 * S) - 1, Y1 = Math.ceil(y1 * S) + 1, w = X1 - X0, h = Y1 - Y0; let ss = S * size < 20 ? 4 : 3; while (ss > 1 && (w * ss > this.size[0] || h * ss > this.size[1])) ss--;
     if (this.x + w > this.atlas.w) { this.x = 0; this.y = this.row; } if (this.y + h > this.atlas.h || w * ss > this.size[0] || h * ss > this.size[1]) return undefined; const ax = this.x, ay = this.y; this.x += w + 1; this.row = Math.max(this.row, ay + h + 1);

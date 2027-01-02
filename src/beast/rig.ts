@@ -26,7 +26,7 @@ export function pose(r: Rig, J: Record<string, V>, s: Stance, feet: Foot[]): M[]
     const f = feet[i]!, k = l.left ? 1 : -1, S = (v: V): V => [v[0], v[1], v[2] * k], [hip, knee, ankle, toe] = l.joints.map(j) as [V, V, V, V], from = l.fore ? C : T, h = at(from, S(hip));
     const lie = l.lie ?? [0.5, 0, 0.1], tk = s.tuck, off: V = [f.x + lie[0] * tk, f.y, f.z + lie[2] * k * tk];
     let F = times(move(off), about(S(toe), times(rotY(f.yaw), rotZ(-f.curl - s.fold * 0.6)))); if (s.limp > 0) { const L = times(from, about(S(hip), rotZ(0.10 * (l.fore ? -1 : 1)))); F = blend(F, L, s.limp); }
-    const an = at(F, S(ankle)), kn = bend(h, an, len(sub(knee, hip)), len(sub(ankle, knee)), dir(from, S(l.pole))), A = S(P), B = dir(from, A);
+    const an = at(F, S(ankle)), kn = bend(h, an, len(sub(knee, hip)), len(sub(ankle, knee)), dir(from, S(mixV(l.pole, [0.55, -0.1, 1.5], tk * 0.8)))), A = S(P), B = dir(from, A);
     m[l.bones[0]] = times(frame(h, kn, B), inverse(frame(S(hip), S(knee), A))); m[l.bones[1]] = times(frame(kn, an, B), inverse(frame(S(knee), S(ankle), A))); m[l.bones[2]] = F;
     if (l.bones[3] >= 0) { const c = f.curl + s.fold * 0.6; m[l.bones[3]] = times(F, about(S(toe), rotZ(c * (l.toes ?? 0.45)))); }
   });

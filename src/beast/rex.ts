@@ -11,8 +11,8 @@ export const REX: Species = {
   mouth: 5.0,
   acts: {
     idle: (t) => ({ breath: 0.022 * s(t * 1.35), neck: 0.02 * s(t * 1.35 - 0.3), nod: 0.03 * s(t * 1.35 - 0.8), turn: 0.16 * s(t * 0.31) + 0.05 * s(t * 0.8), neckYaw: 0.10 * s(t * 0.31 - 0.4), tailWave: 0.07, jaw: 0.02 + 0.015 * s(t * 1.35) }),
-    eat: (t) => { const k = (t / 2.2) % 1, tear = Math.max(0, s((k - 0.35) * W)) * (k > 0.35 && k < 0.85 ? 1 : 0); return { y: -0.42, pitch: -0.34 + 0.05 * tear, chest: -0.20, neck: -0.72 + 0.42 * tear, nod: -0.20 + 0.38 * tear, neckYaw: 0.14 * tear, tilt: 0.3 * tear * s(t * 9), jaw: k < 0.3 ? 0.10 + 0.5 * s(k / 0.3 * Math.PI) : 0.08, tailUp: 0.32, tailWave: 0.08 }; },
-    drink: (t) => ({ y: -0.50, pitch: -0.38, chest: -0.24, neck: -0.80, nod: -0.16 + 0.05 * s(t * 4), jaw: 0.12 + 0.06 * s(t * 4), tailUp: 0.32, tailWave: 0.05, breath: 0.02 * s(t) }),
+    eat: (t) => { const k = (t / 2.2) % 1, tear = Math.max(0, s((k - 0.35) * W)) * (k > 0.35 && k < 0.85 ? 1 : 0); return { y: -0.42, pitch: -0.34 + 0.05 * tear, chest: -0.20, neck: -0.72 + 0.42 * tear, nod: -0.20 + 0.38 * tear, neckYaw: 0.14 * tear, tilt: 0.3 * tear * s(t * 9), jaw: k < 0.3 ? 0.10 + 0.5 * s(k / 0.3 * Math.PI) : 0.08, tailUp: 0.10, tailWave: 0.08 }; },
+    drink: (t) => ({ y: -0.50, pitch: -0.34, chest: -0.20, neck: -0.70, nod: 0.12 + 0.05 * s(t * 4), jaw: 0.12 + 0.06 * s(t * 4), tailUp: 0.10, tailWave: 0.05, breath: 0.02 * s(t) }),
     look: (t) => ({ pitch: 0.05, neck: 0.22, nod: -0.02, turn: 0.34 * s(t * 0.8), neckYaw: 0.24 * s(t * 0.8 - 0.3), breath: 0.02 * s(t * 1.6), tailWave: 0.04 }),
     sleep: (t) => ({ y: -2.02, pitch: -0.03, chest: -0.05, neck: -0.62, nod: 0.30, breath: 0.03 * s(t * 0.9), tail: 0.5, tailUp: -0.28, tuck: 1, fold: 0.3, arm: 0.2 }),
     threat: (t) => ({ pitch: -0.10, chest: -0.05, neck: 0.02 + 0.04 * s(t * 2.4), nod: -0.04, jaw: 0.42 + 0.05 * s(t * 13), turn: 0.06 * s(t * 2), tailUp: 0.25, tailWave: 0.14, arm: 0.3 }),

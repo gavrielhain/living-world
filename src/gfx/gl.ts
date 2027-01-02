@@ -6,7 +6,7 @@ export class GL {
     if (!g) throw new Error('WebGL2 is missing');
     this.g = g; g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   }
-  program(vs: string, fs: string, attribs: string[] = ['aPos', 'aDst', 'aSrc', 'aOpt', 'aSway']): Program {
+  program(vs: string, fs: string, attribs: string[] = ['aPos', 'aDst', 'aSrc', 'aOpt', 'aSway', 'aDeep']): Program {
     const g = this.g, p = g.createProgram()!;
     for (const [t, s] of [[g.VERTEX_SHADER, vs], [g.FRAGMENT_SHADER, fs]] as const) { const q = g.createShader(t)!; g.shaderSource(q, '#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;\n' + s); g.compileShader(q); if (!g.getShaderParameter(q, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(q) ?? 'shader'); g.attachShader(p, q); }
     attribs.forEach((n, i) => g.bindAttribLocation(p, i, n)); g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p) ?? 'link');
@@ -17,7 +17,7 @@ export class GL {
   texture(w: number, h: number, data: ArrayBufferView | null, repeat = false): Tex { const g = this.g, t = g.createTexture()!; g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, data); this.crisp(repeat); return { t, w, h }; }
   image(i: ImageBitmap, repeat = false): Tex { const g = this.g, t = g.createTexture()!; g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, g.RGB8, g.RGB, g.UNSIGNED_BYTE, i); this.crisp(repeat); return { t, w: i.width, h: i.height }; }
   private crisp(repeat: boolean): void { const g = this.g; g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, repeat ? g.REPEAT : g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE); }
-  target(w: number, h: number): Target { const g = this.g, tex = this.texture(w, h, null), f = g.createFramebuffer()!; g.bindFramebuffer(g.FRAMEBUFFER, f); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tex.t, 0); return { ...tex, f }; }
+  target(w: number, h: number, deep = false): Target { const g = this.g, tex = this.texture(w, h, null), f = g.createFramebuffer()!; g.bindFramebuffer(g.FRAMEBUFFER, f); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tex.t, 0); if (deep) { const z = g.createRenderbuffer()!; g.bindRenderbuffer(g.RENDERBUFFER, z); g.renderbufferStorage(g.RENDERBUFFER, g.DEPTH_COMPONENT24, w, h); g.framebufferRenderbuffer(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.RENDERBUFFER, z); } return { ...tex, f }; }
   into(t: Target | null, w = t!.w, h = t!.h): void { const g = this.g; g.bindFramebuffer(g.FRAMEBUFFER, t?.f ?? null); g.viewport(0, 0, w, h); }
   bind(unit: number, t: Tex): void { const g = this.g; g.activeTexture(g.TEXTURE0 + unit); g.bindTexture(g.TEXTURE_2D, t.t); }
 }

@@ -8,7 +8,7 @@ function pose(J: Record<string, V>, q: Stance, feet: Foot[]): M[] {
   const m: M[] = Array.from({ length: 41 }, () => [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), j = (n: string): V => J[n]!, f = smooth(0, 1, q.fold), hips = j('hip0');
   // on the ground the body slopes; in the air it lies flat
   const T = times(move([q.x, q.y, q.z]), about(hips, times(rotY(q.sway), times(rotX(q.roll), rotZ(q.pitch - 0.50 * f))))); m[0] = T; const C = times(T, about([0.4, 1.7, 0], rotZ(q.chest))); m[1] = C;
-  let K = C; (['n1', 'n2', 'n3'] as const).forEach((n, i) => { K = times(K, about(j(n), times(rotY(q.neckYaw / 3), rotZ(q.neck / 3 + [-0.42, -0.10, 0.10][i]! * f)))); m[2 + i] = K; }); m[5] = times(K, about(j('skull'), times(rotY(q.turn), times(rotZ(q.nod + 0.62 * f), rotX(q.tilt))))); m[6] = times(m[5]!, about(j('jaw'), rotZ(-q.jaw)));
+  let K = C; (['n1', 'n2', 'n3'] as const).forEach((n, i) => { K = times(K, about(j(n), times(rotY(q.neckYaw / 3), rotZ(q.neck / 3 + [-0.50, 0.02, 0.10][i]! * f)))); m[2 + i] = K; }); m[5] = times(K, about(j('skull'), times(rotY(q.turn), times(rotZ(q.nod + 1.22 * f), rotX(q.tilt))))); m[6] = times(m[5]!, about(j('jaw'), rotZ(-q.jaw)));
   for (const [i, k] of [[0, 1], [1, -1]] as const) {
     const S = (v: V): V => [v[0], v[1], v[2] * k], a = AU[i]!, sh = at(C, S(j('shoulder'))), L1 = len(sub(j('elbow'), j('shoulder'))), L2 = len(sub(j('wrist'), j('elbow'))), L3 = len(sub(j('knuckle'), j('wrist')));
     // the arm as a leg
@@ -20,7 +20,7 @@ function pose(J: Record<string, V>, q: Stance, feet: Foot[]): M[] {
     const seg = (b: number, p0: string, p1: string, x: V, y: V, pole: V, pr: V = S(P)): void => { m[b] = times(frame(x, y, pole), inverse(frame(S(j(p0)), S(j(p1)), pr))); };
     seg(a, 'shoulder', 'elbow', sh, el, B); seg(a + 1, 'elbow', 'wrist', el, wr, B); seg(a + 2, 'wrist', 'knuckle', wr, kk, B);
     // the wing finger: folded along the arm, or the whole outer half of the wing
-    const l1 = len(sub(j('f1'), j('knuckle'))), l2 = len(sub(j('f2'), j('f1'))), l3 = len(sub(j('f3'), j('f2'))), up = add(norm(sub(wr, kk)), mul(dir(C, S([-0.52, 0, 0.14])), 1)), fold1 = norm(up), fold2 = norm(add(mul(fold1, 1), dir(C, S([-0.55, 0.05, 0])))), fold3 = norm(add(fold2, dir(C, S([-0.25, 0, -0.06]))));
+    const l1 = len(sub(j('f1'), j('knuckle'))), l2 = len(sub(j('f2'), j('f1'))), l3 = len(sub(j('f3'), j('f2'))), fold1 = norm(dir(C, S([-0.38, 0.98, 0.07]))), fold2 = norm(dir(C, S([-0.78, 0.66, -0.02]))), fold3 = norm(dir(C, S([-0.97, 0.22, -0.10])));
     const d1 = norm(mixV(fold1, norm(out(flap * 0.7 + late * 0.55, 0.22)), f)), d2 = norm(mixV(fold2, norm(out(flap * 0.55 + late * 0.85, 0.36)), f)), d3 = norm(mixV(fold3, norm(out(flap * 0.4 + late * 1.15, 0.58)), f));
     const grow = 1 + 0.18 * f, e1 = add(kk, mul(d1, l1 * grow)), e2 = add(e1, mul(d2, l2 * grow)), e3 = add(e2, mul(d3, l3 * grow));
     seg(a + 3, 'knuckle', 'f1', kk, e1, B); seg(a + 4, 'f1', 'f2', e1, e2, B); seg(a + 5, 'f2', 'f3', e2, e3, B);
@@ -40,12 +40,12 @@ export const QUETZ: Species = {
   mouth: 3.2,
   acts: {
     idle: (t) => ({ breath: 0.01 * s(t * 2), neck: 0.04 * s(t * 0.8), nod: 0.05 * s(t * 0.8 - 0.5), turn: 0.35 * s(t * 0.37), neckYaw: 0.2 * s(t * 0.37 - 0.4) }),
-    eat: (t) => { const k = (t / 2.6) % 1, up = k > 0.5 ? s((k - 0.5) * W) : 0; return { pitch: -0.10, neck: -1.75 + 1.5 * up, nod: -0.45 + 0.75 * up, jaw: 0.06 + 0.18 * Math.max(0, s(k * W * 2)), neckYaw: 0.25 * s(t * 0.5) }; },
-    drink: (t) => ({ pitch: -0.12, neck: -1.85, nod: -0.35, jaw: 0.08 + 0.05 * s(t * 5) }),
+    eat: (t) => { const k = (t / 2.6) % 1, up = k > 0.5 ? s((k - 0.5) * W) : 0; return { pitch: -0.10, neck: -1.72 + 1.5 * up, nod: 0.62 - 0.30 * up, jaw: 0.06 + 0.18 * Math.max(0, s(k * W * 2)), neckYaw: 0.25 * s(t * 0.5) }; },
+    drink: (t) => ({ pitch: -0.12, neck: -1.80, nod: 0.52, jaw: 0.08 + 0.05 * s(t * 5) }),
     look: (t) => ({ neck: 0.16, nod: 0.18, turn: 0.55 * s(t * 1.1), neckYaw: 0.3 * s(t * 1.1 - 0.3) }),
-    sleep: (t) => ({ y: -0.35, neck: -0.35, nod: -0.50, neckYaw: 1.0, turn: 0.9, breath: 0.01 * s(t) }),
+    sleep: (t) => ({ y: -0.35, neck: 0.10, nod: -0.55, neckYaw: 0.5, turn: 1.1, breath: 0.01 * s(t) }),
     threat: (t) => ({ pitch: 0.06, neck: -0.25 + 0.06 * s(t * 3), nod: 0.35, jaw: 0.28, turn: 0.1 * s(t * 2) }),
-    strike: (t) => { const u = Math.min(1, t / 0.6); return { pitch: -0.1 * s(u * Math.PI), neck: -1.5 * s(u * Math.PI), nod: -0.1, jaw: 0.35 * (1 - u) }; },
+    strike: (t) => { const u = Math.min(1, t / 0.6); return { pitch: -0.1 * s(u * Math.PI), neck: -1.6 * s(u * Math.PI), nod: 0.6 * s(u * Math.PI), jaw: 0.35 * (1 - u) }; },
     hurt: (t) => ({ y: -0.1, neck: 0.1, nod: 0.5, jaw: 0.3 + 0.05 * s(t * 15), turn: 0.5 }),
     call: (t) => ({ neck: 0.14, nod: 0.65, jaw: 0.30 + 0.10 * s(t * 14) }),
     dead: () => ({ y: -1.18, roll: 0.5, pitch: -0.4, neck: -1.5, nod: 0.3, neckYaw: 0.6, fold: 0.35, arm: -0.1 }),
