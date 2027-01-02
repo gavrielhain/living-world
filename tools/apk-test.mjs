@@ -123,6 +123,9 @@ try {
   was = await stored();
   sh(`am force-stop ${APP}`); start(); await ready();
   same(was, await look(), 'and after a forced stop');
+  // and with no warning at all: nothing tells the page that it is about to end
+  await js('lw.play.zoom()'); await sleep(5000); was = await look(); sh(`am force-stop ${APP}`); start(); await ready(); now = await look();
+  same(was, now, 'and when it is cut off without a word'); ok(now.near === was.near, 'with the distance that was just chosen'); await js('if (lw.view.zoom === 13) lw.play.zoom()');
 
   // back: closes a card, then leaves the app
   await js('lw.settingsSheet()'); await sleep(1500); shot('2-back'); console.log('in front:', sh('dumpsys window | grep -m1 mCurrentFocus')); sh('input keyevent KEYCODE_BACK');

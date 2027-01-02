@@ -63,6 +63,7 @@ Pictures: `docs/art/`. Scores: `docs/art/reviews.md`.
 ### Known problems and limits
 - Speed on the real phone is not measured. Settings shows pictures per second.
 - The virtual phone on GitHub sometimes dies ("device not found"); the workflow tries once more by itself. If it dies twice, suspect our drawing: serve `dist/` to its Chrome with single WebGL commands switched off, a few variants at once, let the page send back `canvas.toDataURL()`, and look at the pictures (an example is in the git history: `tools/probe`, commit 76426e7).
+- Android's word that the app was left can come seconds late (6.7 s measured on the virtual phone, and no `blur` at all). So the world is saved about every 10 s, and at once when the distance or the followed animal changes.
 - No sound yet. Courting is not shown. Only evenings: no full day and night.
 - The evening a pterosaur lands beside a conifer, a wing can brush the trunk.
 

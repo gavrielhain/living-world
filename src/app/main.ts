@@ -14,13 +14,14 @@ import { Store } from './store';
 import { allowInstall, BUILD, failed, findUpdates, repair, started, updateApp, updateWorld, type Updates } from './updates';
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T, canvas = $<HTMLCanvasElement>('view'), query = new URLSearchParams(location.search);
 const prefs = { get: (k: string): string | null => { try { return localStorage.getItem(`lw.${k}`); } catch { return null; } }, set: (k: string, v: string): void => { try { localStorage.setItem(`lw.${k}`, v); } catch { /* full or private */ } } };
-let play: Play | undefined, store: Store | undefined, archive: Archive | undefined, meta: WorldMeta | undefined, saving: Promise<void> = Promise.resolve(), lastSaved = 0, updating = false, battery = prefs.get('battery') === '1';
+let play: Play | undefined, store: Store | undefined, archive: Archive | undefined, meta: WorldMeta | undefined, saving: Promise<void> = Promise.resolve(), lastSaved = 0, savedView = '', updating = false, battery = prefs.get('battery') === '1';
 const broken = (): boolean => !!document.querySelector('.veil');
 
 // ---- saving
 const snapshot = (): SaveData => ({ format: FORMAT, app: VERSION, savedAt: Date.now(), state: play!.life.pack(), look: play!.look });
+const view0 = (): string => (play ? `${play.look.near} ${play.look.who}` : '');
 function saveNow(): Promise<void> {
-  if (!store || !meta || !play) return saving; const id = meta.id, data = snapshot(); saving = saving.catch(() => {}).then(async () => { await store!.save(id, data); lastSaved = Date.now(); });
+  if (!store || !meta || !play) return saving; const id = meta.id, data = snapshot(); savedView = view0(); lastSaved = Date.now(); saving = saving.catch(() => {}).then(async () => { await store!.save(id, data); lastSaved = Date.now(); });
   saving.catch((e) => { console.error('save failed', e); toast('השמירה נכשלה. ייתכן שאין מקום פנוי בטלפון.'); }); return saving;
 }
 
@@ -105,8 +106,8 @@ async function main(): Promise<void> {
   (window as unknown as { __booted: boolean }).__booted = true; $('boot').remove(); let wait = 0, size = `${innerWidth}x${innerHeight}`;
   addEventListener('resize', () => { if (document.activeElement instanceof HTMLInputElement) return; clearTimeout(wait); wait = window.setTimeout(() => { const s = `${innerWidth}x${innerHeight}`; if (s === size) return; size = s; play!.turned(); play!.view.draw(); }, 180); }); // the keyboard also resizes, and that is not a turn
   const seen = prefs.get('version'), old = archive ? (await archive.worlds().catch(() => [])).length : 0; if (seen && seen !== BUILD) { if (old && !list.length) openSheet('notes', 'עולם חדש לגמרי', [text('עולם חי הוא מעכשיו כדור הארץ האמיתי, עם חיות שבאמת חיו. מתחילים בעמק אחד, בסוף תור הקרטיקון.', 'body', screen.text), text('העולמות הקודמים לא נמחקו. הם בארכיון, בתוך "העולמות שלי".', 'body', screen.text), button({ label: 'אל העמק', hot: true, onTap: () => closeSheet() })]); else toast(`עודכן לגרסה ${VERSION}. העולם ממשיך מאותו רגע.`); } prefs.set('version', BUILD);
-  addEventListener('blur', () => { if (!updating) void saveNow(); }); // the screen is taken from us: on a slow phone the shell's own word comes only after the home screen has been drawn
-  setInterval(() => void saveNow(), 30000); if (!inApp) { document.addEventListener('visibilitychange', () => { if (document.hidden) void saveNow(); }); addEventListener('pagehide', () => void saveNow()); } // in the app the shell tells us when to save
+  setInterval(() => { if (Date.now() - lastSaved > 10000 || view0() !== savedView) void saveNow(); }, 1000); // often, and at once when the distance or the animal we follow changes: on a slow phone Android's word that we left comes seconds too late
+  if (!inApp) { document.addEventListener('visibilitychange', () => { if (document.hidden) void saveNow(); }); addEventListener('pagehide', () => void saveNow()); } // in the app the shell tells us when to save
   if (wentBack) setTimeout(() => toast('הגרסה החדשה לא הצליחה לעלות, אז חזרנו לקודמת. העולם לא נפגע.', undefined, 12000), 800); started(); setTimeout(() => void checkUpdate(false), 2500);
 }
 // a small handle for the automatic tests
