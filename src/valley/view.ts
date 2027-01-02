@@ -3,7 +3,7 @@ import { KINDS } from '../beast/kinds';
 import { loadBody, Sculptor, type Cell, type Skin } from '../gfx/body';
 import { GL, type Program, type Sheet, type Target, type Tex } from '../gfx/gl';
 import { clamp } from '../gfx/m34';
-import { BURNT, FOGS, ICE, MATS, rgb, STORM, SUNSET, table, TONES } from '../gfx/palette';
+import { BURNT, FOGS, ICE, MATS, PAINTS, rgb, table, TONES } from '../gfx/palette';
 import { FINAL_FS, GROUND_FS, QUAD_VS, SHADOW_FS, SHADOW_VS, SKY_FS, SPRITE_FS, SPRITE_VS } from '../gfx/shaders';
 import type { Beast, Kind } from './beast';
 import { bank, DEEP, LAY, WIDTH, type Thing } from './land';
@@ -24,7 +24,7 @@ export class View {
   constructor(private readonly gl: GL, readonly W: number, readonly H: number, /** screen pixels in one pixel of the picture */ readonly scale: number, life: Life, private readonly sets: Record<13 | 26, Sheets>, private readonly skins: Record<Kind, Skin>) {
     this.life = life; this.pitch = this.tall ? 0.33 : 0.22;
     this.sky = gl.program(QUAD_VS, SKY_FS); this.sprite = gl.program(SPRITE_VS, SPRITE_FS); this.shadow = gl.program(SHADOW_VS, SHADOW_FS); this.ground = gl.program(QUAD_VS, GROUND_FS); this.final = gl.program(QUAD_VS, FINAL_FS); this.dots = gl.program(DOT_VS, DOT_FS); this.sculptor = new Sculptor(gl); this.sculptor.pitch = this.pitch;
-    this.back = gl.target(W, H); this.main = gl.target(W, H, true); this.lay = gl.target(W, H); this.pal = gl.texture(TONES, MATS * FOGS * 8, table(SUNSET));
+    this.back = gl.target(W, H); this.main = gl.target(W, H, true); this.lay = gl.target(W, H); this.pal = gl.texture(TONES, MATS * FOGS * 8, table(PAINTS.valley));
     const g = gl.g, q = g.createBuffer()!; g.bindBuffer(g.ARRAY_BUFFER, q); g.bufferData(g.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), g.STATIC_DRAW); this.buf = g.createBuffer()!;
     this.quadVao = g.createVertexArray()!; g.bindVertexArray(this.quadVao); g.bindBuffer(g.ARRAY_BUFFER, q); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
     this.instVao = g.createVertexArray()!; g.bindVertexArray(this.instVao); g.bindBuffer(g.ARRAY_BUFFER, q); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0); g.bindBuffer(g.ARRAY_BUFFER, this.buf); g.bufferData(g.ARRAY_BUFFER, this.data.byteLength, g.DYNAMIC_DRAW);
@@ -62,7 +62,7 @@ export class View {
   /** What lives beyond the edge of this picture is not drawn, but nobody is ever lost. */
   draw(): void {
     const { gl, W, H, life } = this, g = gl.g, s = life.s, set = this.sets[this.zoom], k = this.zoom / 13, far = this.py(DEEP), q = (p: Program, n: string): WebGLUniformLocation | null => p.at.get(n) ?? null, u = Math.round(k), land = life.land;
-    SUNSET.sky.forEach((c, i) => { const a = rgb(c), b = rgb(STORM[i]!); for (let j = 0; j < 3; j++) this.skyList[i * 3 + j] = (a[j]! + (b[j]! - a[j]!) * s.wet) / 255 + this.flash * 0.35; });
+    PAINTS.valley.mood.sky.forEach((c, i) => { const a = rgb(c), b = rgb(PAINTS.valley.storm[i]!); for (let j = 0; j < 3; j++) this.skyList[i * 3 + j] = (a[j]! + (b[j]! - a[j]!) * s.wet) / 255 + this.flash * 0.35; });
     g.disable(g.BLEND); g.disable(g.DEPTH_TEST); this.bodies();
     // behind the river
     gl.into(this.back); this.common(this.sky); g.uniform1f(q(this.sky, 'uHorizon'), far - 2); this.quad();

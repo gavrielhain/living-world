@@ -11,7 +11,7 @@ export const REST: Stance = { x: 0, y: 0, z: 0, pitch: 0, roll: 0, sway: 0, ches
 export const KEYS = Object.keys(REST) as (keyof Stance)[];
 /** Where a foot is, in the animal's own space: shift from standing, turn of the sole, and how far the foot is folded. */
 export interface Foot { x: number; y: number; z: number; yaw: number; curl: number }
-export interface Leg { /** upper, lower, foot, toes (toes may be missing: -1) */ bones: [number, number, number, number]; /** names of its joints: hip, knee, ankle, ball of the foot; the left side */ joints: [string, string, string, string]; left: boolean; /** hangs on the chest */ fore: boolean; /** where the middle joint points */ pole: V; /** stands on its toes: how the toes give when the foot lifts */ toes?: number; lie?: V }
+export interface Leg { /** upper, lower, foot, toes (toes may be missing: -1) */ bones: [number, number, number, number]; /** names of its joints: hip, knee, ankle, ball of the foot; the left side */ joints: [string, string, string, string]; left: boolean; /** hangs on the chest */ fore: boolean; /** where the middle joint points */ pole: V; /** stands on its toes: how the toes give when the foot lifts */ toes?: number; lie?: V; /** how far its knees turn out when it lies */ sprawl?: number; /** how the foot turns to lie along the ground */ flat?: number }
 export interface Rig { bones: number; hips: V; chestAt: V; trunk: number; chest: number; neck: [number, string][]; head: [number, string]; jaw: [number, string]; /** how wide the mouth was sculpted */ gape?: number; tail: [number, string][]; legs: Leg[]; tailSag?: number; /** a body that is not built like the others */ whole?: (j: Record<string, V>, s: Stance, feet: Foot[]) => M[]; extra?: undefined | ((m: M[], s: Stance, j: (n: string) => V) => void) }
 const P: V = [0.3, 0, 1];
 /** Every bone, from where it was at rest to where it is now. */
@@ -25,8 +25,8 @@ export function pose(r: Rig, J: Record<string, V>, s: Stance, feet: Foot[]): M[]
   r.legs.forEach((l, i) => {
     const f = feet[i]!, k = l.left ? 1 : -1, S = (v: V): V => [v[0], v[1], v[2] * k], [hip, knee, ankle, toe] = l.joints.map(j) as [V, V, V, V], from = l.fore ? C : T, h = at(from, S(hip));
     const lie = l.lie ?? [0.5, 0, 0.1], tk = s.tuck, off: V = [f.x + lie[0] * tk, f.y, f.z + lie[2] * k * tk];
-    let F = times(move(off), about(S(toe), times(rotY(f.yaw), rotZ(-f.curl - s.fold * 0.6)))); if (s.limp > 0) { const L = times(from, about(S(hip), rotZ(0.10 * (l.fore ? -1 : 1)))); F = blend(F, L, s.limp); }
-    const an = at(F, S(ankle)), kn = bend(h, an, len(sub(knee, hip)), len(sub(ankle, knee)), dir(from, S(mixV(l.pole, [0.55, -0.1, 1.5], tk * 0.8)))), A = S(P), B = dir(from, A);
+    let F = times(move(off), about(S(toe), times(rotY(f.yaw), rotZ(-f.curl - s.fold * (l.flat ? 0 : 0.6) + (l.flat ?? 0) * tk)))); if (s.limp > 0) { const L = times(from, about(S(hip), rotZ(0.10 * (l.fore ? -1 : 1)))); F = blend(F, L, s.limp); }
+    const an = at(F, S(ankle)), kn = bend(h, an, len(sub(knee, hip)), len(sub(ankle, knee)), dir(from, S(mixV(l.pole, [0.55, -0.1, 1.5], tk * 0.8 * (l.sprawl ?? 1))))), A = S(P), B = dir(from, A);
     m[l.bones[0]] = times(frame(h, kn, B), inverse(frame(S(hip), S(knee), A))); m[l.bones[1]] = times(frame(kn, an, B), inverse(frame(S(knee), S(ankle), A))); m[l.bones[2]] = F;
     if (l.bones[3] >= 0) { const c = f.curl + s.fold * 0.6; m[l.bones[3]] = times(F, about(S(toe), rotZ(c * (l.toes ?? 0.45)))); }
   });
