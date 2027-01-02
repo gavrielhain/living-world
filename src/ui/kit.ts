@@ -1,6 +1,6 @@
 import { haptic } from '../app/native';
-import { Bitmap } from '../art/bitmap';
-import { css, R, type RampName } from '../art/palette';
+import { Bitmap } from './bitmap';
+import { css, R, type RampName } from './palette';
 import { drawLine, measure, ROWS, wrap } from '../text/font';
 import { ICONS, type IconName } from './icons';
 
