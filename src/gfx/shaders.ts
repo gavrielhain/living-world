@@ -1,7 +1,7 @@
 /** All shaders. Positions are art pixels from the top left. Colours come only from the palette texture or the sky list. */
-/** One point of a picture, and never one outside it: what lies there is no memory of ours. */
+/** One point of a picture. Whoever asks must stay inside it. Never ask a picture for its size (textureSize): some drivers answer with the size of another one, and the valley turns black. */
 const SPOT = `/* from 0 to 1 between two edges, in either order */ float rise(float a,float b,float x){ float t=clamp((x-a)/(b-a),0.,1.); return t*t*(3.-2.*t); }
-vec4 spot(sampler2D t,ivec2 q){ return texelFetch(t,clamp(q,ivec2(0),textureSize(t,0)-1),0); }
+vec4 spot(sampler2D t,ivec2 q){ return texelFetch(t,q,0); }
 `;
 const COMMON = SPOT + `
 uniform vec3 uSun; uniform vec4 uPower; uniform float uTime; uniform sampler2D uPal;
@@ -47,11 +47,11 @@ export const SHADOW_VS = `uniform vec2 uSize; uniform vec3 uLay; in vec2 aPos; i
 void main(){ float foot=aOpt.y; vec2 k=aPos; float h=foot-k.y*aDst.w; vec2 p=vec2(aDst.x+k.x*aDst.z+uLay.x*h, aDst.y+foot+uLay.y*h); vUv=k*aSrc.zw; vOpt=aOpt; vSrc=aSrc; p=p/uSize*2.-1.; gl_Position=vec4(p.x,-p.y,0,1); }`;
 export const SHADOW_FS = SPOT + `uniform sampler2D uTex; in vec2 vUv; flat in vec4 vOpt; flat in vec4 vSrc; out vec4 o; void main(){ vec2 q=floor(vUv); if(vOpt.x>.5) q.x=vSrc.z-1.-q.x; if(int(spot(uTex,ivec2(vSrc.xy+q)).b*255.+.5)>>3==0) discard; o=vec4(1); }`;
 /** Ground, bank and river. The river mirrors what was already drawn behind it. */
-export const GROUND_FS = COMMON + `uniform sampler2D uTex,uShade,uBack; uniform vec2 uSize; uniform vec4 uCam; /* left edge in px, foot line y, px per metre deep, px per metre */ uniform vec2 uSunAt; uniform float uWet; uniform vec2 uFar; /* depth of far bank, ground texture height */ uniform vec3 uSky[14]; in vec2 vPix; out vec4 o;
+export const GROUND_FS = COMMON + `uniform sampler2D uTex,uShade,uBack; uniform vec2 uSize; uniform vec4 uCam; /* left edge in px, foot line y, px per metre deep, px per metre */ uniform vec2 uSunAt; uniform float uWet; uniform vec3 uFar; /* depth of far bank, ground texture height */ uniform vec3 uSky[14]; in vec2 vPix; out vec4 o;
 float bank(float x){ return 33.5+2.6*sin(x*.071+1.)+1.5*sin(x*.19+2.)+.5*sin(x*.53); }
 void main(){ vec2 p=floor(vPix); float z=(uCam.y-p.y)/uCam.z, x=(p.x+uCam.x)/uCam.w; float e=bank(x)+(vn(vec2(x*2.3,z*.7))-.5)*1.1; float shade=spot(uShade,ivec2(p.x,uSize.y-1.-p.y)).r; float far=uCam.y-uFar.x*uCam.z;
   if(p.y<far){ discard; }
-  if(z<e){ float w=mod(p.x+uCam.x,float(textureSize(uTex,0).x)), rows=uFar.y; float v=p.y-(uCam.y-rows); if(v<0.) v=mod(-v-1.,rows); if(v>=rows){ float k=floor(rows*.7); v=mod(v-rows,2.*k); v=v<k?rows-1.-v:rows-2.*k+v; } Tx t=unpack(spot(uTex,ivec2(w,clamp(v,0.,rows-1.))).rgb);
+  if(z<e){ float w=mod(p.x+uCam.x,uFar.z), rows=uFar.y; float v=p.y-(uCam.y-rows); if(v<0.) v=mod(-v-1.,rows); if(v>=rows){ float k=floor(rows*.7); v=mod(v-rows,2.*k); v=v<k?rows-1.-v:rows-2.*k+v; } Tx t=unpack(spot(uTex,ivec2(w,clamp(v,0.,rows-1.))).rgb);
     float wet=max(rise(3.2,.2,e-z),uWet*rise(.52,.70,vn(vec2(x*.55,z*1.6)))); if(wet>.55+.3*bayer(p)) t.mat=17; t.tone-=wet*.75; t.ao=max(t.ao,.5); float l=light(t,shade*.92)*.80-.02*rise(0.,40.,uCam.y-p.y-90.); // low sun rakes along the soil
     if(wet>.8&&shade<.5) l+=.20*step(.62,vn(vec2(x*3.,z*9.)))*rise(260.,20.,abs(p.x-uSunAt.x));
     if(e-z<.16) l+=.25; o=vec4(pal(t.mat,clamp(l*8.2+(bayer(p)-.5)*.35,0.,7.),0),1); return; }
