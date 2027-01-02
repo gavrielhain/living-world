@@ -7,9 +7,16 @@ On 2027-01-01 the owner replaced the whole vision. The new one is at the end of 
 Download page: https://github.com/gavrielhain/living-world/releases/tag/latest
 
 ## Exact next step
-1. **Stage 1 is built and sits in draft PR #2** (branch `claude/exciting-wright-1p5s0q`, version 0.7.0). The owner approved the style on 2027-01-02 and asked for "everything to 10" and "no glitches".
-2. Publishing happens only from `main`. Merging the PR needs the owner's clear yes.
-3. After the merge: check that the release appeared, then the short Hebrew report. Then stop until "המשך" (stage 2, the planet and time).
+1. Stage 1 was approved and merged on 2027-01-02 (version 0.7.0, PR #2).
+2. On 2027-01-02 the owner wrote: "כן, תפרסם את גרסה 0.7.0, ותמשיך עם כל השלבים". So the stages go on one after the other **without stopping for "המשך"**. Everything else in the vision still holds: both review loops, honest scores, the end-of-stage list, a short Hebrew report after every stage.
+3. **Now: stage 2, the planet and time.** The order of work, tick off as it is done:
+   - [x] Map data of the real past continents, with credits (`tools/planet`, `public/planet`)
+   - [x] The globe: drawn in pixels, turned by a finger, changing with time, zoom from the whole Earth to a place
+   - [x] The timeline: eras, famous events, jumps, climate, oxygen, "איפה זה היום"
+   - [x] The existing valley becomes one place among others (Cretaceous)
+   - [ ] Ice Age, Jurassic (land, same engine as the valley)
+   - [ ] Devonian, Cambrian and Ediacaran (water), first cells (under a microscope)
+   - [ ] Reviews, publishing, report
 
 ## The owner, and how to talk
 - Does not write code, has only a phone (Samsung Galaxy A35, Android 16). Never ask them to run commands. Simple, short, gender-neutral Hebrew. Code and comments in English, all app text Hebrew, correct RTL.
@@ -28,6 +35,8 @@ Download page: https://github.com/gavrielhain/living-world/releases/tag/latest
 | The giant pterosaur (Quetzalcoatlus) is known from Texas, not from this valley | If it is shown, mark it משוער and tell the owner |
 | No grass in the valley | None was found with certainty in that flora |
 | New worlds live in a database of their own (`living-world-2`) | If an update is taken back, the old version still opens its own worlds |
+| Time on the ruler runs from right (the beginning) to left (today) | Like a Hebrew line |
+| Every visited place waits exactly as it was left | Saves stay simple, nobody dies while we look away |
 | Keep: `android/` shell, signing key, updates, saves, workflow | The good part of the old app |
 
 ## Code map
@@ -35,8 +44,9 @@ Download page: https://github.com/gavrielhain/living-world/releases/tag/latest
 `src/gfx/`: `palette.ts` (materials, 8 tones, sky, storm), `body.ts` (poses a mesh and settles it into art pixels every frame), `gl.ts`, `shaders.ts`, `m34.ts`.
 `src/beast/`: `gait.ts` (planted feet), `rig.ts`, `body.ts` (Frame: what a body does now), one file per species, `kinds.ts`. Look at them with `beasts.html` and `tools/beasts.cjs`.
 **The valley** `src/valley/`: `land.ts` (ground, bank, plants), `way.ts` (way finding), `life.ts` (State = plain data that is saved; movement, senses, blows, flying, being led), `minds.ts` (what each kind wants, and the reason in Hebrew), `evening.ts` (an evening lasts 600 s, then 4-8 months pass: births, growth, deaths, comings), `powers.ts` (ten powers, `Memory` = undo), `view.ts` (drawing, touching), `load.ts`, `names.ts`. `valley.html` + `main.ts`: the valley alone, for the tools.
+**The Earth** `src/planet/`: `maps.ts` (the packed maps, where known places lay, how ground moves between two maps), `winds.ts` (a thread: deserts from winds, ice sheets), `globe.ts` (the shader), `climate.ts`, `time.ts` (eras, moments, old names, the ruler), `places.ts` (places one can go down to). `src/app/planet.ts` is the Earth on the screen. Data is made by `tools/planet/follow.py` and `bake.py` (sources in `docs/facts/earth.md`). Look with `planet.html` and `tools/planet/shot.cjs`.
 **Stories** `src/story/`: `words.ts` (every sentence; `{m|f}` = the hero, `<m|f>` = the other one, `%N %O %M`), `teller.ts` (turns deeds into chapters; the same deeds always give the same words).
-**App** `src/app/`: `main.ts` (start, saves, worlds, settings, updates), `play.ts` (camera, touch, cards, joystick, powers, story sheets), `screen.ts` (sheets and notices), `save.ts` (format 4), `store.ts` (database `living-world-2`), `archive.ts` (database `living-world`, the worlds of 0.1-0.6: never written over, version stays 1), `native.ts`, `updates.ts`. `src/ui/`: pixel buttons, icons, style. `src/text/`: typeface, `facts.ts` (real facts on the cards).
+**App** `src/app/`: `main.ts` (start, saves, worlds, settings, updates), `play.ts` (camera, touch, cards, joystick, powers, story sheets), `screen.ts` (sheets and notices), `save.ts` (format 5: the Earth's `gaze`, `at` = the place we are in or '', and `places`), `store.ts` (database `living-world-2`), `archive.ts` (database `living-world`, the worlds of 0.1-0.6: never written over, version stays 1), `native.ts`, `updates.ts`. `src/ui/`: pixel buttons, icons, style. `src/text/`: typeface, `facts.ts` (real facts on the cards).
 **Checks**: `npx vitest run` (parts: save text, life, story); `node tools/e2e.cjs <dir> 4180 play` and `... 4181 shell` (built page with a stand-in phone); `tools/apk-test.mjs` (real APK on GitHub's virtual phone); `tools/trace.sh [seeds] [minutes]` (stuck, sliding, overlaps); `tools/life-stories.ts` (reads out stories). With `npx vite --port 5173`: `tools/valley-shot.cjs`, `tools/valley-film.cjs`, `tools/phone.cjs out script.cjs` (drives the whole app; `?test&still&seed=name` stops its clock).
 
 ## Rules that must not be broken
@@ -56,13 +66,13 @@ Download page: https://github.com/gavrielhain/living-world/releases/tag/latest
 | Joystick, ten powers, undo | done |
 | Evenings and months, life stories | done, samples in `docs/writing/` |
 | The valley inside the app, old worlds in the archive, old code removed | done |
-| Published | **no, waits for the owner's yes** |
+| Published | merged on 2027-01-02, the owner said yes |
 
 Pictures: `docs/art/`. Scores: `docs/art/reviews.md`.
 
 ### Known problems and limits
 - Speed on the real phone is not measured. Settings shows pictures per second.
-- The virtual phone on GitHub sometimes dies ("device not found"); the workflow tries once more by itself. If it dies twice, suspect our drawing: serve `dist/` to its Chrome with single WebGL commands switched off, a few variants at once, let the page send back `canvas.toDataURL()`, and look at the pictures (an example is in the git history: `tools/probe`, commit 76426e7).
+- The virtual phone on GitHub sometimes dies ("device not found"); the workflow tries once more by itself. It died twice in a row in the release run of 0.7.0 on code that had just passed, and passed when run again; the cause is not known. The test now prints its memory and keeps its crash files in `shots`. If it dies twice, suspect our drawing: serve `dist/` to its Chrome with single WebGL commands switched off, a few variants at once, let the page send back `canvas.toDataURL()`, and look at the pictures (an example is in the git history: `tools/probe`, commit 76426e7).
 - Android's word that the app was left can come seconds late (6.7 s measured on the virtual phone, and no `blur` at all). So the world is saved about every 10 s, and at once when the distance or the followed animal changes.
 - No sound yet. Courting is not shown. Only evenings: no full day and night.
 - The evening a pterosaur lands beside a conifer, a wing can brush the trunk.
