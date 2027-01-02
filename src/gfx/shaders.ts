@@ -8,7 +8,7 @@ uniform vec3 uSun; uniform vec4 uPower; uniform float uTime; uniform sampler2D u
 // uPower: open sky, sun, rim light from behind, flash
 float h21(vec2 p){ uvec2 q=uvec2(ivec2(p)+ivec2(40000)); uint h=q.x*374761393u+q.y*668265263u; h=(h^(h>>13u))*1274126177u; return float((h^(h>>16u))&0xffffffu)/16777215.; }
 float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
-float bayer(vec2 p){ ivec2 q=ivec2(p)&3; int m[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return (float(m[q.y*4+q.x])+.5)/16.; }
+float bayer(vec2 p){ ivec2 q=ivec2(p)&3; int d=q.x^q.y; return (float((d&1)*8+(q.y&1)*4+(d>>1)*2+(q.y>>1))+.5)/16.; }
 vec3 pal(int mat,float tone,int fog){ return spot(uPal,ivec2(clamp(int(floor(tone)),0,7),fog*32+mat)).rgb; }
 struct Tx{ vec3 n; float ao,tone; int mat; };
 Tx unpack(vec3 c){ ivec3 b=ivec3(c*255.+.5); Tx t; t.mat=b.b>>3; vec2 n=vec2(b.r>>3,b.g>>3)/31.*2.-1.; t.n=vec3(n,sqrt(max(0.,1.-dot(n,n)))); t.ao=float(b.r&7)/7.; t.tone=float(b.g&7)/7.*2.-1.; return t; }
