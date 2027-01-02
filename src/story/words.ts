@@ -1,4 +1,4 @@
-import type { Kind } from '../valley/beast';
+import { hunter, type Kind } from '../valley/beast';
 /**
  * Every sentence a life can be told with. {m|f} follows the hero, <m|f> follows the other one.
  * %N the hero, %O the other one (named with its kind the first time).
@@ -7,7 +7,7 @@ import type { Kind } from '../valley/beast';
 export type Kin = 'mother' | 'father' | 'child' | 'sibling' | 'herd' | 'none';
 export interface C { kind: Kind; small: boolean; ok?: Kind; osmall: boolean; /** how many times this happened to the hero before */ n: number; /** earlier meetings with the same other */ met: number; note: string; kin: Kin; wounded: boolean; evening: number; grewHere: boolean; orphan: boolean; herd: number; /** children it already had */ kids: number }
 export type Line = [string, ((c: C) => unknown)?];
-const eats = (c: C): boolean => c.kind === 'rex';
+const eats = (c: C): boolean => hunter(c.kind);
 const trike = (c: C): boolean => c.kind === 'trike', edmo = (c: C): boolean => c.kind === 'edmo', first = (c: C): boolean => c.met === 0, again = (c: C): boolean => c.met > 0, often = (c: C): boolean => c.met > 2, kid = (c: C): boolean => c.small, big = (c: C): boolean => !c.small;
 
 export const LINES: Record<string, Line[]> = {

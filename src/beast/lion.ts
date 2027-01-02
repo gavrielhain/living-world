@@ -4,7 +4,7 @@ import { growAll, heavy, type Species } from './species';
 const s = Math.sin, W = Math.PI * 2;
 export const LION: Species = {
   id: 'lion', name: 'אריה המערות', long: 2.1, high: 1.25, mass: 0.25, tones: 4, place: 'steppe', size: [0.34, 1],
-  rig: fours([0, 0.92, 0], [0.55, 0.85, 0], { toes: 0.8, sprawl: 0.2, flat: [1.0, 0.9], lieHind: [0.44, 0, 0.07], lieFore: [0.38, 0, 0.02] }),
+  rig: fours([0, 0.92, 0], [0.55, 0.85, 0], { toes: 0.8, sprawl: 0.2, flat: [1.35, 0.35], lieHind: [0.22, 0, 0.10], lieFore: [0.38, 0, 0.02] }),
   gait: { stand: [[-0.05, 0.155], [0.99, 0.15], [-0.05, -0.155], [0.99, -0.15]], walk: [0, 0.25, 0.5, 0.75], run: [0, 0.55, 0.10, 0.65], duty: [0.64, 0.30], stride: [1.35, 4.8], pace: 1.1, fast: 11, lift: 0.11, fold: [0.9, 1.0, 0.9, 1.0], loose: 0.15 },
   mouth: 1.78,
   acts: {

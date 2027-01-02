@@ -11,9 +11,8 @@ export class Studio {
   need(realm: string): Promise<void> { let p = this.asked.get(realm); if (!p) { p = this.load(realmOf(realm)); p.catch(() => this.asked.delete(realm)); this.asked.set(realm, p); } return p; }
   has(realm: string): boolean { return this.all.has(realm); }
   private async load(r: Realm): Promise<void> {
-    const { gl } = this, L = (n: string, again = false): Promise<Sheet> => loadSheet(gl, `art/${n}`, again), A = (n: string, again = false): Promise<Sheet> => L(r.art + n, again);
+    const { gl } = this, L = (n: string, again = false): Promise<Sheet> => loadSheet(gl, `art/${n}`, again).then((s) => { gl.keep(s.tex); return s; }), A = (n: string, again = false): Promise<Sheet> => L(r.art + n, again);
     const [skins, tr26, tr13, tr7, tr4, l13, l26, g13, g26, cl] = await Promise.all([loadSkins(gl, r.kinds), A('trees-26'), A('trees-13'), A('trees-7'), A('trees-4'), A('low-13'), A('low-26'), A('ground-13', true), A('ground-26', true), L('clouds')]);
-    for (const s of [tr26, tr13, tr7, tr4, l13, l26, g13, g26, cl]) gl.keep(s.tex); // these outlive every view
     this.all.set(r.id, { skins, sets: { 13: { trees: tr13, low: l13, ground: g13, far: [tr7, tr4, tr4], clouds: cl }, 26: { trees: tr26, low: l26, ground: g26, far: [tr13, tr7, tr4], clouds: cl } } });
   }
   /** A view of a place whose art is here. */

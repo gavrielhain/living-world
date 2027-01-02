@@ -1,6 +1,7 @@
-import { NATURE, type Kind } from '../valley/beast';
+import { hunter, NATURE, type Kind } from '../valley/beast';
 import type { Deed, Past, State } from '../valley/life';
-import { AFTER, BETWEEN, BOOK, END, FOE, LINES, OPEN, OPENEND, TITLES, WISHES, type C, type Kin, type Line, type Wish } from './words';
+import { bookOf } from './books';
+import type { C, Kin, Line, Wish } from './words';
 export interface Chapter { evening: number; title: string; text: string[] }
 export interface Story { id: number; name: string; title: string; chapters: Chapter[]; ended: boolean; wish: string }
 interface Ev { key: string; d: Deed; o?: Past; w: number; note: string; small: boolean; osmall: boolean }
@@ -9,10 +10,10 @@ const NUM = ['', '', '', 'שלושה', 'ארבעה', 'חמישה', 'שישה', '
 const hash = (a: number, b: number): number => { let h = Math.imul(a ^ 0x9e3779b9, 2654435761) ^ Math.imul(b + 0x7f4a, 1597334677); h ^= h >>> 15; h = Math.imul(h, 2246822519); return (h ^ (h >>> 13)) >>> 0; };
 export const kindName = (k: Kind, male: boolean, small = false): string => (small ? NATURE[k].young : NATURE[k].title)[male ? 0 : 1];
 /** "הטירנוזאורית", "גורת הטריצרטופס": the one we know of. */
-export const the = (k: Kind, male: boolean, small = false): string => { const w = kindName(k, male, small).split(' '); return w.length === 1 ? 'ה' + w[0] : w[0]!.startsWith('גור') ? `${w[0]} ה${w[1]}` : `ה${w[0]} ה${w[1]}`; };
+export const the = (k: Kind, male: boolean, small = false): string => { const w = kindName(k, male, small).split(' '), of = w.length > 1 && /^(גורת?|עגלת?|עופרת?|זכר|נקבת|אריה|לביאת)$/.test(w[0]!); return w.map((q, i) => (of && !i ? q : 'ה' + q)).join(' '); };
 /** The life of one of them, out of what really happened to it. The same deeds always give the same words. */
 export function tell(s: State, id: number): Story | undefined {
-  const me = s.people.find((p) => p.id === id); if (!me) return undefined;
+  const me = s.people.find((p) => p.id === id); if (!me) return undefined; const { AFTER, BETWEEN, BOOK, END, FOE, LINES, OPEN, OPENEND, TITLES, WISHES } = bookOf(s.realm);
   const people = new Map(s.people.map((p) => [p.id, p])), mine = s.deeds.filter((d) => d.who === id || d.to === id), now = s.beasts.find((b) => b.id === id), kids = s.people.filter((p) => p.mother === id || p.father === id), grew = mine.find((d) => d.what === 'grew' && d.who === id), died = mine.find((d) => d.what === 'died' && d.who === id);
   const kin = (o: Past | undefined): Kin => (!o ? 'none' : o.id === me.mother ? 'mother' : o.id === me.father ? 'father' : o.mother === id || o.father === id ? 'child' : o.mother && o.mother === me.mother ? 'sibling' : o.kind === me.kind ? 'herd' : 'none'), close = (k: Kin): boolean => k !== 'none' && k !== 'herd';
   const start = me.born > 0 ? me.born : Math.min(s.evening, ...s.deeds.filter((d) => d.who === id || d.to === id).map((d) => d.evening)), last = died?.evening ?? s.evening, flags = mine.filter((d) => d.who === id ? true : d.to === id).map((d) => ({ n: d.n, s: !!((d.f ?? 0) & (d.who === id ? 1 : 2)) }));
@@ -21,11 +22,11 @@ export function tell(s: State, id: number): Story | undefined {
   const evs = new Map<number, Ev[]>(), put = (d: Deed, key: string, o?: Past, note = '', w = WEIGHT[key] ?? 1): void => { const l = evs.get(d.evening) ?? []; evs.set(d.evening, l); l.push({ key, d, ...(o ? { o } : {}), w, note, small: smallAt(d.n), osmall: !!((d.f ?? 0) & (d.who === id ? 2 : 1)) }); };
   for (const d of s.deeds) {
     if (d.evening < start || (died && d.n > died.n)) continue; const o = people.get(d.who === id ? d.to ?? -1 : d.who), t = people.get(d.to ?? -1), k = kin(o), n = String(d.note ?? '');
-    if (d.who === id) { if (d.what === 'struck') { if (o?.kind === 'rex') put(d, 'struckback', o); } else if (d.what === 'killed' && me.kind !== 'rex') put(d, 'felled', o); else if (d.what === 'hand') put(d, n === 'led' ? 'led' : 'hand_' + n, undefined, '', n === 'led' ? 3 : 6); else if (d.what === 'sky') put(d, 'sky_' + n, undefined, '', 6); else if (d.what === 'fed') { if (!mine.some((q) => q.what === 'killed' && q.who === id && q.to === d.to)) put(d, 'fed', o); } else if (d.what === 'died' || d.what === 'born' || d.what === 'came') continue; else if (LINES[d.what]) put(d, d.what, o, n); continue; }
+    if (d.who === id) { if (d.what === 'struck') { if (o && hunter(o.kind)) put(d, 'struckback', o); } else if (d.what === 'killed' && !hunter(me.kind)) put(d, 'felled', o); else if (d.what === 'hand') put(d, n === 'led' ? 'led' : 'hand_' + n, undefined, '', n === 'led' ? 3 : 6); else if (d.what === 'sky') put(d, 'sky_' + n, undefined, '', 6); else if (d.what === 'fed') { if (!mine.some((q) => q.what === 'killed' && q.who === id && q.to === d.to)) put(d, 'fed', o); } else if (d.what === 'died' || d.what === 'born' || d.what === 'came') continue; else if (LINES[d.what]) put(d, d.what, o, n); continue; }
     if (d.to === id) { if (d.what === 'bit') put(d, 'bitten', o, n); else if (d.what === 'adopted' || d.what === 'together') put(d, d.what, o, n); else if (d.what === 'born') put(d, 'kinborn', o, '', 6.5); continue; }
     if (d.what === 'born' && o && o.id !== id && (close(k) || k === 'herd')) put(d, 'kinborn', o, '', k === 'child' ? 6.5 : k === 'sibling' ? 5 : 2);
     else if (d.what === 'died' && o && k !== 'none') put(d, 'kindied', o, n, k === 'mother' ? 8.5 : k === 'child' ? 8 : close(k) ? 7 : 3);
-    else if ((d.what === 'left' || d.what === 'came') && k === 'herd') put(d, d.what, o); else if (d.what === 'left' && close(k)) put(d, 'left', o, '', 4); else if (d.what === 'grew' && k === 'child') put(d, 'childgrew', o, '', 0); else if (d.what === 'rain') put(d, 'rain'); else if (d.what === 'stood' && o?.kind === me.kind && me.kind === 'trike' && smallAt(d.n)) put(d, 'hid', t);
+    else if ((d.what === 'left' || d.what === 'came') && k === 'herd') put(d, d.what, o); else if (d.what === 'left' && close(k)) put(d, 'left', o, '', 4); else if (d.what === 'grew' && k === 'child') put(d, 'childgrew', o, '', 0); else if (d.what === 'rain') put(d, 'rain'); else if (d.what === 'stood' && o?.kind === me.kind && NATURE[me.kind].guards === 'line' && smallAt(d.n)) put(d, 'hid', t);
   }
   // ------------------------------------------------ and how it is told
   const used = new Set<string>(), count = new Map<string, number>(), met = new Map<number, number>(), wounded = new Set<number>(), title = new Set<string>(); let said = new Set<number>();
@@ -44,13 +45,13 @@ export function tell(s: State, id: number): Story | undefined {
     list = list.filter((x) => !(x.key === 'escaped' && (has('bitten', x.o?.id) || has('hid') || has('stood'))) && !(x.key === 'kindied' && (has('orphan', x.o?.id) || has('lost', x.o?.id))) && !(x.key === 'gaveup' && has('killed')) && !(x.key === 'struckback' && has('felled')) && !(x.key === 'alarm' && has('escaped')) && !(x.key === 'rain' && e === start) && x.w > 0);
     const keep = new Set([...list].sort((a, b) => b.w - a.w).slice(0, e === last && !died ? 6 : 5)); for (const x of list.filter((q) => keep.has(q))) {
       const c = ctx(x, e), t = pick(x.key, LINES[x.key], c, x.d.n, x.o); if (x.o && ['escaped', 'bitten', 'stood', 'hid', 'killed', 'gaveup', 'faced', 'strayed', 'driven'].includes(x.key)) met.set(x.o.id, (met.get(x.o.id) ?? 0) + 1); if (x.key === 'bitten') wounded.add(e); count.set(x.key, (count.get(x.key) ?? 0) + 1); if (!t) continue; text.push(t); if (x.w > best) { best = x.w; head = x.key; }
-      if (!foe && x.o?.kind === 'rex' && me.kind !== 'rex' && met.get(x.o.id) === 3) { foe = true; const f = pick('foe', FOE, c, x.d.n, x.o); if (f) text.push(f); }
+      if (!foe && x.o && hunter(x.o.kind) && !hunter(me.kind) && met.get(x.o.id) === 3) { foe = true; const f = pick('foe', FOE, c, x.d.n, x.o); if (f) text.push(f); }
     }
     if (!head && (over || s.dusk > 300) && !(died && e === last)) { const t = pick('quiet', LINES.quiet, ctx({ small: smallAt((evs.get(e)?.[0] ?? { d: { n: grew?.n ?? 0 } }).d.n) }, e), seed); if (t) { text.push(t); head = 'quiet'; } }
     const calm = over && e > start && !died && !['escaped', 'bitten', 'alarm', 'stood', 'hid', 'struckback', 'kindied', 'lost', 'sky_tree', 'sky_ground'].some((k) => has(k)); let turn = false;
     if (wish && (list.some((x) => wish!.by.includes(x.key === 'struckback' ? 'struck' : x.key) && !(wish!.grown && x.small)) || all.some((x) => x.key === 'childgrew' && wish!.by.includes('childgrew')) || (calm && wish.by.includes('quietnight')))) { text.push(say(wish.done)); got ??= wish; wish = undefined; turn = true; }
     if (died && e === last) {
-      const o = people.get(died.to ?? -1), how = String(died.note ?? 'wounds'), c = ctx({ small: smallAt(died.n), ...(o ? { o } : {}) }, e), t = pick('end' + how, END[how === 'hunt' && me.kind === 'rex' ? 'felled' : how] ?? END.wounds, c, died.n, o) ?? say('%N לא {קם|קמה}.'); text.push(t); text.push(say(wish ? wish.never : got ? got.held : '%N {היה|הייתה} כאן, וזה מה שנשאר לומר.'));
+      const o = people.get(died.to ?? -1), how = String(died.note ?? 'wounds'), c = ctx({ small: smallAt(died.n), ...(o ? { o } : {}) }, e), t = pick('end' + how, END[how === 'hunt' && hunter(me.kind) ? 'felled' : how] ?? END.wounds, c, died.n, o) ?? say('%N לא {קם|קמה}.'); text.push(t); text.push(say(wish ? wish.never : got ? got.held : '%N {היה|הייתה} כאן, וזה מה שנשאר לומר.'));
       const near = [...kids, ...[me.mother, me.father].map((q) => people.get(q ?? -1))].find((p) => p && s.beasts.some((b) => b.id === p.id && !b.dead)), a = pick('after', AFTER, ctx({ ...(near ? { o: near } : {}) }, e), died.n + 5, near); if (a) text.push(a); head = 'end';
     } else if (e === last) { const t = pick('openend', OPENEND, ctx({}, e), seed); if (t) text.push(t); }
     chapters.push({ evening: e, title: first && head !== 'end' ? name('first', seed) : turn ? name('wish', seed) : name(head || 'quiet', seed), text });

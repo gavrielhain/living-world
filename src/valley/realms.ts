@@ -8,6 +8,7 @@ export type Put = (kind: Kind, x: number, z: number, male: boolean, age: number,
 export interface Realm {
   id: string; paint: keyof typeof PAINTS; /** folder of its plants and ground */ art: string; kinds: Kind[]; /** how high its trees are, in steps */ tall: Record<string, number>;
   /** What falls from a heavy cloud. */ snow: boolean;
+  say: { where: string; /** how low the sun is, from high to gone */ light: [string, string, string, string]; fall: { name: string; now: string; done: string } };
   /** Names of low plants: the belt on the other bank, and the leaves close to us. */ belt: string[]; sets: { trees: string; low: string };
   plant: (land: Land, d: Dice, put: (set: 'trees' | 'low', name: string, x: number, z: number, r: number, food?: number) => void) => void;
   /** The first evening. Gives back whose life is told first. */ begin: (put: Put, d: Dice) => number;
@@ -15,6 +16,7 @@ export interface Realm {
 }
 const W = 240;
 const HELL: Realm = {
+  say: { where: 'עמק הל קריק, לפני כ־67 מיליון שנה, בסוף תור הקרטיקון. היום זו מונטנה שבארצות הברית.', light: ['השמש עוד גבוהה', 'השמש יורדת', 'השמש נוגעת ביער', 'עוד רגע חושך'], fall: { name: 'גשם', now: 'יורד גשם', done: 'עננים נאספים מעל הנהר.' } },
   id: 'hell', paint: 'valley', art: '', kinds: ['trike', 'rex', 'edmo', 'anky', 'quetz'], snow: false, belt: ['bush0', 'herb3', 'bush1', 'herb2', 'bush0', 'fern3'], sets: { trees: 'trees', low: 'low' },
   tall: { broad0: 17, broad1: 13, broad2: 20, broad3: 15, con0: 27, con1: 22, con2: 31, palm0: 9, palm1: 6 },
   plant(land, d, put) {
@@ -42,6 +44,7 @@ const HELL: Realm = {
 function stones(land: Land, d: Dice, put: (set: 'trees' | 'low', name: string, x: number, z: number, r: number, food?: number) => void): void { for (let i = 0; i < 25; i++) { const k = Math.floor(d.next() * 4), x = d.in(0, W); const z = d.next() < 0.5 ? land.bank(x) + d.in(-1, 1.5) : d.in(2, 30); if (land.things.some((t) => t.r > 0.45 && Math.hypot(t.x - x, t.z - z) < t.r + 6)) continue; put('low', 'rock' + k, x, z, 0.5 + 0.35 * k); } }
 /** The valley of the upper Rhine, some 35 thousand years ago: a dry cold plain of grass, with few trees. Facts: docs/facts/ice-age.md */
 const ICE: Realm = {
+  say: { where: 'עמק הריין העליון, לפני כ־35 אלף שנה, בעידן הקרח האחרון. היום זה הגבול בין גרמניה לצרפת.', light: ['שמש נמוכה וקרה', 'האור נעשה זהוב', 'השמש נוגעת בהרים', 'עוד רגע חושך, והקור איתו'], fall: { name: 'שלג', now: 'יורד שלג', done: 'ענני שלג נאספים מעל הנהר.' } },
   id: 'ice', paint: 'steppe', art: 'steppe/', kinds: ['mammoth', 'bison', 'mega', 'rhino', 'lion'], snow: true, belt: ['grass2', 'sage1', 'grass3', 'willow1', 'grass2', 'grass3'], sets: { trees: 'trees', low: 'low' },
   tall: { pine0: 14, pine1: 17, pine2: 11, birch0: 9, birch1: 7 },
   plant(land, d, put) {

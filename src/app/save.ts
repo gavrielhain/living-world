@@ -1,4 +1,4 @@
-import type { Kind } from '../valley/beast';
+import { NATURE, type Kind } from '../valley/beast';
 import type { State } from '../valley/life';
 /**
  * Save format. Rules that must never be broken:
@@ -20,7 +20,7 @@ type Raw = Record<string, unknown>;
 const MIGRATIONS: Record<number, (s: Raw) => Raw> = {
   4: ({ state, look, ...s }) => ({ ...s, gaze: { ...FIRST }, at: 'hell', places: { hell: { state, look } } }), // the one valley became a place on the Earth
 };
-const KINDS: Kind[] = ['trike', 'rex', 'edmo', 'anky', 'quetz'];
+const KINDS = Object.keys(NATURE) as Kind[];
 export function upgradeSave(raw: unknown): SaveData {
   if (!raw || typeof raw !== 'object') throw new Error('save is not an object'); let s = raw as Raw, f = Number(s.format);
   if (!Number.isInteger(f) || f < 4) throw new Error('save of another world'); if (f > FORMAT) throw new Error('save is from a newer version');

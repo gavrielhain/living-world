@@ -7,18 +7,18 @@ import { Life } from '../valley/life';
 import { GL } from '../gfx/gl';
 import { Maps } from '../planet/maps';
 import { PLACES, type Place } from '../planet/places';
-import { measure, openView } from '../valley/load';
+import { measure, Studio } from '../valley/load';
 import { Archive, type OldMeta } from './archive';
 import { ask, haptic, hello, inApp, on, say, type Insets } from './native';
 import { Planet } from './planet';
 import { Play } from './play';
 import { FIRST, FORMAT, KIND, OLD_KIND, packWorld, unpackJson, upgradeSave, type SaveData, type Spot, type WorldMeta } from './save';
-import { closeSheet, confirmSheet, fit, openName, openSheet, screen, toast, ui } from './screen';
+import { closeSheet, confirmSheet, fit, hush, openName, openSheet, screen, toast, ui } from './screen';
 import { Store } from './store';
 import { allowInstall, BUILD, failed, findUpdates, repair, started, updateApp, updateWorld, type Updates } from './updates';
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T, canvas = $<HTMLCanvasElement>('view'), query = new URLSearchParams(location.search);
 const prefs = { get: (k: string): string | null => { try { return localStorage.getItem(`lw.${k}`); } catch { return null; } }, set: (k: string, v: string): void => { try { localStorage.setItem(`lw.${k}`, v); } catch { /* full or private */ } } };
-let play: Play | undefined, planet: Planet | undefined, /** the place we are in, or '' above the Earth */ at = '', /** every place of the open world that was visited */ spots: Record<string, Spot> = {}, store: Store | undefined, archive: Archive | undefined, meta: WorldMeta | undefined, saving: Promise<void> = Promise.resolve(), lastSaved = 0, savedView = '', updating = false, battery = prefs.get('battery') === '1';
+let studio: Studio, play: Play | undefined, planet: Planet | undefined, /** the place we are in, or '' above the Earth */ at = '', /** every place of the open world that was visited */ spots: Record<string, Spot> = {}, store: Store | undefined, archive: Archive | undefined, meta: WorldMeta | undefined, saving: Promise<void> = Promise.resolve(), lastSaved = 0, savedView = '', updating = false, battery = prefs.get('battery') === '1';
 const broken = (): boolean => !!document.querySelector('.veil');
 
 // ---- saving
@@ -37,16 +37,16 @@ function veil(title: string): { line: Text; fill: HTMLElement; done: () => void 
 function enter(m: WorldMeta, save: SaveData): void { meta = m; prefs.set('valley', m.id); spots = { ...save.places }; at = ''; play!.show(false); planet!.show(save.gaze); if (save.at) { const p = PLACES.find((q) => q.id === save.at); if (p) land(p, false); } }
 /** Goes into a place: the one that was left there, or a new one. */
 function land(p: Place, fresh = true): void {
-  const was = spots[p.id], life = was ? new Life(was.state) : Life.begin(seedOf(`${meta!.name}${p.id === 'hell' ? '' : p.id}`)); planet!.hide(); at = p.id; play!.memory.clear(); play!.pace(1); play!.show(true); play!.enter(life, was?.look); play!.clear(fresh); if (was) return; const h = life.get(life.s.hero); if (!h) return; play!.go(h.id); void saveNow();
+  const was = spots[p.id], life = was ? new Life(was.state) : Life.begin(seedOf(`${meta!.name}${p.id === 'hell' ? '' : p.id}`), p.id); planet!.hide(); hush(); at = p.id; play!.memory.clear(); play!.pace(1); play!.show(true); play!.enter(life, was?.look); play!.clear(fresh); if (was) return; const h = life.get(life.s.hero); if (!h) return; play!.go(h.id); void saveNow();
   setTimeout(() => { if (at === p.id) toast(`${h.name} ${h.male ? 'הוא הקטן' : 'היא הקטנה'} ביותר בעדר. מכאן מתחיל הסיפור.`, { label: h.male ? 'להכיר אותו' : 'להכיר אותה', onTap: () => play!.beastSheet(h.id) }, 9000); }, 1400);
 }
 /** Back up, through the clouds. The place waits exactly as it was. */
 function rise(): void { const p = PLACES.find((q) => q.id === at); if (!p) return; void saveNow().catch(() => {}); spots[at] = { state: play!.life.pack(), look: play!.look }; closeSheet(); play!.show(false); at = ''; planet!.rise(p); void saveNow().catch(() => {}); }
 async function createWorld(name: string): Promise<void> {
   await saveNow().catch(() => {}); const m: WorldMeta = { id: `v${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`, name, created: Date.now(), played: Date.now() }; enter(m, { format: FORMAT, app: VERSION, savedAt: Date.now(), gaze: { ...FIRST }, at: '', places: {} }); if (store) await store.addWorld(m, snapshot());
-  setTimeout(() => { if (!at && !planet!.falling && meta?.id === m.id) toast('זה כדור הארץ לפני 67 מיליון שנה. אפשר לסובב אותו, לנסוע בזמן, או לרדת אל העמק.', undefined, 9000); }, 900);
+  setTimeout(() => { if (!at && !planet!.falling && meta?.id === m.id) toast('זה כדור הארץ לפני 67 מיליון שנה. אפשר לסובב אותו, לנסוע בזמן, או לרדת אל המקומות המסומנים.', undefined, 9000); }, 900);
 }
-async function openWorld(m: WorldMeta): Promise<void> { const { save, skipped } = await store!.load(m.id); enter(m, save); if (skipped) toast('השמירה האחרונה לא נקראה, אז חזרתי לזו שלפניה. הישנה נשמרה בצד.'); }
+async function openWorld(m: WorldMeta): Promise<void> { const { save, skipped } = await store!.load(m.id); if (save.at) await studio.need(save.at); enter(m, save); if (skipped) toast('השמירה האחרונה לא נקראה, אז חזרתי לזו שלפניה. הישנה נשמרה בצד.'); }
 const base64 = (b: Blob): Promise<string> => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok((r.result as string).split(',')[1]!); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 /** Writes a file through the phone's own file chooser. */
 async function writeFile(name: string, make: () => Promise<Blob>): Promise<void> {
@@ -109,8 +109,8 @@ const speedText = (): string => { const g = gaps.reduce((a, b) => a + b, 0) / (g
 function frame(now: number): void { requestAnimationFrame(frame); if (document.hidden) { last = now; return; } const gap = now - last; if (gap < (battery ? 31 : 14)) return; last = now; if (gap < 500) gaps.push(gap); if (gaps.length > 90) gaps.shift(); const dt = Math.min(0.1, gap / 1000); if (at) { play!.step(dt); play!.view.draw(); } else { planet!.step(dt); planet!.draw(); } }
 
 async function main(): Promise<void> {
-  installFrames(document.documentElement); fit(); await meetShell(); const test = query.has('test'), [make, maps] = await Promise.all([openView(canvas, Life.begin(1), test), Maps.open()]), sky = new GL(canvas, test); play = new Play(make, canvas, Life.begin(1), { settings: settingsSheet, rise });
-  planet = new Planet(() => { sky.drop(0); return { gl: sky, ...measure(canvas) }; }, canvas, maps, { settings: settingsSheet, enter: (p) => land(p) }); play.onEvening = () => void saveNow();
+  installFrames(document.documentElement); fit(); await meetShell(); const test = query.has('test'), [, maps] = await Promise.all([(studio = new Studio(canvas, new GL(canvas, test))).need('hell'), Maps.open()]), sky = new GL(canvas, test); play = new Play((l) => studio.view(l), canvas, Life.begin(1), { settings: settingsSheet, rise });
+  planet = new Planet(() => { sky.drop(0); return { gl: sky, ...measure(canvas) }; }, canvas, maps, { settings: settingsSheet, enter: (p) => land(p), ready: (p) => { if (studio.has(p.id)) return true; studio.need(p.id).catch((e) => { console.error(e); if (planet!.turnBack()) toast('לא הצלחתי לרדת לשם. אפשר לנסות שוב.'); }); return false; } }); play.onEvening = () => void saveNow();
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); void saveNow().finally(() => location.reload()); });
   try { store = await Store.open(); } catch (e) { console.error(e); toast('הטלפון לא מאפשר שמירה כרגע. אפשר לשחק, אבל העולם לא יישמר.'); } try { archive = await Archive.open(); } catch (e) { console.error(e); } void navigator.storage?.persist?.();
   const list = store ? await store.worlds() : [], lastId = prefs.get('valley'), order = [...list].sort((a, b) => Number(b.id === lastId) - Number(a.id === lastId)); let open = false;
@@ -124,5 +124,5 @@ async function main(): Promise<void> {
   if (wentBack) setTimeout(() => toast('הגרסה החדשה לא הצליחה לעלות, אז חזרנו לקודמת. העולם לא נפגע.', undefined, 12000), 800); started(); setTimeout(() => void checkUpdate(false), 2500);
 }
 // a small handle for the automatic tests
-Object.assign(window, { lw: { get play() { return play; }, get planet() { return planet; }, get at() { return at; }, rise, place: (id: string) => PLACES.find((p) => p.id === id), land: (id: string) => land(PLACES.find((p) => p.id === id)!), get life() { return play?.life; }, get view() { return play?.view; }, get meta() { return meta; }, gaps, saveNow, importWorld, openWorld, createWorld, archiveSheet, worldsSheet, settingsSheet } });
+Object.assign(window, { lw: { get play() { return play; }, get planet() { return planet; }, get at() { return at; }, rise, place: (id: string) => PLACES.find((p) => p.id === id), land: async (id: string) => { await studio.need(id); land(PLACES.find((p) => p.id === id)!); }, get life() { return play?.life; }, get view() { return play?.view; }, get meta() { return meta; }, gaps, saveNow, importWorld, openWorld, createWorld, archiveSheet, worldsSheet, settingsSheet } });
 main().catch((e) => { console.error(e); window.dispatchEvent(new ErrorEvent('error', { message: String(e) })); });

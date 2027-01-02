@@ -4,7 +4,7 @@ import { grow, growAll, heavy, type Species } from './species';
 const s = Math.sin, W = Math.PI * 2;
 export const MEGA: Species = {
   id: 'mega', name: 'אייל ענק', long: 2.9, high: 3.1, mass: 0.58, tones: 3, place: 'steppe', size: [0.36, 1],
-  rig: fours([0, 1.52, 0], [0.75, 1.4, 0], { toes: 0.8, lieHind: [0.98, 0, 0.1], lieFore: [0.02, 0, 0.03] }),
+  rig: fours([0, 1.52, 0], [0.75, 1.4, 0], { toes: 0.8, flat: [1.3, -1.4], lieHind: [0.52, 0, 0.14], lieFore: [0.02, 0, 0.03] }),
   gait: { stand: [[-0.10, 0.21], [1.28, 0.20], [-0.10, -0.21], [1.28, -0.20]], walk: [0, 0.25, 0.5, 0.75], run: [0, 0.5, 0.5, 1.0], duty: [0.62, 0.34], stride: [1.9, 4.8], pace: 1.35, fast: 10.6, lift: 0.22, fold: [1.0, 1.2, 1.0, 1.2], loose: 0.2 },
   mouth: 2.55,
   acts: {
@@ -12,7 +12,7 @@ export const MEGA: Species = {
     eat: (t) => { const c = (t / 2.0) % 1, w = c * W; return { pitch: -0.07, chest: -0.20, neck: -1.78 + 0.05 * s(w), nod: 0.78 + 0.06 * s(w), turn: 0.12 * s(t * 0.8), jaw: 0.04 + 0.06 * Math.max(0, s(w * 3)), tailWave: 0.15, breath: 0.01 * s(t * 1.7) }; },
     drink: (t) => ({ y: -0.04, pitch: -0.09, chest: -0.24, neck: -1.90, nod: 0.90 + 0.03 * s(t * 5), jaw: 0.04 + 0.03 * s(t * 7), tailWave: 0.1 }),
     look: (t) => ({ neck: 0.26, nod: -0.02, turn: 0.5 * s(t * 0.9), neckYaw: 0.25 * s(t * 0.9 - 0.4), breath: 0.012 * s(t * 2.2) }),
-    sleep: (t) => ({ y: -0.90, chest: 0.02, neck: -0.05, nod: 0.05, neckYaw: 0.2, breath: 0.015 * s(t), jaw: 0.03 * Math.max(0, s(t * 3.6)), tuck: 1, fold: 0.7 }),
+    sleep: (t) => ({ y: -0.97, chest: 0.02, neck: -0.05, nod: 0.05, neckYaw: 0.2, breath: 0.015 * s(t), jaw: 0.03 * Math.max(0, s(t * 3.6)), tuck: 1, fold: 0.7 }),
     threat: (t) => ({ pitch: -0.02, neck: -0.42, nod: -0.36 + 0.06 * s(t * 2.6), turn: 0.14 * s(t * 1.9), tailUp: -0.8 }),
     strike: (t) => { const u = Math.min(1, t / 0.8), b = Math.max(0, u - 0.35) / 0.65; return { x: 0.3 * s(u * Math.PI), chest: -0.12 * (1 - b), neck: -0.9 + 0.9 * b, nod: -0.5 + 0.5 * b, turn: 0.25 * b }; },
     hurt: (t) => ({ y: -0.05, neck: 0.20, nod: 0.2 + 0.05 * s(t * 9), turn: 0.4, tilt: 0.2, jaw: 0.16 }),

@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { nextEvening } from '../src/valley/evening';
+import { NATURE } from '../src/valley/beast';
 import { bank, WIDTH } from '../src/valley/land';
 import { EVENING, Life } from '../src/valley/life';
 import { create, feed, freeze, heal, kill, lightning, Memory, move, rain } from '../src/valley/powers';
 const run = (l: Life, seconds: number, each: () => void = () => {}): void => { for (let i = 0; i < seconds * 20; i++) { l.step(0.05); each(); } };
 describe('the valley', () => {
-  it.each([1, 2, 3, 4])('lives through an evening: nobody slides, jumps, enters the river or gets stuck (valley %i)', (seed) => {
-    const L = Life.begin(seed), was = new Map(L.s.beasts.map((b) => [b.id, { x: b.x, z: b.z, h: b.head }])); let jumps = 0, wet = 0, whirls = 0; const spun = new Map<number, number>(), whys = new Set<string>();
+  it.each([[1, 'hell'], [2, 'hell'], [3, 'hell'], [4, 'ice'], [5, 'ice'], [6, 'ice']] as const)('lives through an evening: nobody slides, jumps, enters the river or gets stuck (valley %i, %s)', (seed, realm) => {
+    const L = Life.begin(seed, realm), was = new Map(L.s.beasts.map((b) => [b.id, { x: b.x, z: b.z, h: b.head }])); let jumps = 0, wet = 0, whirls = 0; const spun = new Map<number, number>(), whys = new Set<string>();
     run(L, 240, () => { for (const b of L.s.beasts) { const w = was.get(b.id) ?? { x: b.x, z: b.z, h: b.head }, d = Math.hypot(b.x - w.x, b.z - w.z); if (!Number.isFinite(d + b.head)) throw new Error('lost ' + b.name); if (d > b.v * 0.05 + 0.25) jumps++; if (!b.dead && b.y < 0.1 && b.z > bank(b.x) + 0.3) wet++; if (b.x < -26 || b.x > WIDTH + 26) throw new Error('left the valley'); let t = b.head - w.h; if (t > Math.PI) t -= 2 * Math.PI; if (t < -Math.PI) t += 2 * Math.PI; const q = (spun.get(b.id) ?? 0) * 0.9985 + t; spun.set(b.id, q); if (Math.abs(q) > 9 && b.y < 0.1) whirls++; was.set(b.id, { x: b.x, z: b.z, h: b.head }); if (b.goal) { if (!b.goal.why) throw new Error(`no reason: ${b.kind} ${b.goal.what}`); whys.add(b.goal.why); } } });
     expect(jumps).toBeLessThan(15); expect(wet).toBe(0); expect(whirls).toBe(0); expect(whys.size).toBeGreaterThan(12);
   }, 60000);
   it('is the same every time, and goes on the same after it was packed', () => { const a = Life.begin(9), b = Life.begin(9); run(a, 30); run(b, 30); expect(a.pack()).toEqual(b.pack()); const c = new Life(a.pack()); run(a, 20); run(c, 20); const q = (l: Life): string => l.s.beasts.map((o) => `${o.name} ${o.x.toFixed(1)} ${o.z.toFixed(1)} ${o.goal?.what}`).join(); expect(q(c)).toBe(q(a)); });
-  it.each([21, 22])('goes on for twenty evenings without dying out or filling up (valley %i)', (seed) => { const L = Life.begin(seed); for (let e = 0; e < 20; e++) { run(L, 15); nextEvening(L); const n = (k: string): number => L.alive.filter((b) => b.kind === k).length; expect(n('trike')).toBeGreaterThan(2); expect(n('edmo')).toBeGreaterThan(2); expect(n('rex')).toBeGreaterThan(0); expect(L.s.beasts.length).toBeLessThan(27); } expect(L.s.deeds.some((d) => d.what === 'born')).toBe(true); expect(L.s.deeds.length).toBeLessThan(1401); expect(new Set(L.s.people.map((p) => p.id)).size).toBe(L.s.people.length); }, 60000);
+  it.each([[21, 'hell'], [22, 'hell'], [23, 'ice'], [24, 'ice']] as const)('goes on for twenty evenings without dying out or filling up (valley %i, %s)', (seed, realm) => { const L = Life.begin(seed, realm); for (let e = 0; e < 20; e++) { run(L, 15); nextEvening(L); const n = (k: string): number => L.alive.filter((b) => b.kind === k).length; for (const k of L.realm.kinds) expect(n(k), k).toBeGreaterThanOrEqual(NATURE[k].herd ? 3 : 1); expect(L.s.beasts.length).toBeLessThan(27); } expect(L.s.deeds.some((d) => d.what === 'born')).toBe(true); expect(L.s.deeds.length).toBeLessThan(1401); expect(new Set(L.s.people.map((p) => p.id)).size).toBe(L.s.people.length); }, 60000);
 });
 describe('powers', () => {
   const at = (): { L: Life; b: Life['s']['beasts'][number] } => { const L = Life.begin(3); run(L, 10); return { L, b: L.get(1)! }; };
