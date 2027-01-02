@@ -7,9 +7,9 @@ On 2027-01-01 the owner replaced the whole vision. The new one is at the end of 
 Download page: https://github.com/gavrielhain/living-world/releases/tag/latest
 
 ## Exact next step
-1. **Stage 1, step 2: waiting for the owner to approve the STYLE** (Triceratops + sunset valley; pictures and films were sent). Build no other animal before that.
-2. If they want changes: change, look again, send again.
-3. After approval, in this order: Tyrannosaurus, Edmontosaurus, Ankylosaurus, pterosaur (each sculpted separately, true sizes) → herd guards, hunt, flight, rest → joystick → 10 powers (time speed, create, move, heal, feed, freeze, kill, rain, lightning, undo) → the life story of one animal → put the valley into the app in place of the old world, old worlds kept as an archive → remove the old code → tests → publish → report. Then stop until "המשך".
+1. **Stage 1 is built and sits in draft PR #2** (branch `claude/exciting-wright-1p5s0q`, version 0.7.0). The owner approved the style on 2027-01-02 and asked for "everything to 10" and "no glitches".
+2. Publishing happens only from `main`. Merging the PR needs the owner's clear yes.
+3. After the merge: check that the release appeared, then the short Hebrew report. Then stop until "המשך" (stage 2, the planet and time).
 
 ## The owner, and how to talk
 - Does not write code, has only a phone (Samsung Galaxy A35, Android 16). Never ask them to run commands. Simple, short, gender-neutral Hebrew. Code and comments in English, all app text Hebrew, correct RTL.
@@ -20,23 +20,24 @@ Download page: https://github.com/gavrielhain/living-world/releases/tag/latest
 | Decision | Why |
 |---|---|
 | Plan for stage 1 approved ("1/2 תעשה את שניהם לפי ההמלצה שלך, מאשר") | Both holdings of the phone, portrait and landscape; real hunting with death and a little blood, nothing shocking |
-| Each species is sculpted by hand as one 3D body with bones (`tools/sculpt`), and baked offline into pixel sheets | One designed body that stays right from every side and in every step; no generic parts |
-| Sheets hold direction of the surface, tone and material, not colours | The sun, shade, lightning and night light the same picture; a mirrored animal is still lit from the right side |
+| Each species is sculpted by hand as one 3D body with bones (`tools/sculpt`), posed live and settled into pixels every frame | One designed body, right from every side; smooth turning, feet that stay on their spot |
+| Pictures hold direction of the surface, tone and material, not colours | The sun, shade, lightning and night light the same picture; a mirrored animal is still lit from the right side |
 | Own small WebGL2 renderer, 1 art pixel = 3 screen pixels on the A35, palette of 8 tones per material | Crisp pixels, planned colours |
 | Two distances: 13 px and 26 px per metre | Triceratops is ~105 and ~210 px long, always whole pixels |
 | Facts are checked first and written in `docs/facts/` | Unsure things are marked משוער |
 | The giant pterosaur (Quetzalcoatlus) is known from Texas, not from this valley | If it is shown, mark it משוער and tell the owner |
 | No grass in the valley | None was found with certainty in that flora |
+| New worlds live in a database of their own (`living-world-2`) | If an update is taken back, the old version still opens its own worlds |
 | Keep: `android/` shell, signing key, updates, saves, workflow | The good part of the old app |
 
 ## Code map
-**New** `tools/sculpt/` (C++, offline): `core.h` (body, bones, pixel settling), `mats.h` (materials, in step with `src/gfx/palette.ts`), `triceratops.h`, `flora.h`, `bake.cpp`, `try.cpp` and `tryflora.cpp` (sheets to look at).
-Build: `g++ -O3 -march=native -ffast-math -std=c++20 -Itools/sculpt tools/sculpt/bake.cpp -lz -lpthread -o bake`, run `bake public/art trike trike26 trees low ground clouds` (trike26 takes about 2 minutes; name only what changed).
-`public/art/`: baked sheets. `src/gfx/`: `palette.ts`, `gl.ts`, `shaders.ts`.
-`src/valley/`: `land.ts` (ground, bank, plants), `herd.ts` (needs, goals, way finding, steps), `view.ts` (drawing), `main.ts` + `valley.html` (a page that shows only the valley; click changes the distance).
-Tools, all need `npx vite --port 5173`: `valley-shot.cjs` (pictures), `valley-film.cjs` (frame sequences and a log of who does what and why). `herd-trace.ts` (no graphics; measures goals, sliding, collisions; run after any change of `herd.ts`: `npx rolldown tools/herd-trace.ts --file X.mjs --platform node`).
-**Old, kept**: `android/`, `tools/pack.mjs`, `apk-test.mjs`, `e2e.cjs`, `src/app/` `store save native updates`, `src/text/font.ts`, `tests/saves/`.
-**Old, to be removed when the valley enters the app**: `src/sim`, `src/life`, `src/art`, `src/render`, `src/text/saga`, `public/worlds/`, and the rest of `src/app`. Worth reading again in stages 4-5, for people only: `src/sim/society.ts`, `src/text/saga/talk*.ts`, `paper*.ts` (talk with an aim, rumours that change beside the true event, a daily paper). `index.html` still opens the old world.
+**Bodies** `tools/sculpt/` (C++, offline): one file per species (`triceratops.h`, `rex.h`, `edmo.h`, `anky.h`, `quetz.h`) makes `public/art/<id>.body`, a skinned mesh with materials and bones; `flora.h` + `bake.cpp` make the plant, ground and cloud sheets. Build lines stand at the top of each tool.
+`src/gfx/`: `palette.ts` (materials, 8 tones, sky, storm), `body.ts` (poses a mesh and settles it into art pixels every frame), `gl.ts`, `shaders.ts`, `m34.ts`.
+`src/beast/`: `gait.ts` (planted feet), `rig.ts`, `body.ts` (Frame: what a body does now), one file per species, `kinds.ts`. Look at them with `beasts.html` and `tools/beasts.cjs`.
+**The valley** `src/valley/`: `land.ts` (ground, bank, plants), `way.ts` (way finding), `life.ts` (State = plain data that is saved; movement, senses, blows, flying, being led), `minds.ts` (what each kind wants, and the reason in Hebrew), `evening.ts` (an evening lasts 600 s, then 4-8 months pass: births, growth, deaths, comings), `powers.ts` (ten powers, `Memory` = undo), `view.ts` (drawing, touching), `load.ts`, `names.ts`. `valley.html` + `main.ts`: the valley alone, for the tools.
+**Stories** `src/story/`: `words.ts` (every sentence; `{m|f}` = the hero, `<m|f>` = the other one, `%N %O %M`), `teller.ts` (turns deeds into chapters; the same deeds always give the same words).
+**App** `src/app/`: `main.ts` (start, saves, worlds, settings, updates), `play.ts` (camera, touch, cards, joystick, powers, story sheets), `screen.ts` (sheets and notices), `save.ts` (format 4), `store.ts` (database `living-world-2`), `archive.ts` (database `living-world`, the worlds of 0.1-0.6: never written over, version stays 1), `native.ts`, `updates.ts`. `src/ui/`: pixel buttons, icons, style. `src/text/`: typeface, `facts.ts` (real facts on the cards).
+**Checks**: `npx vitest run` (parts: save text, life, story); `node tools/e2e.cjs <dir> 4180 play` and `... 4181 shell` (built page with a stand-in phone); `tools/apk-test.mjs` (real APK on GitHub's virtual phone); `tools/trace.sh [seeds] [minutes]` (stuck, sliding, overlaps); `tools/life-stories.ts` (reads out stories). With `npx vite --port 5173`: `tools/valley-shot.cjs`, `tools/valley-film.cjs`, `tools/phone.cjs out script.cjs` (drives the whole app; `?test&still&seed=name` stops its clock).
 
 ## Rules that must not be broken
 - An update never deletes or breaks a world. Worlds live at `https://appassets.androidplatform.net/` under the id `app.livingworld`: never change either. `tests/saves/` holds real saves of every format: never delete one.
@@ -49,20 +50,20 @@ Tools, all need `npx vite --port 5173`: `valley-shot.cjs` (pictures), `valley-fi
 ## Status
 | Stage 1 | |
 |---|---|
-| Facts on Triceratops and the plants | done, `docs/facts/triceratops.md` |
-| Triceratops: stand, walk, graze, drink, stop, turn | done; own score anatomy 9, beauty 9, readability 9, motion 8 |
-| Sunset valley | done; portrait 8, landscape 9, close 9 |
-| Owner's approval of the style | **waiting** |
-| Everything else of stage 1 | not started |
+| Five species, sculpted one by one | done |
+| Behaviour: herds, guards, hunt, line of horns, flight, flying, rest, young | done |
+| Joystick, ten powers, undo | done |
+| Evenings and months, life stories | done, samples in `docs/writing/` |
+| The valley inside the app, old worlds in the archive, old code removed | done |
+| Published | **no, waits for the owner's yes** |
 
-Pictures: `docs/art/valley-*.png`. The published app is 0.6.0, the old world with talking villages (made by another conversation from the old vision, before the new one; 0.5.0 came out inside it).
+Pictures: `docs/art/`. Scores: `docs/art/reviews.md`.
 
 ### Known problems and limits
-- The virtual phone on GitHub dies in about half of the runs ("device not found"); the workflow tries once more by itself.
-- Speed on the real phone is not measured.
-- A turning animal changes its picture in steps of 20 degrees.
-- No sleeping, running, fighting, hurt, courting or young Triceratops yet; no weather or night; no sound.
-- In 0.2% of the frames a head passes over a low rock or log.
+- Speed on the real phone is not measured. Settings shows pictures per second.
+- The virtual phone on GitHub sometimes dies ("device not found"); the workflow tries once more by itself.
+- No sound yet. Courting is not shown. Only evenings: no full day and night.
+- The evening a pterosaur lands beside a conifer, a wing can brush the trunk.
 
 ## רעיונות (not approved, do not build without asking)
 - A close, huge moon in the young sky

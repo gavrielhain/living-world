@@ -60,16 +60,18 @@ async function until(code, what, wait = 120000) {
   while (Date.now() < end) { if (await js(`return !!(${code})`, 15000).catch(() => false)) return; await sleep(600); }
   shot('stuck'); throw new Error('waited too long for: ' + what);
 }
-const ready = () => until(`window.lw?.state && window.__booted && !document.querySelector('.veil')`, 'an open world');
-const look = () => js('return { seed: lw.state.seed, tick: lw.tick, goal: lw.director.goal, build: localStorage.getItem("lw.version") }');
+const ready = () => until(`window.lw?.life && lw.meta && window.__booted && !document.querySelector('.veil')`, 'an open world');
+const look = () => js('return { name: lw.meta.name, time: lw.life.s.time, evening: lw.life.s.evening, near: lw.view.zoom === 26, build: localStorage.getItem("lw.version") }');
 /** The world as it is, then saved: whatever opens later must be at least here. Looking after the save would measure a moment that was never stored. */
 const stored = async () => { const a = await look(); await js('await lw.saveNow()'); return a; };
 const press = (n) => js(`const b = [...document.querySelectorAll('button')].filter((e) => e.getAttribute('aria-label') === ${JSON.stringify(n)}).pop(); if (!b) throw new Error('no button ' + ${JSON.stringify(n)}); b.click();`, 8000);
 const says = (t) => js(`return [...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes(${JSON.stringify(t)}))`);
-const same = (a, b, what, most = 3000) => ok(a.seed === b.seed && b.tick >= a.tick - 1 && b.tick < a.tick + most, `${what} (tick ${Math.floor(a.tick)} -> ${Math.floor(b.tick)})`);
+const same = (a, b, what, most = 400) => ok(a.name === b.name && b.time >= a.time - 1 && b.time < a.time + most, `${what} (second ${Math.floor(a.time)} -> ${Math.floor(b.time)})`);
 const start = () => adb('shell', 'am', 'start', '-W', '-n', `${APP}/.MainActivity`);
 const front = () => sh('dumpsys activity activities | grep -m3 -E "topResumedActivity|ResumedActivity"');
-async function offered() { await press('הגדרות'); await press('בדוק עדכונים'); await until(`[...document.querySelectorAll('.sheet button')].some((e) => e.getAttribute('aria-label') === 'עדכן עכשיו')`, 'an offer', 20000); }
+const settings = async () => { await js(`document.querySelector('.sheet button[aria-label="סגור"]')?.click()`); await sleep(300); await press('הגדרות'); };
+const worlds = async () => { await settings(); await press('העולמות שלי'); await until(`document.querySelector('.sheet input[type=file]')`, 'the list of worlds', 20000); };
+async function offered() { await settings(); await press('בדוק עדכונים'); await until(`[...document.querySelectorAll('.sheet button')].some((e) => e.getAttribute('aria-label') === 'עדכן עכשיו')`, 'an offer', 20000); }
 
 try {
   await new Promise((r) => server.listen(8099, '0.0.0.0', r));
@@ -85,13 +87,13 @@ try {
   await ready();
   console.log('first world after', Date.now() - t0, 'ms');
   ok(true, 'the APK installs, opens, and creates a world');
-  await sleep(1500); shot('1-globe');
+  await sleep(1500); shot('1-valley');
   console.log('screen', JSON.stringify(await js('return { w: innerWidth, h: innerHeight, dpr: devicePixelRatio, ua: navigator.userAgent, top: document.getElementById("ui").style.getPropertyValue("--inT") }')));
 
   // kept after closing, in every way a phone closes an app
-  await js('const n = lw.director.nearestVent(); lw.director.flyTo(n.lat, n.lon, 3);');
-  await until('lw.director.goal === 3 && Math.abs(lw.director.view.z - 3) < 0.01 && !lw.director.busy', 'the vents');
-  await sleep(1500); shot('2-vents');
+  await js('lw.play.beastSheet(lw.life.alive.find((b) => b.kind === "rex").id)'); await sleep(4000); shot('2-card');
+  await js('lw.play.take(lw.life.alive.find((b) => b.kind === "rex").id)'); await sleep(2500); shot('2-lead'); await js('lw.play.release(); if (lw.view.zoom === 13) lw.play.zoom()');
+  await js('const r = lw.gaps.reduce((a, b) => a + b, 0) / lw.gaps.length; return Math.round(r)').then((n) => console.log('a picture every', n, 'ms, without a graphics chip'));
   const first = await look();
   sh('input keyevent KEYCODE_HOME'); await sleep(4000);
   let was = await look().catch(() => first);
@@ -101,33 +103,32 @@ try {
   console.log('closed after', Date.now() - asked, 'ms');
   ok(!sh(`pidof ${APP}`), 'the phone closed the app in the background');
   start(); await ready();
-  let now = await look(); same(was, now, 'the world is kept after closing'); ok(now.goal === 3, 'at the same place');
+  let now = await look(); same(was, now, 'the world is kept after closing'); ok(now.near, 'at the same place');
   was = await stored();
   sh(`am force-stop ${APP}`); start(); await ready();
   same(was, await look(), 'and after a forced stop');
 
-  // back: out one level at a time, then out of the app
-  await sleep(1500); sh('input keyevent KEYCODE_BACK'); await sleep(2500);
-  ok((await look()).goal === 2, 'the back button zooms out');
-  await js('lw.director.zoomTo(0)'); await until('lw.director.view.z < 0.01', 'space');
-  sh('input keyevent KEYCODE_BACK'); await sleep(2500);
-  ok(!front().includes(APP), 'back from space leaves the app'); ok(!!sh(`pidof ${APP}`), 'without killing it');
+  // back: closes a card, then leaves the app
+  await js('lw.settingsSheet()'); await sleep(1500); sh('input keyevent KEYCODE_BACK'); await sleep(2500);
+  ok(front().includes(APP) && !(await js(`return !!document.querySelector('.sheet')`)), 'the back button closes the card');
+  sh('input keyevent KEYCODE_BACK'); await sleep(3000);
+  ok(!front().includes(APP), 'and then leaves the app'); ok(!!sh(`pidof ${APP}`), 'without killing it');
   start(); await ready();
 
   // old saves, through the same code the file picker uses
   for (const f of readdirSync('tests/saves')) {
     const data = readFileSync(path.join('tests/saves', f)).toString('base64');
-    await press('העולמות שלי');
-    const before = (await look()).seed;
-    await js(`const b = Uint8Array.from(atob(${JSON.stringify(data)}), (c) => c.charCodeAt(0)); const d = new DataTransfer(); d.items.add(new File([b], 'x.world')); const i = document.querySelector('input[type=file]'); i.files = d.files; i.dispatchEvent(new Event('change'));`);
+    await worlds();
+        await js(`const b = Uint8Array.from(atob(${JSON.stringify(data)}), (c) => c.charCodeAt(0)); const d = new DataTransfer(); d.items.add(new File([b], 'x.world')); const i = document.querySelector('input[type=file]'); i.files = d.files; i.dispatchEvent(new Event('change'));`);
     await sleep(1000);
-    await until(`!document.querySelector('.sheet') && !document.querySelector('.veil') && [...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes('חזר הביתה'))`, 'the old save ' + f, 60000);
-    ok(true, `an old save opens in the APK: ${f} (${before} -> ${(await look()).seed})`);
+    await until(`!document.querySelector('.sheet') && [...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes('חזר הביתה'))`, 'the old save ' + f, 60000);
+    ok(true, `an old file is taken in by the APK: ${f}`);
   }
+  ok(await js(`const d = await new Promise((y, n) => { const r = indexedDB.open('living-world'); r.onsuccess = () => y(r.result); r.onerror = () => n(r.error); }); const c = await new Promise((y) => { const r = d.transaction('worlds').objectStore('worlds').count(); r.onsuccess = () => y(r.result); }); d.close(); return c === 3 && d.version === 1;`), 'the three worlds of the old app are in the archive, in the database that the old version opens');
   await js('await lw.saveNow()');
 
   // export through Android's own file picker
-  await press('העולמות שלי'); await press('ייצוא לקובץ'); await sleep(5000); shot('3-export');
+  await worlds(); await press('ייצוא לקובץ'); await sleep(5000); shot('3-export');
   const tree = () => { sh('uiautomator dump /sdcard/ui.xml'); return sh('cat /sdcard/ui.xml'); };
   const spot = tree().match(/text="(?:SAVE|Save)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
   if (spot) { sh(`input tap ${(+spot[1] + +spot[3]) / 2} ${(+spot[2] + +spot[4]) / 2}`); await sleep(3500); }
@@ -135,7 +136,6 @@ try {
   ok(/\.world/.test(files), 'a backup was saved with the file picker: ' + files.split('\n')[0]);
   if (!front().includes(APP)) start();
   await ready(); await js(`document.querySelector('.sheet button[aria-label="סגור"]')?.click()`);
-  await press('העולמות שלי'); await js(`document.querySelector('input[type=file]')`); 
   await js(`document.querySelector('.sheet button[aria-label="סגור"]')?.click()`);
 
   // updates from inside: damaged, broken, good
@@ -146,7 +146,7 @@ try {
   serving = 'C'; await offered(); await sleep(400); shot('4-update'); await press('עדכן עכשיו'); await sleep(4000);
   await ready(); await until(`[...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes('חזרנו לקודמת'))`, 'the notice', 90000); shot('5-returned');
   now = await look(); ok(now.build === old, 'a version that does not start goes back by itself'); same(was, now, 'with the world intact');
-  await press('הגדרות'); await press('בדוק עדכונים'); await sleep(2500);
+  await settings(); await press('בדוק עדכונים'); await sleep(2500);
   ok(await says('לא עלתה בטלפון הזה'), 'and it is not offered again');
   await js(`document.querySelector('.sheet button[aria-label="סגור"]')?.click()`);
   serving = 'B'; await offered(); was = await stored(); await press('עדכן עכשיו'); await sleep(4000); await ready();
@@ -159,7 +159,6 @@ try {
   was = await stored();
   sh(`am force-stop ${APP}`); start(); await ready(); await sleep(4000); same(was, await look(), 'works with no internet');
   ok(!(await says('לא הצלחתי')), 'and stays silent about it');
-  ok(await js(`const r = await fetch('./worlds/village.world'); return r.ok && (await r.blob()).size > 1e6`), 'the ready village is inside the app');
   sh('svc wifi enable; svc data enable'); await sleep(9000);
 
   // the rare kind: a new APK, downloaded inside, handed to Android's installer

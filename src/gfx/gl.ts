@@ -1,6 +1,9 @@
 /** The smallest WebGL2 layer that the valley needs. */
 export class GL {
   readonly g: WebGL2RenderingContext;
+  /** how to let go of everything made here, in order */ readonly made: (() => void)[] = [];
+  /** Let go of whatever was made after this many. */
+  drop(from: number): void { while (this.made.length > from) this.made.pop()!(); }
   constructor(canvas: HTMLCanvasElement, keep = false) {
     const g = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: keep });
     if (!g) throw new Error('WebGL2 is missing');
@@ -10,14 +13,14 @@ export class GL {
     const g = this.g, p = g.createProgram()!;
     for (const [t, s] of [[g.VERTEX_SHADER, vs], [g.FRAGMENT_SHADER, fs]] as const) { const q = g.createShader(t)!; g.shaderSource(q, '#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;\n' + s); g.compileShader(q); if (!g.getShaderParameter(q, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(q) ?? 'shader'); g.attachShader(p, q); }
     attribs.forEach((n, i) => g.bindAttribLocation(p, i, n)); g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p) ?? 'link');
-    const at = new Map<string, WebGLUniformLocation>(); const n = g.getProgramParameter(p, g.ACTIVE_UNIFORMS) as number;
+    this.made.push(() => g.deleteProgram(p)); const at = new Map<string, WebGLUniformLocation>(); const n = g.getProgramParameter(p, g.ACTIVE_UNIFORMS) as number;
     for (let i = 0; i < n; i++) { const name = g.getActiveUniform(p, i)!.name.replace('[0]', ''); at.set(name, g.getUniformLocation(p, name)!); }
     return { p, at };
   }
-  texture(w: number, h: number, data: ArrayBufferView | null, repeat = false): Tex { const g = this.g, t = g.createTexture()!; g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, data); this.crisp(repeat); return { t, w, h }; }
-  image(i: ImageBitmap, repeat = false): Tex { const g = this.g, t = g.createTexture()!; g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, g.RGB8, g.RGB, g.UNSIGNED_BYTE, i); this.crisp(repeat); return { t, w: i.width, h: i.height }; }
+  texture(w: number, h: number, data: ArrayBufferView | null, repeat = false): Tex { const g = this.g, t = g.createTexture()!; this.made.push(() => g.deleteTexture(t)); g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, data); this.crisp(repeat); return { t, w, h }; }
+  image(i: ImageBitmap, repeat = false): Tex { const g = this.g, t = g.createTexture()!; this.made.push(() => g.deleteTexture(t)); g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, g.RGB8, g.RGB, g.UNSIGNED_BYTE, i); this.crisp(repeat); return { t, w: i.width, h: i.height }; }
   private crisp(repeat: boolean): void { const g = this.g; g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, repeat ? g.REPEAT : g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE); }
-  target(w: number, h: number, deep = false): Target { const g = this.g, tex = this.texture(w, h, null), f = g.createFramebuffer()!; g.bindFramebuffer(g.FRAMEBUFFER, f); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tex.t, 0); if (deep) { const z = g.createRenderbuffer()!; g.bindRenderbuffer(g.RENDERBUFFER, z); g.renderbufferStorage(g.RENDERBUFFER, g.DEPTH_COMPONENT24, w, h); g.framebufferRenderbuffer(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.RENDERBUFFER, z); } return { ...tex, f }; }
+  target(w: number, h: number, deep = false): Target { const g = this.g, tex = this.texture(w, h, null), f = g.createFramebuffer()!; this.made.push(() => g.deleteFramebuffer(f)); g.bindFramebuffer(g.FRAMEBUFFER, f); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tex.t, 0); if (deep) { const z = g.createRenderbuffer()!; this.made.push(() => g.deleteRenderbuffer(z)); g.bindRenderbuffer(g.RENDERBUFFER, z); g.renderbufferStorage(g.RENDERBUFFER, g.DEPTH_COMPONENT24, w, h); g.framebufferRenderbuffer(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.RENDERBUFFER, z); } return { ...tex, f }; }
   into(t: Target | null, w = t!.w, h = t!.h): void { const g = this.g; g.bindFramebuffer(g.FRAMEBUFFER, t?.f ?? null); g.viewport(0, 0, w, h); }
   bind(unit: number, t: Tex): void { const g = this.g; g.activeTexture(g.TEXTURE0 + unit); g.bindTexture(g.TEXTURE_2D, t.t); }
 }

@@ -14,14 +14,14 @@ float light(Tx t,float shade){ float sky=.5+.5*t.n.y, d=max(0.,dot(t.n,uSun)), o
 `;
 export const QUAD_VS = `uniform vec2 uSize; in vec2 aPos; out vec2 vPix; void main(){ vPix=vec2(aPos.x,1.-aPos.y)*uSize; gl_Position=vec4(aPos*2.-1.,0,1); }`;
 /** Sky, sun and the far mountains. */
-export const SKY_FS = COMMON + `uniform vec3 uSky[14]; uniform vec2 uSize; uniform float uHorizon; uniform vec2 uSunAt; uniform float uCam; in vec2 vPix; out vec4 o;
+export const SKY_FS = COMMON + `uniform vec3 uSky[14]; uniform vec2 uSize; uniform float uHorizon; uniform vec2 uSunAt; uniform float uPan; in vec2 vPix; out vec4 o;
 float ridge(float x,float s){ float a=0.,k=1.,t=0.; for(int i=0;i<5;i++){ a+=k*(1.-abs(vn(vec2(x*s,float(i)*17.+s*90.))*2.-1.)); t+=k; k*=.5; s*=2.1; } return a/t; }
 void main(){ vec2 p=floor(vPix); float top=uHorizon-430.; float t=clamp((p.y-top)/(uHorizon-top),0.,1.); t=pow(t,1.25)*11.;
   vec2 d=p+.5-uSunAt; float r=length(d*vec2(1,1.06)); t+=3.4*exp(-r/52.)+1.6*exp(-length(d*vec2(.35,1.4))/60.);
   int i=int(floor(clamp(t+(bayer(p)-.5)*.95,0.,13.))); vec3 c=uSky[i]; if(r<15.5) c=uSky[13]; else if(r<17.) c=uSky[12];
   // stars that already show in the darkest part
   if(t<1.6&&h21(p+7.)>.9975) c=uSky[int(4.+3.*h21(p+3.))];
-  float x=p.x+uCam*.06; float a=uHorizon-26.-52.*pow(ridge(x,.0042),2.2), b=uHorizon-10.-34.*pow(ridge(x+900.,.0075),2.);
+  float x=p.x+uPan*.06; float a=uHorizon-26.-52.*pow(ridge(x,.0042),2.2), b=uHorizon-10.-34.*pow(ridge(x+900.,.0075),2.);
   if(p.y>a){ float s=ridge(x+2.,.0042)-ridge(x-2.,.0042); float face=s*sign(uSunAt.x-p.x)*26.+(ridge(x+p.y*1.7,.05)-.55)*1.1; float q=5.1+face+(p.y-a)*.018; c=mix(pal(20,clamp(q+bayer(p)*.9-.4,2.,7.),0),uSky[9],.45); }
   if(p.y>b){ float s=ridge(x+902.,.0075)-ridge(x+898.,.0075); float q=3.6+s*sign(uSunAt.x-p.x)*18.+(ridge(x+p.y*1.3,.06)-.55)+(p.y-b)*.03; c=mix(pal(20,clamp(q+bayer(p)*.9-.4,1.,6.),0),uSky[8],.25); }
   o=vec4(c,1); }`;
