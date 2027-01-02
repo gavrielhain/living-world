@@ -5,7 +5,7 @@ const s = Math.sin, W = Math.PI * 2;
 export const MEGA: Species = {
   id: 'mega', name: 'אייל ענק', long: 2.9, high: 3.1, mass: 0.58, tones: 3, place: 'steppe', size: [0.36, 1],
   rig: fours([0, 1.52, 0], [0.75, 1.4, 0], { toes: 0.8, lieHind: [0.98, 0, 0.1], lieFore: [0.02, 0, 0.03] }),
-  gait: { stand: [[-0.10, 0.21], [1.28, 0.20], [-0.10, -0.21], [1.28, -0.20]], walk: [0, 0.25, 0.5, 0.75], run: [0, 0.5, 0.5, 1.0], duty: [0.62, 0.34], stride: [1.9, 4.8], pace: 1.35, fast: 13, lift: 0.22, fold: [1.0, 1.2, 1.0, 1.2], loose: 0.2 },
+  gait: { stand: [[-0.10, 0.21], [1.28, 0.20], [-0.10, -0.21], [1.28, -0.20]], walk: [0, 0.25, 0.5, 0.75], run: [0, 0.5, 0.5, 1.0], duty: [0.62, 0.34], stride: [1.9, 4.8], pace: 1.35, fast: 10.6, lift: 0.22, fold: [1.0, 1.2, 1.0, 1.2], loose: 0.2 },
   mouth: 2.55,
   acts: {
     idle: (t) => ({ breath: 0.010 * s(t * 1.7), nod: 0.04 * s(t * 1.7 - 0.5), neck: 0.02 * s(t * 0.8), turn: 0.26 * s(t * 0.45), neckYaw: 0.14 * s(t * 0.45 - 0.5), jaw: 0.03 * Math.max(0, s(t * 5)), tailWave: 0.15 }),

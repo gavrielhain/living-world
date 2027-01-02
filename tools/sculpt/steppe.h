@@ -1,0 +1,33 @@
+// What grew on the cold dry plain: grasses, wormwood, dwarf willow, a few pines and birches; old snow and stones. Facts: docs/facts/ice-age.md
+#pragma once
+#include "flora.h"
+/** A tussock: many thin blades, dry and gold above, a little green at the foot; some carry seed. */
+inline Art tussock(float S, int seed, float w, float h, int blades, float ears = 0.2f, int mat = LEAF) {
+  Easel e(S, w * 0.5f + h * 0.8f, h * 1.25f, 0.35f); Rng r(seed); float fat = max(0.010f, 0.30f / S);
+  for (int i = 0; i < blades; i++) { float a = r.in(0, 6.283f), q = sqrtf(r()); V3 p{cosf(a) * q * w * 0.5f, 0, sinf(a) * q * w * 0.24f}; float l = h * r.in(0.45f, 1.05f) * (1.1f - 0.35f * q); V3 d = norm({cosf(a) * q * 0.75f + r.in(-0.22f, 0.30f), 1.5f, sinf(a) * q * 0.4f}); int n = 5; float tone = r.in(-0.28f, 0.22f), front = 0.5f + p.z / (w * 0.5f + 0.01f); int m = r() < 0.16f ? MOSS : mat; bool ear = r() < ears && l > h * 0.7f;
+    for (int k = 0; k < n; k++) { float u = k / (float)n; V3 z = p + d * (l / n); e.tube(p, fat * (1.3f - u), z, fat * (1.1f - u), m, [&](float t, float, float& o, V3& N) { float v = u + t / n; o = tone - 0.55f + 1.05f * v; N = norm(V3{d.x * 0.6f, 0.55f, 0.75f}); }, clampf(0.25f + 0.75f * u + 0.15f * front, 0.15f, 1)); p = z; d = norm(d + V3{d.x * 0.22f, -0.16f, 0}); }
+    if (ear) { V3 z = p + d * (0.09f + 0.06f * r()); e.tube(p, fat * 1.9f, z, fat * 0.8f, LEAF3, [&](float, float, float& o, V3&) { o = 0.35f + tone; }, 1); } }
+  return e.done(0.15f);
+}
+/** A low shrub: many thin stems and small leaves; bare wood shows between them. */
+inline Art shrub(float S, int seed, float w, float h, int leaf, float l, float full, int wood = BARK) {
+  Easel e(S, w * 0.75f, h * 1.3f, 0.4f); Rng r(seed); int n = (int)(18 + w * 14); for (int i = 0; i < n; i++) { float a = r.in(0, 6.283f), q = sqrtf(r()); V3 p{cosf(a) * q * w * 0.22f, 0, sinf(a) * q * w * 0.13f}, d = norm({cosf(a) * q * 1.1f + r.in(-0.2f, 0.2f), 1.1f, sinf(a) * q * 0.6f}); float len1 = h * r.in(0.6f, 1.1f); int k = 5; float rad = max(0.014f, 0.34f / S);
+    for (int j = 0; j < k; j++) { V3 z = p + d * (len1 / k); e.tube(p, rad * (1.2f - j * 0.15f), z, rad * (1.05f - j * 0.15f), wood, [](float, float u, float& t, V3&) { t = -0.1f - 0.2f * u; }, 0.35f + 0.13f * j); int m = (int)(full * (j + 1)); for (int c = 0; c < m; c++) { V3 o = norm({r.in(-1, 1), r.in(-0.2f, 1), r.in(-1, 1)}), b = mix(p, z, r()) + o * (0.05f + 0.05f * r()); e.leaf(b, norm(o + d * 0.6f), norm({r.in(-0.4f, 0.4f), 1, 0.4f}), l * r.in(0.7f, 1.2f), l * 0.5f, leaf, r.in(-0.25f, 0.25f) + 0.35f * (b.y / h - 0.5f), clampf(0.2f + 0.8f * b.y / h, 0, 1), norm({b.x / w, 0.8f, 0.5f}), 0.35f); } p = z; d = norm(d + V3{r.in(-0.3f, 0.3f), r.in(-0.05f, 0.15f), r.in(-0.2f, 0.2f)}); } }
+  return e.done(0.25f);
+}
+/** A pine of the open plain: bent by the wind, flat rounded masses of needles, red bark above. */
+inline Art pine(float S, int seed, float height, float lean) {
+  Easel e(S, height * 0.5f + fabsf(lean) * height, height * 1.08f, 0.8f); Rng r(seed); float rad = height * 0.020f + 0.06f; vector<V3> t{{0, 0, 0}}; V3 d{lean * 0.4f, 1, 0}; int N = 10; for (int i = 0; i < N; i++) { d = norm(d + V3{lean * 0.16f + r.in(-0.10f, 0.10f), 0.12f, r.in(-0.05f, 0.05f)}); t.push_back(t.back() + d * (height * 0.96f / N)); }
+  for (int i = 0; i < N; i++) { float u = i / (float)N; e.tube(t[i], rad * (1 - 0.8f * u), t[i + 1], rad * (1 - 0.8f * (u + 1.f / N)), u > 0.45f ? DEADWOOD : BARK, barkLook(seed + i, 1.2f)); } for (int i = 0; i < 6; i++) { float a = i * 1.05f; e.tube({0, 0.5f, 0}, rad * 0.5f, {cosf(a) * rad * 2.2f, -0.03f, sinf(a) * rad * 2}, rad * 0.15f, BARK, barkLook(seed + i, 1)); }
+  auto on = [&](float u) { float f = clampf(u, 0, 0.999f) * N; int i = (int)f; return mix(t[i], t[i + 1], f - i); }; V3 C = on(0.72f); int boughs = 15; float l = max(0.26f, 3.0f / S), w = max(0.07f, 1.1f / S);
+  for (int i = 0; i < boughs; i++) { float u = 0.36f + 0.64f * i / (boughs - 1.f), a = i * 2.4f + r(); float reach = height * 0.30f * (1.12f - 0.72f * powf(fabsf(u - 0.55f) * 1.9f, 1.6f)) * r.in(0.65f, 1.1f); V3 b = on(u), q = b + V3{(cosf(a) + lean * 1.3f) * reach, reach * r.in(0.05f, 0.45f), sinf(a) * reach * 0.8f}, mid = mix(b, q, 0.5f) + V3{0, -reach * 0.08f, 0}; if (i == boughs - 1) q = b + V3{0, height * 0.02f, 0}; float k = rad * 0.34f * (1.2f - u); e.tube(b, k, mid, k * 0.7f, DEADWOOD, barkLook(seed + i, 1), 0.75f); e.tube(mid, k * 0.7f, q, k * 0.3f, DEADWOOD, nullptr, 0.7f);
+    for (int m = 0; m < 3; m++) { V3 c = mix(mid, q, 0.35f + 0.38f * m) + V3{r.in(-0.06f, 0.06f), 0.02f, r.in(-0.05f, 0.05f)} * height; float s = height * r.in(0.060f, 0.088f); int n = (int)clampf(s * s / (l * w) * 7.0f, 30, 700); float own = r.in(-0.08f, 0.10f); for (int j = 0; j < n; j++) { V3 o = norm({r.in(-1, 1), r.in(-0.55f, 1), r.in(-1, 1)}); float z = powf(r(), 0.33f); V3 p = c + V3{o.x * s * 1.5f, o.y * s * 0.62f, o.z * s * 1.3f} * z; float up = smooth(-0.6f, 0.6f, o.y); e.leaf(p, norm(o + V3{0, 0.55f, 0}), norm({r.in(-0.5f, 0.5f), 1, 0.5f}), l * r.in(0.7f, 1.15f), w, NEEDLE, own + 0.22f * o.y + r.in(-0.1f, 0.1f), clampf((0.28f + 0.72f * up) * (0.5f + 0.5f * z), 0.1f, 1), norm(o + norm(p - C) * 0.3f + V3{0, 0.25f, 0}), 0.08f); } } }
+  return e.done();
+}
+/** A birch in autumn: several white stems, few yellow leaves. */
+inline Art birch(float S, int seed, float height) {
+  Easel e(S, height * 0.55f, height * 1.1f, 0.6f); Rng r(seed); int stems = 3; float l = max(0.15f, 2.4f / S);
+  auto white = [&](float s0) { return [=](float t, float u, float& tone, V3&) { float n = fbm({u * 2 + s0, t * 7, s0}, 2); tone = n > 0.60f ? -1.1f : 0.1f + (n - 0.5f) * 0.4f; }; };
+  for (int s = 0; s < stems; s++) { V3 p{(s - 1) * 0.10f, 0, 0}, d = norm({(s - 1) * 0.30f + r.in(-0.1f, 0.1f), 1, r.in(-0.1f, 0.1f)}); float h = height * r.in(0.75f, 1.f), rad = height * 0.013f + 0.03f; int N = 9; for (int i = 0; i < N; i++) { V3 z = p + d * (h / N); float a = rad * (1 - i / (N + 1.f)); e.tube(p, a, z, a * 0.9f, CLOUD, white(seed + s * 3 + i)); if (i > 2) for (int k = 0; k < 3; k++) { float an = r.in(0, 6.283f); V3 o = norm({cosf(an), r.in(0.2f, 1.0f), sinf(an) * 0.7f}), q = z + o * (height * r.in(0.08f, 0.17f)); e.tube(z, a * 0.35f, q, 0.008f, BARK, nullptr, 0.8f); for (int m = 0; m < 26; m++) { V3 b = mix(z, q, r.in(0.35f, 1.15f)) + V3{r.in(-1, 1), r.in(-1.2f, 0.6f), r.in(-1, 1)} * (height * 0.030f); e.leaf(b, norm({r.in(-0.5f, 0.5f), -0.7f, r.in(-0.5f, 0.5f)}), norm({r.in(-0.6f, 0.6f), 1, 0.6f}), l * r.in(0.7f, 1.2f), l * 0.72f, LEAF3, r.in(-0.25f, 0.35f) + 0.2f * (b.y / height - 0.6f), 0.55f + 0.45f * r(), norm({(b.x) / height, 0.8f, 0.5f}), 0.35f); } } p = z; d = norm(d + V3{r.in(-0.10f, 0.10f), 0.12f, 0}); } }
+  return e.done(0.3f);
+}

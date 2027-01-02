@@ -5,7 +5,7 @@ const s = Math.sin, W = Math.PI * 2;
 export const BISON: Species = {
   id: 'bison', name: 'ביזון הערבות', long: 2.9, high: 2.0, mass: 0.9, tones: 2, place: 'steppe', size: [0.34, 1],
   rig: fours([0, 1.3, 0], [0.8, 1.2, 0], { toes: 0.7 }),
-  gait: { stand: [[-0.05, 0.25], [1.30, 0.25], [-0.05, -0.25], [1.30, -0.25]], walk: [0, 0.25, 0.5, 0.75], run: [0, 0.55, 0.12, 0.67], duty: [0.64, 0.34], stride: [1.6, 4.2], pace: 1.15, fast: 12, lift: 0.17, fold: [0.9, 1.1, 0.9, 1.1], loose: 0.2 },
+  gait: { stand: [[-0.05, 0.25], [1.30, 0.25], [-0.05, -0.25], [1.30, -0.25]], walk: [0, 0.25, 0.5, 0.75], run: [0, 0.55, 0.12, 0.67], duty: [0.64, 0.34], stride: [1.6, 4.2], pace: 1.15, fast: 9.2, lift: 0.17, fold: [0.9, 1.1, 0.9, 1.1], loose: 0.2 },
   mouth: 2.35,
   acts: {
     idle: (t) => ({ breath: 0.012 * s(t * 1.6), nod: 0.04 * s(t * 1.6 - 0.6), turn: 0.14 * s(t * 0.47), jaw: 0.03 * Math.max(0, s(t * 4.6)), tailWave: 0.2 }),

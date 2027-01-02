@@ -44,10 +44,11 @@ const VALLEY: Record<number, string>[] = [{},
   {}, {}, {}];
 export const BURNT = 6, ICE = 7;
 /** How a whole place is coloured: the light of its hour, its bad weather, what differs from the common rows, and the colours of its animals. */
-export interface Paint { mood: Mood; storm: string[]; rows?: Record<number, string>; own: Record<number, string>[] }
-/** The steppe of the last ice age on a cold clear morning: dry gold grass, old snow, blue shade. */
+export interface Paint { mood: Mood; storm: string[]; rows?: Record<number, string>; own: Record<number, string>[]; /** footprints: fresh, older, old; their lit rim in the shade, fresh, old */ steps: string[]; dust: [string, string] }
+/** The steppe of the last ice age under a low cold sun: dry gold grass, old snow, blue shade. */
 const STEPPE: Paint = {
   mood: { sun: [1.05, 1.00, 0.92], shade: [0.94, 0.97, 1.10], fog: [214, 196, 200], sky: ['3a5a92', '4568a0', '5278ad', '6088b8', '7099c2', '83aacb', '98b9d1', 'afc6d5', 'c5d0d5', 'd8d6d0', 'e8dbc8', 'f4e1bd', 'fcecc4', 'fffbe6'] },
+  steps: ['5b4a45', '6f5c4e', '82705a', '4f4647', 'c9b184', 'ab9670'], dust: ['e6d8be', 'c3b49c'],
   storm: ['5a6478', '616c80', '697488', '727d90', '7c8698', '8690a0', '919aa8', '9ca4b0', 'a7aeb8', 'b2b8c0', 'bcc1c8', 'c6cad0', 'd0d3d7', 'dfe1e3'],
   rows: { 9: '191826 2c2934 47404a 655a5c 867770 a89786 cbb9a0 ece0c4', 10: '1a1e28 2f3034 4c4836 6f6540 948450 b8a564 d8c684 f2e6b0', 11: '1f1a28 3a2b32 5f4238 875c3e ab7a48 caa05c e2c482 f6e6b4', 12: '121c2c 1a2b38 264042 375549 4f6c54 6f8862 97a67a c8cca0', 14: '20202a 38342f 5a4e39 7e6c48 a28d5a c4ae74 e0cf98 f6ecc4', 15: '1f2233 363a4c 535766 727680 92949a b2b2b0 d0cdc4 f0ebdc', 16: '1f1d2a 352f38 524645 70604f 8f7c5f ad9a76 cbba94 e9dcb8', 17: '4a5878 62749a 7f93b6 9db0cc bac9dc d3dde8 e9edf0 fffdf4', 18: '23222a 3c3830 5e543a 837448 a8965a c9b674 e3d298 f8eec6', 19: '7f8fb0 98a6c0 b1bbcd c9cfd8 dedddc eee8dc faf3e0 fffdf2', 20: '4a5d86 5f7399 788aab 93a2bb aeb9ca c8ced6 e0dfdc f6eee0', 23: '211e28 3a302f 5c4a38 826a44 a68b56 c6ab70 e0ca94 f6e8c0', 24: '24385e 2f4870 3c5a82 4c6e94 6488a8 86a6bd b4c8d2 f4efe0' },
   own: [
@@ -58,7 +59,7 @@ const STEPPE: Paint = {
     /* lion    */ { 1: '1e1923 392d32 5f4c42 866d55 ab906d cbb18a e4d0ac f9efd2', 2: '27252f 46434c 6c6868 928d86 b7b1a4 d6cfbf ebe5d6 fcf9ee', 3: '15111a 251d24 3b2e30 56443f 745f52 957d69 b89f84 d9c3a4', 4: '35303c 5a5154 857867 ae9d80 cfbf9c e7dab8 f6efd6 fffcf0', 5: '150f18 261a24 3d2a34 583e46 77575b 987574 b9978f d8bbae' },
     {}, {}, {}],
 };
-export const PAINTS = { valley: { mood: SUNSET, storm: STORM, own: VALLEY }, steppe: STEPPE } satisfies Record<string, Paint>;
+export const PAINTS = { valley: { mood: SUNSET, storm: STORM, own: VALLEY, steps: ['553c3b', '674b42', '76584a', '4a3538', 'a07d5e', '8a6953'], dust: ['c49d72', 'a37c5d'] }, steppe: STEPPE } satisfies Record<string, Paint>;
 /** The colours of a place: eight tones wide; one row per material, one block of rows per step of haze, and all that again for every species. */
 export function table(p: Paint): Uint8Array {
   const out = new Uint8Array(TONES * MATS * FOGS * 8 * 4), m = p.mood;

@@ -11,6 +11,14 @@ export interface Species {
   /** Changes of build in the young. k: 1 just hatched, 0 grown. */ young?: (m: M[], j: (n: string) => V, k: number) => void;
   /** What is different in the female. */ she?: (m: M[], j: (n: string) => V) => void;
 }
+/** Steps in a metre. A place of smaller animals is measured in shorter steps, so that they fill the picture as well and everything that counts in steps fits them. */
+export const UNIT: Record<keyof typeof PAINTS, number> = { valley: 1, steppe: 1.54 };
+/** A species whose lengths are written in metres, in the steps of its place. */
+export function inSteps(s: Species): Species {
+  const k = UNIT[s.place ?? 'valley']; if (k === 1) return s; const far = (v: V): V => [v[0] * k, v[1] * k, v[2] * k], st = (o: Partial<Stance>): Partial<Stance> => { const q = { ...o }; for (const n of ['x', 'y', 'z', 'breath'] as const) if (q[n] !== undefined) q[n] = q[n]! * k; return q; }, g = s.gait;
+  return { ...s, long: s.long * k, high: s.high * k, mouth: s.mouth * k, rig: { ...s.rig, hips: far(s.rig.hips), chestAt: far(s.rig.chestAt), legs: s.rig.legs.map((l) => ({ ...l, lie: far(l.lie ?? [0.5, 0, 0.1]) })) }, acts: Object.fromEntries(Object.entries(s.acts).map(([a, f]) => [a, (t: number) => st(f(t))])) as Species['acts'], going: (p, e) => st((s.going ?? heavy)(p, e)),
+    gait: { ...g, stand: g.stand.map(([a, b]) => [a * k, b * k] as [number, number]), stride: [g.stride[0] * k, g.stride[1] * k], pace: g.pace * k, fast: g.fast * k, lift: g.lift * k, loose: g.loose * k } };
+}
 const W = Math.PI * 2;
 /** Makes a part larger or smaller about a joint. */
 export const grow = (m: M[], bone: number, p: V, x: number, y = x, z = x): void => { m[bone] = times(m[bone]!, about(p, scale(x, y, z))); };

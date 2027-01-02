@@ -5,7 +5,7 @@ const s = Math.sin, W = Math.PI * 2;
 export const LION: Species = {
   id: 'lion', name: 'אריה המערות', long: 2.1, high: 1.25, mass: 0.25, tones: 4, place: 'steppe', size: [0.34, 1],
   rig: fours([0, 0.92, 0], [0.55, 0.85, 0], { toes: 0.8, sprawl: 0.2, flat: [1.0, 0.9], lieHind: [0.44, 0, 0.07], lieFore: [0.38, 0, 0.02] }),
-  gait: { stand: [[-0.05, 0.155], [0.99, 0.15], [-0.05, -0.155], [0.99, -0.15]], walk: [0, 0.25, 0.5, 0.75], run: [0, 0.55, 0.10, 0.65], duty: [0.64, 0.30], stride: [1.35, 4.8], pace: 1.1, fast: 14, lift: 0.11, fold: [0.9, 1.0, 0.9, 1.0], loose: 0.15 },
+  gait: { stand: [[-0.05, 0.155], [0.99, 0.15], [-0.05, -0.155], [0.99, -0.15]], walk: [0, 0.25, 0.5, 0.75], run: [0, 0.55, 0.10, 0.65], duty: [0.64, 0.30], stride: [1.35, 4.8], pace: 1.1, fast: 11, lift: 0.11, fold: [0.9, 1.0, 0.9, 1.0], loose: 0.15 },
   mouth: 1.78,
   acts: {
     idle: (t) => ({ breath: 0.008 * s(t * 1.8), nod: 0.03 * s(t * 1.8 - 0.5), turn: 0.28 * s(t * 0.4), neckYaw: 0.10 * s(t * 0.4 - 0.4), tailWave: 0.28, tailUp: 0.1 * s(t * 0.9) }),

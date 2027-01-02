@@ -5,7 +5,7 @@ const s = Math.sin, W = Math.PI * 2;
 export const RHINO: Species = {
   id: 'rhino', name: 'קרנף צמרי', long: 3.5, high: 1.8, mass: 2, tones: 1, place: 'steppe', size: [0.32, 1],
   rig: fours([0, 1.2, 0], [0.85, 1.1, 0], { toes: 0.4, flat: [0.9, -1.2], lieHind: [0.45, 0, 0.08] }),
-  gait: { stand: [[0, 0.32], [1.37, 0.32], [0, -0.32], [1.37, -0.32]], walk: [0, 0.25, 0.5, 0.75], run: [0, 0.55, 0.12, 0.67], duty: [0.67, 0.40], stride: [1.5, 3.4], pace: 1.0, fast: 9, lift: 0.14, fold: [0.6, 0.6, 0.6, 0.6], loose: 0.2 },
+  gait: { stand: [[0, 0.32], [1.37, 0.32], [0, -0.32], [1.37, -0.32]], walk: [0, 0.25, 0.5, 0.75], run: [0, 0.55, 0.12, 0.67], duty: [0.67, 0.40], stride: [1.5, 3.4], pace: 1.0, fast: 7, lift: 0.14, fold: [0.6, 0.6, 0.6, 0.6], loose: 0.2 },
   mouth: 2.45,
   acts: {
     idle: (t) => ({ breath: 0.012 * s(t * 1.5), nod: 0.04 * s(t * 1.5 - 0.6), neck: -0.02, turn: 0.10 * s(t * 0.43), tailWave: 0.14 }),

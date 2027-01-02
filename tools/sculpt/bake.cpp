@@ -2,6 +2,7 @@
 // A texel: R = faces x (5 bits) + how open to the sky (3), G = faces y (5) + lightness (3), B = material (5) + 0.
 #include "triceratops.h"
 #include "flora.h"
+#include "steppe.h"
 struct Sheet {
   struct Item { std::string name; Art art; int x = 0, y = 0; }; vector<Item> items; std::string extra;
   void add(const std::string& name, const Art& full) { // keep only what is drawn
@@ -49,6 +50,33 @@ static void ground(const std::string& out, float S) {
     int m = 0; for (int i = 1; i < 64; i++) if (vote[i] > vote[m]) m = i; N = norm(N); a.at(x, y) = {N.x, N.y, N.z, T / (SS * SS), A / (SS * SS), 0, m}; } });
   s.items.push_back({"ground", a}); s.write(out, W);
 }
+/** The steppe of the last ice age. Its steps are shorter than a metre: S pixels in a step are S * 1.54 in a metre. */
+static void steppeTrees(const std::string& out, float s0) {
+  float S = s0 * 1.54f; Sheet s; vector<std::function<Art()>> f = {[=] { return pine(S, 3, 9, 0.10f); }, [=] { return pine(S, 8, 11, -0.06f); }, [=] { return pine(S, 21, 7, 0.26f); }, [=] { return birch(S, 5, 5.8f); }, [=] { return birch(S, 12, 4.5f); }}; const char* n[] = {"pine0", "pine1", "pine2", "birch0", "birch1"}; vector<Art> a(f.size()); parallel(f.size(), [&](int i) { a[i] = f[i](); }); for (size_t i = 0; i < a.size(); i++) s.add(n[i], a[i]); s.write(out, 1024);
+}
+static void steppeLow(const std::string& out, float s0) {
+  float S = s0 * 1.54f; Sheet s; auto N = [&](const char* k, int i) { return std::string(k) + std::to_string(i); };
+  for (int i = 0; i < 4; i++) { s.add(N("grass", i), tussock(S, 3 + i * 7, 0.35f + 0.28f * i, 0.26f + 0.17f * i, 40 + 75 * i, 0.10f + 0.07f * i, i == 2 ? LEAF2 : LEAF)); s.add(N("rock", i), rock(S, 4 + i * 3, V3{1.1f, 0.72f, 0.8f} * (0.24f + 0.19f * i), STONE, 0.25f)); }
+  s.add("sage0", shrub(S, 5, 0.5f, 0.30f, FERN, max(0.05f, 1.6f / S), 2.2f, DEADWOOD)); s.add("sage1", shrub(S, 9, 0.9f, 0.50f, FERN, max(0.055f, 1.7f / S), 2.6f, DEADWOOD)); s.add("willow0", shrub(S, 13, 0.8f, 0.45f, LEAF3, max(0.07f, 1.9f / S), 1.2f)); s.add("willow1", shrub(S, 17, 1.5f, 0.85f, LEAF3, max(0.08f, 2.0f / S), 1.5f));
+  for (int i = 0; i < 2; i++) s.add(N("sedge", i), tussock(S, 51 + i, 0.7f + 0.4f * i, 0.5f + 0.2f * i, 90 + 60 * i, 0, LEAF2)); s.add("log0", logArt(S, 3, 3.0f, 0.17f)); s.write(out, 1024);
+}
+static void steppeGround(const std::string& out, float S) {
+  const float P = 1024 / 13.f, Z = 44, K = S * sinf(0.22f); int W = (int)roundf(P * S), H = (int)ceilf(Z * K); M34 view = rotX(0.22f);
+  auto tile = [&](std::function<float(V3)> f, float x, float z) { float w = smooth(0.82f, 1, x / P); return w > 0 ? mixf(f({x, 0, z}), f({x - P, 0, z}), w) : f({x, 0, z}); };
+  Sheet s; Art a; a.w = W; a.h = H; a.ox = 0; a.oy = H; a.px.resize((size_t)W * H);
+  parallel(H, [&](int y) { for (int x = 0; x < W; x++) { const int SS = 3; V3 N{}; float T = 0, A = 0; float vote[64] = {};
+    for (int j = 0; j < SS; j++) for (int i = 0; i < SS; i++) { float wx = (x + (i + 0.5f) / SS) / S, wz = (H - y - (j + 0.5f) / SS) / K;
+      auto h = [&](float X, float Zz) { return tile([&](V3 p) { float f1, f2, id; cells({p.x * 2.1f, 1, p.z * 2.1f}, f1, f2, id); float peb = id > 0.88f ? 0.07f * smooth(0.32f, 0.1f, f1) : 0; return 0.75f * fbm(V3{p.x * 0.22f, 0, p.z * 0.26f}, 3) + 0.22f * fbm(V3{p.x * 1.6f, 3, p.z * 1.9f}, 3) + peb; }, X, Zz); };
+      float e = 0.05f, c = h(wx, wz); V3 n = norm({(c - h(wx + e, wz)) / e, 1, -(c - h(wx, wz + e)) / e}); n.z = -n.z * -1; N = N + view.dir({n.x, n.y, n.z});
+      float turf = tile([](V3 p) { return fbm(V3{p.x * 0.20f, 9, p.z * 0.30f}, 4); }, wx, wz), low1 = tile([](V3 p) { return fbm(V3{p.x * 0.22f, 0, p.z * 0.26f}, 3); }, wx, wz), edge = tile([](V3 p) { return fbm(V3{p.x * 1.4f, 21, p.z * 2.2f}, 3); }, wx, wz), fine = tile([](V3 p) { return fbm(V3{p.x * 4.4f, 2, p.z * 5.5f}, 2); }, wx, wz), blade = tile([](V3 p) { return fbm(V3{p.x * 9.0f + p.z * 1.3f, 5, p.z * 2.2f}, 2); }, wx, wz); float f1, f2, id; cells({wx * 5.5f, 7, wz * 7.5f}, f1, f2, id);
+      int m = MOSS; float t = (blade - 0.5f) * 1.1f + (fine - 0.5f) * 0.3f + (turf - 0.5f) * 0.9f - 0.30f; // dry turf, combed by the wind
+      if (turf + 0.35f * (edge - 0.5f) < 0.43f) { m = MUD; t = (fine - 0.5f) * 0.6f - 0.18f + (turf - 0.4f); if (id > 0.86f && f1 < 0.36f) { m = STONE; t = (id - 0.9f) * 3; } }
+      float sn = low1 + 0.22f * (edge - 0.5f); if (sn < 0.385f) { m = SAND; t = 0.34f + (fine - 0.5f) * 0.5f - 0.7f * smooth(0.355f, 0.385f, sn); } // old snow lies in the hollows
+      if (m == MOSS && id > 0.93f && f1 < 0.30f) { m = id > 0.97f ? STONE : LEAF3; t += 0.15f; }
+      vote[m]++; T += t; A += clampf(0.74f + 0.35f * (c - 0.45f) * 2, 0.3f, 1); }
+    int m = 0; for (int i = 1; i < 64; i++) if (vote[i] > vote[m]) m = i; N = norm(N); a.at(x, y) = {N.x, N.y, N.z, T / (SS * SS), A / (SS * SS), 0, m}; } });
+  s.items.push_back({"ground", a}); s.write(out, W);
+}
 /** Clouds as soft relief, so that the low sun can light them from below and behind. */
 static void clouds(const std::string& out) {
   Sheet s;
@@ -63,5 +91,8 @@ int main(int c, char** v) {
   if (want("trees")) { trees(o + "trees-26", 26); trees(o + "trees-13", 13); trees(o + "trees-7", 7); trees(o + "trees-4", 4); }
   if (want("low")) { low(o + "low-13", 13); low(o + "low-26", 26); }
   if (want("ground")) { ground(o + "ground-13", 13); ground(o + "ground-26", 26); }
+  if (want("steppe-trees")) for (int k : {26, 13, 7, 4}) steppeTrees(o + "steppe/trees-" + std::to_string(k), k);
+  if (want("steppe-low")) for (int k : {26, 13}) steppeLow(o + "steppe/low-" + std::to_string(k), k);
+  if (want("steppe-ground")) for (int k : {26, 13}) steppeGround(o + "steppe/ground-" + std::to_string(k), k);
   if (want("clouds")) clouds(o + "clouds");
 }
