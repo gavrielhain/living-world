@@ -66,7 +66,20 @@ const look = () => js('return { name: lw.meta.name, time: lw.life.s.time, evenin
 const stored = async () => { const a = await look(); await js('await lw.saveNow()'); return a; };
 const press = (n) => js(`const b = [...document.querySelectorAll('button')].filter((e) => e.getAttribute('aria-label') === ${JSON.stringify(n)}).pop(); if (!b) throw new Error('no button ' + ${JSON.stringify(n)}); b.click();`, 8000);
 const says = (t) => js(`return [...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes(${JSON.stringify(t)}))`);
+/** Waits for something that must come true on a slow machine, and tells whether it did. */
+const comes = async (code, wait = 30000) => { const end = Date.now() + wait; for (;;) { if (await js(`return !!(${code})`, 8000).catch(() => false)) return true; if (Date.now() > end) return false; await sleep(400); } };
+const saying = (t) => `[...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes(${JSON.stringify(t)}))`;
+/** What was really drawn: not black, not smeared into stripes, and the animals are in it. Drawn twice, with them and without them. */
+async function picture(what) {
+  const p = await js(`const v = lw.view, c = v.gl.g.canvas, W = 180, H = Math.round(180 * c.height / c.width), t = document.createElement('canvas'); t.width = W; t.height = H; const x = t.getContext('2d', { willReadFrequently: true }); x.imageSmoothingEnabled = false;
+    const take = () => { v.draw(); x.drawImage(c, 0, 0, W, H); return x.getImageData(0, 0, W, H).data; }, all = lw.life.s.beasts, a = take(), seen = v.seen.length; let b; try { lw.life.s.beasts = []; b = take(); } finally { lw.life.s.beasts = all; v.draw(); }
+    let dark = 0, twin = 0, beasts = 0; for (let y = 0; y < H; y++) { let same = 0; for (let i = 0; i < W; i++) { const k = (y * W + i) * 4; if (a[k] + a[k + 1] + a[k + 2] < 24) dark++; if (y && a[k] === a[k - W * 4] && a[k + 1] === a[k - W * 4 + 1] && a[k + 2] === a[k - W * 4 + 2]) same++; if (Math.abs(a[k] - b[k]) + Math.abs(a[k + 1] - b[k + 1]) + Math.abs(a[k + 2] - b[k + 2]) > 24) beasts++; } if (same > W * 0.9) twin++; }
+    return { dark: dark / W / H, twin: twin / H, beasts, seen, error: v.gl.g.getError() };`);
+  console.log('picture', JSON.stringify(p));
+  ok(p.dark < 0.1 && p.twin < 0.1 && !p.error, `${what}: the valley is really drawn`); ok(p.seen > 0 && p.beasts > 60, `${what}: and the animals in it`);
+}
 const same = (a, b, what, most = 400) => ok(a.name === b.name && b.time >= a.time - 1 && b.time < a.time + most, `${what} (second ${Math.floor(a.time)} -> ${Math.floor(b.time)})`);
+const hung = [], stuckLines = () => adb('logcat', '-d', '-b', 'all').split('\n').filter((l) => l.includes(`ANR in ${APP}`));
 const start = () => adb('shell', 'am', 'start', '-W', '-n', `${APP}/.MainActivity`);
 const front = () => sh('dumpsys activity activities | grep -m3 -E "topResumedActivity|ResumedActivity"');
 const settings = async () => { await js(`document.querySelector('.sheet button[aria-label="סגור"]')?.click()`); await sleep(300); await press('הגדרות'); };
@@ -77,7 +90,7 @@ try {
   await new Promise((r) => server.listen(8099, '0.0.0.0', r));
   // the A35's width and density; Android's one-time "viewing full screen" card would swallow the first back press
   console.log(sh('wm density 450; settings put secure immersive_mode_confirmations confirmed; wm size; wm density; settings get secure immersive_mode_confirmations').replace(/\n/g, ' · '));
-  sh('settings put system screen_off_timeout 1800000; settings put global window_animation_scale 1');
+  sh('settings put system screen_off_timeout 1800000; settings put global window_animation_scale 1; settings put global hide_error_dialogs 1');
   console.log('android', sh('getprop ro.build.version.release'), '·', sh('dumpsys webviewupdate | grep -m1 "Current WebView package"'));
   adb('install', '-r', path.join(dir, 'test.apk'));
   sh(`run-as ${APP} mkdir -p files`); sh(`run-as ${APP} sh -c 'echo http://10.0.2.2:8099/ > files/updates-from.txt'`);
@@ -87,7 +100,7 @@ try {
   await ready();
   console.log('first world after', Date.now() - t0, 'ms');
   ok(true, 'the APK installs, opens, and creates a world');
-  await sleep(1500); shot('1-valley');
+  await sleep(1500); shot('1-valley'); await picture('on the first evening');
   console.log('screen', JSON.stringify(await js('return { w: innerWidth, h: innerHeight, dpr: devicePixelRatio, ua: navigator.userAgent, top: document.getElementById("ui").style.getPropertyValue("--inT") }')));
 
   // kept after closing, in every way a phone closes an app
@@ -109,9 +122,9 @@ try {
   same(was, await look(), 'and after a forced stop');
 
   // back: closes a card, then leaves the app
-  await js('lw.settingsSheet()'); await sleep(1500); sh('input keyevent KEYCODE_BACK'); await sleep(2500);
-  ok(front().includes(APP) && !(await js(`return !!document.querySelector('.sheet')`)), 'the back button closes the card');
-  sh('input keyevent KEYCODE_BACK'); await sleep(3000);
+  await js('lw.settingsSheet()'); await sleep(1500); shot('2-back'); console.log('in front:', sh('dumpsys window | grep -m1 mCurrentFocus')); sh('input keyevent KEYCODE_BACK');
+  ok(await comes(`!document.querySelector('.sheet')`, 15000) && front().includes(APP), 'the back button closes the card');
+  sh('input keyevent KEYCODE_BACK'); for (let i = 0; i < 15 && front().includes(APP); i++) await sleep(1000);
   ok(!front().includes(APP), 'and then leaves the app'); ok(!!sh(`pidof ${APP}`), 'without killing it');
   start(); await ready();
 
@@ -130,7 +143,7 @@ try {
   // export through Android's own file picker
   await worlds(); await press('ייצוא לקובץ'); await sleep(5000); shot('3-export');
   const tree = () => { sh('uiautomator dump /sdcard/ui.xml'); return sh('cat /sdcard/ui.xml'); };
-  const spot = tree().match(/text="(?:SAVE|Save)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+  let spot; for (let i = 0; i < 8 && !spot; i++) { const t = tree(); spot = t.match(/text="(?:SAVE|Save)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/); if (!spot) { if (i === 7) { shot('3-nosave'); console.log('no save button in:', (t.match(/text="[^"]+"/g) ?? [t.slice(0, 300)]).slice(0, 20).join(' ')); } await sleep(2000); } }
   if (spot) { sh(`input tap ${(+spot[1] + +spot[3]) / 2} ${(+spot[2] + +spot[4]) / 2}`); await sleep(3500); }
   const files = sh('ls -l /sdcard/Download/ /sdcard/Documents/ | grep world');
   ok(/\.world/.test(files), 'a backup was saved with the file picker: ' + files.split('\n')[0]);
@@ -140,14 +153,14 @@ try {
 
   // updates from inside: damaged, broken, good
   was = await look();
-  serving = 'damaged'; await offered(); await press('עדכן עכשיו'); await sleep(4000);
-  ok(await says('העדכון לא הושלם'), 'a damaged package is refused');
+  serving = 'damaged'; await offered(); await press('עדכן עכשיו');
+  ok(await comes(saying('העדכון לא הושלם'), 60000), 'a damaged package is refused');
   const old = (await look()).build;
   serving = 'C'; await offered(); await sleep(400); shot('4-update'); await press('עדכן עכשיו'); await sleep(4000);
   await ready(); await until(`[...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes('חזרנו לקודמת'))`, 'the notice', 90000); shot('5-returned');
   now = await look(); ok(now.build === old, 'a version that does not start goes back by itself'); same(was, now, 'with the world intact');
-  await settings(); await press('בדוק עדכונים'); await sleep(2500);
-  ok(await says('לא עלתה בטלפון הזה'), 'and it is not offered again');
+  await settings(); await press('בדוק עדכונים');
+  ok(await comes(saying('לא עלתה בטלפון הזה')), 'and it is not offered again');
   await js(`document.querySelector('.sheet button[aria-label="סגור"]')?.click()`);
   serving = 'B'; await offered(); was = await stored(); await press('עדכן עכשיו'); await sleep(4000); await ready();
   now = await look(); ok(now.build === 'apk-B', `a second version arrived inside the app, with no new APK (${old} -> ${now.build})`); same(was, now, 'and nothing was lost');
@@ -172,12 +185,13 @@ try {
   sh('input keyevent KEYCODE_BACK'); await sleep(1500); start(); await ready(); was = await stored();
   adb('install', '-r', path.join(dir, 'next.apk')); start(); await ready();
   same(was, await look(), 'the world is kept over a new APK');
-  ok((await look()).build !== 'apk-B', 'and the newer files inside it are used');
+  ok((await look()).build !== 'apk-B', 'and the newer files inside it are used'); await picture('after everything');
 
   // the exact APK people download
-  adb('install', '-r', '-d', path.join(dir, 'LivingWorld.apk')); adb('logcat', '-c'); start(); await sleep(15000); shot('9-release');
+  adb('install', '-r', '-d', path.join(dir, 'LivingWorld.apk')); hung.push(...stuckLines()); adb('logcat', '-c'); start(); await sleep(15000); shot('9-release');
   const log = adb('logcat', '-d', '-s', 'LivingWorld:*', 'AndroidRuntime:E', 'chromium:E');
   ok(!!sh(`pidof ${APP}`) && !/FATAL|LivingWorld: (page:|missing|new version)/.test(log), 'the release APK runs cleanly');
+  hung.push(...stuckLines()); ok(!hung.length, 'the app itself never stopped answering'); if (hung.length) console.log(hung.slice(0, 3).join('\n'));
   if (log) console.log(log.split('\n').slice(0, 12).join('\n'));
 } catch (e) {
   // the emulator itself sometimes dies. That says nothing about the app, so it is told apart from a real failure and tried again on a fresh one
