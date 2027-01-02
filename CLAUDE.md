@@ -45,7 +45,7 @@ Download page: https://github.com/gavrielhain/living-world/releases/tag/latest
 - New release: entry on top of `RELEASES` in `src/changelog.ts`, same version in `package.json` and `package-lock.json`.
 - `.github/workflows/publish.yml` publishes only from `main`. Never rename or recreate it: its run number is the versionCode.
 - The signing key is in the repository with its passwords, by the owner's decision. Losing it means no update could be installed.
-- Shaders: never read a picture outside its edges (`spot`, `at`), and never ask a local list at a place known only while running (`vote[m]`): that crashed the graphics of the virtual phone. Every new shader must pass the `phone` job.
+- Shaders: never ask a local list at a place known only while running (`vote[m]`): the virtual phone's graphics crashed until the settling shader was rewritten without such lists. Also never read a picture outside its edges (`spot`, `at`); that is a precaution, and alone it did not stop the crash. Every new shader must pass the `phone` job.
 - Never invent a species. Nothing below 8 is accepted in the reviews (`docs/art/reviews.md`).
 
 ## Status
