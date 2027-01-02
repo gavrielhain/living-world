@@ -9,8 +9,10 @@ const WEIGHT: Record<string, number> = { orphan: 9, lost: 9, bitten: 7, stood: 6
 const NUM = ['', '', '', 'שלושה', 'ארבעה', 'חמישה', 'שישה', 'שבעה', 'שמונה'];
 const hash = (a: number, b: number): number => { let h = Math.imul(a ^ 0x9e3779b9, 2654435761) ^ Math.imul(b + 0x7f4a, 1597334677); h ^= h >>> 15; h = Math.imul(h, 2246822519); return (h ^ (h >>> 13)) >>> 0; };
 export const kindName = (k: Kind, male: boolean, small = false): string => (small ? NATURE[k].young : NATURE[k].title)[male ? 0 : 1];
+/** first words that lean on the next one: the article goes to the second */
+const CONSTRUCT = /^(גורת?|עגלת?|עופרת?|זכר|נקבת|אריה|לביאת)$/;
 /** "הטירנוזאורית", "גורת הטריצרטופס": the one we know of. */
-export const the = (k: Kind, male: boolean, small = false): string => { const w = kindName(k, male, small).split(' '), of = w.length > 1 && /^(גורת?|עגלת?|עופרת?|זכר|נקבת|אריה|לביאת)$/.test(w[0]!); return w.map((q, i) => (of && !i ? q : 'ה' + q)).join(' '); };
+export const the = (k: Kind, male: boolean, small = false): string => { const w = kindName(k, male, small).split(' '), of = w.length > 1 && CONSTRUCT.test(w[0]!); return w.map((q, i) => (of && !i ? q : 'ה' + q)).join(' '); };
 /** The life of one of them, out of what really happened to it. The same deeds always give the same words. */
 export function tell(s: State, id: number): Story | undefined {
   const me = s.people.find((p) => p.id === id); if (!me) return undefined; const { AFTER, BETWEEN, BOOK, END, FOE, LINES, OPEN, OPENEND, TITLES, WISHES } = bookOf(s.realm);
