@@ -3,6 +3,7 @@
 #pragma once
 #include <zlib.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -80,6 +81,7 @@ struct Prim {
   V3 a, b; float ra, rb; // cone: two ends and radii.  ball: centre a, radii b
   M34 turn; // ball, sheet: own axes, in rest space
   bool cut = false; // carves instead of adds
+  float stiff = 16; // how sharply its skin ends where another bone begins
   std::function<float(V3)> shape; float bound = 0; // sheet: own distance in its own axes
 };
 /** What the skin looks like at a rest-space point: tone shift (-1..1), bump in metres, other material or -1. */

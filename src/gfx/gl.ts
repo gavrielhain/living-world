@@ -6,10 +6,10 @@ export class GL {
     if (!g) throw new Error('WebGL2 is missing');
     this.g = g; g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   }
-  program(vs: string, fs: string): Program {
+  program(vs: string, fs: string, attribs: string[] = ['aPos', 'aDst', 'aSrc', 'aOpt', 'aSway']): Program {
     const g = this.g, p = g.createProgram()!;
     for (const [t, s] of [[g.VERTEX_SHADER, vs], [g.FRAGMENT_SHADER, fs]] as const) { const q = g.createShader(t)!; g.shaderSource(q, '#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;\n' + s); g.compileShader(q); if (!g.getShaderParameter(q, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(q) ?? 'shader'); g.attachShader(p, q); }
-    g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p) ?? 'link');
+    attribs.forEach((n, i) => g.bindAttribLocation(p, i, n)); g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p) ?? 'link');
     const at = new Map<string, WebGLUniformLocation>(); const n = g.getProgramParameter(p, g.ACTIVE_UNIFORMS) as number;
     for (let i = 0; i < n; i++) { const name = g.getActiveUniform(p, i)!.name.replace('[0]', ''); at.set(name, g.getUniformLocation(p, name)!); }
     return { p, at };

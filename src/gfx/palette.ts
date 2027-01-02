@@ -2,7 +2,7 @@
 const ROWS: string[] = [
   '',
   /* hide   */ '1d192d 32283f 4b3b4e 69555a 8a7365 ab9176 cdb28a f0d4a0',
-  /* belly  */ '29243a 453c50 665a66 887a7a aa9a8c cab89f e4d2b2 f7e8c8',
+  /* belly  */ '211c2e 3a303e 584a50 7d6c68 a4917f c8b395 e4d0ab f7e8c8',
   /* frill  */ '2a1626 4a2230 6e3236 94473b b86445 d58a58 eab278 f8d8a4',
   /* horn   */ '2c2430 4b3d42 6f5c56 93806c b6a587 d5c6a3 ecdfc0 fdf6dd',
   /* beak   */ '17131f 282030 3d3040 56454e 72605e 917d70 b29d86 d6c3a3',
@@ -33,12 +33,19 @@ export const rgb = (h: string): RGB => [parseInt(h.slice(0, 2), 16), parseInt(h.
 /** What the light of an hour does to every colour. */
 export interface Mood { sun: RGB; shade: RGB; fog: RGB; sky: string[] }
 export const SUNSET: Mood = { sun: [1.06, 0.97, 0.86], shade: [0.98, 0.94, 1.08], fog: [226, 150, 118], sky: ['262650', '322c5e', '45346c', '5d3d76', '7a487b', '98557a', 'b76674', 'd17a6b', 'e59263', 'f2ab62', 'fac46c', 'fedb84', 'ffeba6', 'fff6cc'] };
-/** The colours of this moment: eight tones wide, one row per material, one block of rows per step of haze. */
+/** Colours of their own for a species: rows that differ from the common ones. Block 0 is Triceratops and everything that is not an animal. */
+const OWN: Record<number, string>[] = [{},
+  { 1: '140e1a 241824 382630 52363a 70503f 97714e c19c6a e8ca92', 2: '1f1720 382832 563f40 7d5f50 a58566 cba985 e6cfa6 f8eccc', 3: '200e18 3c1620 62222a 8c3430 b4503a d47a4c eca868 fcd896', 4: '3a2f38 5d4c4e 84705f ab957a cfba98 e8d9b8 f7efd6 fffbee' },
+  { 1: '19202a 262f34 38443e 50594a 6d7055 938c66 bdaa7c e6cf9e', 2: '20222c 383c42 585a56 7f7d6c a8a187 ccc09e e8dab6 f8f0d4', 3: '24141f 3c1f2a 5a2c32 7e3f3a a25a46 c4805a dfae7c f6dcaa', 5: '1a1620 2e2630 483c42 66564e 887460 ab9474 ceb890 ecdab4' },
+  { 1: '1c1622 2e2530 44363a 5d4942 7a6150 9c7e60 c3a378 e8d09c', 2: '201a28 382e36 55484a 76655c 9a8773 bea88a dcc8a4 f2e4c4', 3: '221c28 3a303a 584a4c 77665e 978472 b8a487 d8c6a0 f2e4c0', 4: '241e26 3e343a 5c504e 7e6f64 a0907c c2b094 dfcfb0 f6ecd0' },
+  { 1: '1a1620 302831 4c4044 6e5f5a 948272 b8a48a d8c6a2 f2e6c6', 2: '2a1822 46282c 6b3e38 935a46 b97c58 d9a170 f0c890 fce6b4', 3: '2a1018 4c1c22 7c2e2a b04830 d86e3e ee9a58 fac484 ffe6b0', 5: '241c22 42343a 655250 8c7466 b39a7e d4bd98 ecdab2 faf0d0' },
+  {}, {}, {}];
+/** The colours of this moment: eight tones wide; one row per material, one block of rows per step of haze, and all that again for every species. */
 export function table(m: Mood): Uint8Array {
-  const out = new Uint8Array(TONES * MATS * FOGS * 4);
-  for (let f = 0; f < FOGS; f++) for (let i = 1; i < ROWS.length; i++) ROWS[i]!.split(' ').forEach((h, t) => {
-    const c = rgb(h), k = t / 7, a = [0, 0.16, 0.34, 0.5, 0.66, 0.8][f]!, o = ((f * MATS + i) * TONES + t) * 4;
-    for (let j = 0; j < 3; j++) { const lit = Math.min(255, c[j]! * (m.shade[j]! * (1 - k) + m.sun[j]! * k)); out[o + j] = Math.round(lit * (1 - a) + m.fog[j]! * a * (0.62 + 0.5 * k)) > 255 ? 255 : Math.round(lit * (1 - a) + m.fog[j]! * a * (0.62 + 0.5 * k)); }
+  const out = new Uint8Array(TONES * MATS * FOGS * 8 * 4);
+  for (let b = 0; b < 8; b++) for (let f = 0; f < FOGS; f++) for (let i = 1; i < ROWS.length; i++) (OWN[b]?.[i] ?? ROWS[i]!).split(' ').forEach((h, t) => {
+    const c = rgb(h), k = t / 7, a = [0, 0.16, 0.34, 0.5, 0.66, 0.8][f]!, o = (((b * FOGS + f) * MATS + i) * TONES + t) * 4;
+    for (let j = 0; j < 3; j++) { const lit = Math.min(255, c[j]! * (m.shade[j]! * (1 - k) + m.sun[j]! * k)); out[o + j] = Math.min(255, Math.round(lit * (1 - a) + m.fog[j]! * a * (0.62 + 0.5 * k))); }
     out[o + 3] = 255;
   });
   return out;

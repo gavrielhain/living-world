@@ -6,7 +6,7 @@
 #include "mats.h"
 
 namespace trike {
-enum Bone { TRUNK, CHEST, NECK, HEAD, JAW, T1, T2, T3, T4, FUL, FLL, FHL, FUR, FLR, FHR, HUL, HLL, HAL, HFL, HUR, HLR, HAR, HFR, BONES };
+enum Bone { TRUNK, CHEST, NECK, HEAD, JAW, T1, T2, T3, T4, FUL, FLL, FHL, FUR, FLR, FHR, HUL, HLL, HAL, HFL, HUR, HLR, HAR, HFR, HORNS, BONES };
 constexpr float L = 8.3f;
 // joints at rest (left side; the right is mirrored in z)
 const V3 HIP{0, 2.15f, 0.44f}, KNEE{0.50f, 1.38f, 0.62f}, ANKLE{-0.16f, 0.62f, 0.56f}, TOE{0.14f, 0.13f, 0.56f};
@@ -16,7 +16,7 @@ const V3 TAIL[5] = {{-0.42f, 2.14f, 0}, {-1.15f, 1.84f, 0}, {-1.85f, 1.48f, 0}, 
 constexpr float NOD = -0.50f; // how far the head hangs at rest
 inline V3 side(V3 v, int s) { return {v.x, v.y, v.z * s}; }
 inline M34 headRest() { return move(SKULL) * rotZ(NOD); }
-constexpr float BIG = 1.13f; // size of the head measures below
+constexpr float BIG = 1.20f; // size of the head measures below
 
 inline Body build() {
   Body b; b.bones = BONES;
@@ -70,9 +70,9 @@ inline Body build() {
     b.cone(HEAD, HIDE, h(0.20f, -0.10f, 0.30f * s), BIG * 0.13f, h(0.10f, -0.34f, 0.44f * s), BIG * 0.035f, 0.06f); // cheek spike
     b.ball(HEAD, HIDE, h(0.50f, 0.25f, 0.20f * s), V3{0.20f, 0.12f, 0.13f} * BIG, 0.06f, A); // brow
     b.ball(HEAD, EYE, h(0.56f, 0.12f, 0.268f * s), V3{0.062f, 0.058f, 0.05f} * BIG, 0.005f, A);
-    b.cone(HEAD, HORN, h(0.46f, 0.30f, 0.20f * s), BIG * 0.145f, h(0.60f, 0.62f, 0.27f * s), BIG * 0.108f, 0.05f);
-    b.cone(HEAD, HORN, h(0.60f, 0.62f, 0.27f * s), BIG * 0.108f, h(0.86f, 0.92f, 0.33f * s), BIG * 0.070f, 0.02f);
-    b.cone(HEAD, HORN, h(0.86f, 0.92f, 0.33f * s), BIG * 0.070f, h(1.22f, 1.14f, 0.35f * s), BIG * 0.012f, 0.02f);
+    b.cone(HORNS, HORN, h(0.46f, 0.30f, 0.20f * s), BIG * 0.145f, h(0.60f, 0.62f, 0.27f * s), BIG * 0.108f, 0.05f);
+    b.cone(HORNS, HORN, h(0.60f, 0.62f, 0.27f * s), BIG * 0.108f, h(0.86f, 0.92f, 0.33f * s), BIG * 0.070f, 0.02f);
+    b.cone(HORNS, HORN, h(0.86f, 0.92f, 0.33f * s), BIG * 0.070f, h(1.22f, 1.14f, 0.35f * s), BIG * 0.012f, 0.02f);
   }
   b.cone(HEAD, HORN, h(0.98f, 0.16f, 0), BIG * 0.115f, h(1.10f, 0.40f, 0), BIG * 0.035f, 0.05f); // nose horn
   b.cone(JAW, HIDE, h(0.10f, -0.22f, 0), BIG * 0.19f, h(0.98f, -0.29f, 0), BIG * 0.12f, 0.04f);
@@ -90,7 +90,7 @@ inline Body build() {
     Skin s;
     if (mat == HIDE) {
       float big = fbm(p * 1.1f + V3{3, 1, 5}, 3) - 0.5f, f1, f2, id; cells(p * 5.2f, f1, f2, id);
-      bool limb = bone >= FUL; float back = smooth(1.5f, 2.7f, p.y);
+      bool limb = bone >= FUL && bone < HORNS; float back = smooth(1.5f, 2.7f, p.y);
       s.tone = -0.62f * back + 0.12f + big * 0.5f + (id - 0.5f) * 0.14f * FINE;
       // dark saddle bars that break up the outline, soft and uneven
       if (!limb && bone != HEAD && bone != JAW) s.tone -= 0.62f * smooth(0.55f, 0.75f, 0.5f + 0.5f * sinf(p.x * 3.9f + fbm(p * 1.6f, 2) * 4.2f)) * smooth(1.35f, 2.0f, p.y); if (!limb && bone != HEAD && bone != JAW) s.tone += 0.30f * smooth(1.7f, 1.15f, p.y);
@@ -105,11 +105,11 @@ inline Body build() {
       if (bone == HUL || bone == HUR || bone == TRUNK) fold({0.62f, 1.55f, p.z}, {1, 0.5f, 0}, 0.40f, 24, 0.035f);
       if (bone == HLL || bone == HLR || bone == HAL || bone == HAR) fold({-0.05f, 0.6f, p.z}, {0.2f, 1, 0}, 0.22f, 34, 0.018f);
       if (bone >= T1 && bone <= T4) s.bump -= 0.016f * powf(0.5f + 0.5f * sinf(p.x * 20), 4.f);
-      if (!limb && bone != HEAD && p.y < 1.12f + 0.10f * fbm(p * 3, 2) && p.x > 0.1f && p.x < 2.7f) s.mat = BELLY;
+      if (!limb && bone != HEAD && p.y < 0.98f + 0.26f * fbm(p * 4, 3) && p.x > 0.1f && p.x < 2.7f) s.mat = BELLY;
       if (bone == HEAD || bone == JAW) { V3 q = H.inv(p) * (1 / BIG); s.tone = 0.05f + big * 0.5f - 0.35f * smooth(0.0f, 0.3f, q.y) + (id - 0.5f) * 0.14f * FINE;
         if (bone == HEAD && fabsf(q.x - 1.02f) < 0.085f && fabsf(q.y - 0.02f) < 0.06f) { s.tone -= 0.9f; s.bump -= 0.03f; } // nostril
         if (q.y > -0.255f && q.y < -0.19f && q.x > 0.35f) s.mat = MOUTH; }
-      if (limb) { s.tone = -0.30f + big * 0.5f + (id - 0.5f) * 0.14f * FINE - 0.35f * smooth(0.6f, 0.1f, p.y); }
+      if (limb) { float was = s.tone - 0.62f * smooth(0.55f, 0.75f, 0.5f + 0.5f * sinf(p.x * 3.9f + fbm(p * 1.6f, 2) * 4.2f)) * smooth(1.35f, 2.0f, p.y); s.tone = mixf(-0.30f + big * 0.5f + (id - 0.5f) * 0.14f * FINE - 0.35f * smooth(0.6f, 0.1f, p.y), was, smooth(1.3f, 2.1f, p.y)); }
     } else if (mat == FRILL) {
       V3 q = F.inv(p); float u = q.x - 0.36f, r = sqrtf(u * u + q.z * q.z * 0.86f), an = atan2f(q.z, u), f1, f2, id; cells(p * 6.5f, f1, f2, id);
       float rim = smooth(0.66f, 0.76f, r), mid = smooth(0.30f, 0.05f, r);

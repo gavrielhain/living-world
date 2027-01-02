@@ -1,0 +1,4 @@
+// node tools/beasts.cjs out.png '<json list>' S cellW cellH cols grow    A sheet of bodies, drawn by the real renderer. Needs vite on 5173.
+const { chromium } = require('playwright'), fs = require('fs');
+(async () => { const [out, list, ...n] = process.argv.slice(2), b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage(); p.on('pageerror', (e) => console.log('ERR', e.message)); p.on('console', (m) => m.type() === 'error' && console.log('LOG', m.text().slice(0, 800)));
+  await p.goto('http://localhost:5173/beasts.html'); await p.waitForFunction(() => document.title === 'ready' && window.sheet, null, { timeout: 30000 }); const png = await p.evaluate(([l, n]) => window.sheet(l, ...n), [eval(list), n.map(Number)]); fs.writeFileSync(out, Buffer.from(png, 'base64')); await b.close(); })();

@@ -34,6 +34,8 @@ void main(){ vec2 q=floor(vUv); float up=1.-q.y/vSrc.w;
   if(q.x<0.||q.x>=vSrc.z||q.y>=vSway.z) discard; if(vOpt.x>.5) q.x=vSrc.z-1.-q.x;
   Tx t=unpack(texelFetch(uTex,ivec2(vSrc.xy+q),0).rgb); if(t.mat==0) discard; if(vOpt.x>.5) t.n.x=-t.n.x;
   float l=light(t,vOpt.z)+vOpt.w-vSway.w*smoothstep(.75,.12,up); o=vec4(pal(t.mat,clamp(l*8.2,0.,7.),int(vOpt.y)),1); }`;
+/** One body by itself, for looking at. */
+export const SHEET_FS = COMMON + `uniform sampler2D uTex; uniform vec4 uSrc; uniform float uTones; in vec2 vPix; out vec4 o; void main(){ Tx t=unpack(texelFetch(uTex,ivec2(uSrc.xy+floor(vPix)),0).rgb); if(t.mat==0) discard; o=vec4(pal(t.mat,clamp(light(t,0.)*8.2,0.,7.),int(uTones)*6),1); }`;
 /** A shadow on the ground: the same picture laid down away from the sun. */
 export const SHADOW_VS = `uniform vec2 uSize; uniform vec3 uLay; in vec2 aPos; in vec4 aDst; in vec4 aSrc; in vec4 aOpt; in vec4 aSway; out vec2 vUv; flat out vec4 vOpt; flat out vec4 vSrc;
 void main(){ float foot=aOpt.y; vec2 k=aPos; float h=foot-k.y*aDst.w; vec2 p=vec2(aDst.x+k.x*aDst.z+uLay.x*h, aDst.y+foot+uLay.y*h); vUv=k*aSrc.zw; vOpt=aOpt; vSrc=aSrc; p=p/uSize*2.-1.; gl_Position=vec4(p.x,-p.y,0,1); }`;

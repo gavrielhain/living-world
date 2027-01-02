@@ -18,14 +18,12 @@ export class View {
   private readonly skyList = new Float32Array(SUNSET.sky.flatMap(rgb).map((v) => v / 255));
   constructor(private readonly gl: GL, readonly W: number, readonly H: number, private readonly scale: number, private readonly land: Land, private readonly herd: Herd, private readonly sets: Record<13 | 26, Sheets>) {
     this.sky = gl.program(QUAD_VS, SKY_FS); this.sprite = gl.program(SPRITE_VS, SPRITE_FS); this.shadow = gl.program(SHADOW_VS, SHADOW_FS); this.ground = gl.program(QUAD_VS, GROUND_FS); this.final = gl.program(QUAD_VS, FINAL_FS); this.dots = gl.program(DOT_VS, DOT_FS);
-    this.back = gl.target(W, H); this.main = gl.target(W, H); this.lay = gl.target(W, H); this.pal = gl.texture(TONES, MATS * FOGS, table(SUNSET));
+    this.back = gl.target(W, H); this.main = gl.target(W, H); this.lay = gl.target(W, H); this.pal = gl.texture(TONES, MATS * FOGS * 8, table(SUNSET));
     const g = gl.g, q = g.createBuffer()!; g.bindBuffer(g.ARRAY_BUFFER, q); g.bufferData(g.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), g.STATIC_DRAW); this.buf = g.createBuffer()!;
-    for (const p of [this.sky, this.sprite, this.shadow, this.ground, this.final, this.dots]) ['aPos', 'aDst', 'aSrc', 'aOpt', 'aSway'].forEach((n, i) => g.bindAttribLocation(p.p, i, n)), g.linkProgram(p.p), this.again(p);
     this.quadVao = g.createVertexArray()!; g.bindVertexArray(this.quadVao); g.bindBuffer(g.ARRAY_BUFFER, q); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
     this.instVao = g.createVertexArray()!; g.bindVertexArray(this.instVao); g.bindBuffer(g.ARRAY_BUFFER, q); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0); g.bindBuffer(g.ARRAY_BUFFER, this.buf); g.bufferData(g.ARRAY_BUFFER, this.data.byteLength, g.DYNAMIC_DRAW);
     for (let i = 0; i < 4; i++) { g.enableVertexAttribArray(1 + i); g.vertexAttribPointer(1 + i, 4, g.FLOAT, false, 64, i * 16); g.vertexAttribDivisor(1 + i, 1); }
   }
-  private again(p: Program): void { const g = this.gl.g; for (const k of [...p.at.keys()]) { const l = g.getUniformLocation(p.p, k); if (l) p.at.set(k, l); } }
   // ------------------------------------------------ places on the screen
   get S(): number { return this.zoom; } get K(): number { return this.zoom * PITCH; }
   /** The screen row of the nearest ground. */
