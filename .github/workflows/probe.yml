@@ -14,7 +14,10 @@ jobs:
       matrix:
         include:
           - { v: all, gpu: swiftshader_indirect }
-          - { v: again, gpu: swiftshader_indirect }
+          - { v: plain, gpu: swiftshader_indirect }
+          - { v: blank, gpu: swiftshader_indirect }
+          - { v: nohid, gpu: swiftshader_indirect }
+          - { v: noread, gpu: swiftshader_indirect }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

@@ -15,13 +15,18 @@ const SETTLE_FS = `precision highp usampler2D; uniform usampler2D uA; uniform in
 uvec4 at(ivec2 q){ return any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,ivec2(uAt.zw)*uSS))?uvec4(0):texelFetch(uA,q,0); }
 float dep(uvec4 c){ return float(c.a)/65535.*32.-16.; }
 vec4 look(uvec4 c){ return vec4(float(c.r>>8),float(c.r&255u),float(c.g>>8),float(c.g&255u))/255.; }
-void main(){ ivec2 p=ivec2(gl_FragCoord.xy)-ivec2(uAt.xy); p.y=int(uAt.w)-1-p.y; ivec2 b=p*uSS; float vote[32]; for(int i=0;i<32;i++) vote[i]=0.; int n=0; int mats[16]; float Z[16];
-  for(int j=0;j<uSS;j++) for(int i=0;i<uSS;i++){ int k=j*uSS+i; uvec4 d=texelFetch(uA,b+ivec2(i,j),0); int m=int(d.b)&31; mats[k]=m; Z[k]=dep(d); if(m>0){ n++; vote[m]+=m==6?3.2:m==4?1.35:m==8?1.1:1.; } }
-  if(n*2<uSS*uSS) discard; int m=0; for(int i=1;i<32;i++) if(vote[i]>vote[m]) m=i;
-  vec4 a=vec4(0); float z=0.,c=0.; for(int j=0;j<uSS;j++) for(int i=0;i<uSS;i++){ int k=j*uSS+i; if(mats[k]!=m) continue; a+=look(texelFetch(uA,b+ivec2(i,j),0)); z+=Z[k]; c+=1.; } a/=c; z/=c;
-  ivec2 D[4]=ivec2[4](ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1)); ivec2 mid=b+uSS/2; float line=1.,hid=0.; int R=int(.16*uS*float(uSS));
-  for(int i=0;i<4;i++){ uvec4 d=at(mid+D[i]*uSS); if(d.b>0u&&dep(d)-z>.20) line=.45; }
-  for(int i=0;i<8;i++){ float an=float(i)*.7854+.39; vec2 t=vec2(cos(an),sin(an))*float(R)*(i%2==0?1.:2.1); uvec4 d=at(mid+ivec2(t)); if(d.b>0u){ float e=dep(d)-z; hid+=smoothstep(.05,.22,e)*smoothstep(1.5,.6,e); } }
+bool edge(ivec2 q,float z){ uvec4 d=at(q); return d.b>0u&&dep(d)-z>.20; }
+/* how many samples of each material: four bits each, eight in a number. Plain numbers, because not every driver bears a list that is asked at a place known only while it runs */
+uint one(uint c,int k){ return ((c>>uint(k*4))&15u)<15u?c+(1u<<uint(k*4)):c; }
+float votes(uint c,int k){ return float((c>>uint(k*4))&15u); }
+float weigh(int m){ return m==6?3.2:m==4?1.35:m==8?1.1:1.; }
+void main(){ ivec2 p=ivec2(gl_FragCoord.xy)-ivec2(uAt.xy); p.y=int(uAt.w)-1-p.y; ivec2 b=p*uSS; int n=0; uint c0=0u,c1=0u,c2=0u,c3=0u;
+  for(int j=0;j<uSS;j++) for(int i=0;i<uSS;i++){ int m=int(at(b+ivec2(i,j)).b)&31; if(m>0){ n++; int k=m&7; if(m<8) c0=one(c0,k); else if(m<16) c1=one(c1,k); else if(m<24) c2=one(c2,k); else c3=one(c3,k); } }
+  if(n*2<uSS*uSS) discard; int m=0; float most=0.; for(int i=1;i<32;i++){ int k=i&7; float v=(i<8?votes(c0,k):i<16?votes(c1,k):i<24?votes(c2,k):votes(c3,k))*weigh(i); if(v>most){ most=v; m=i; } }
+  vec4 a=vec4(0); float z=0.,c=0.; for(int j=0;j<uSS;j++) for(int i=0;i<uSS;i++){ uvec4 d=at(b+ivec2(i,j)); if((int(d.b)&31)!=m) continue; a+=look(d); z+=dep(d); c+=1.; } a/=c; z/=c;
+  ivec2 mid=b+uSS/2; float line=1.,hid=0.; float R=floor(.16*uS*float(uSS));
+  if(edge(mid+ivec2(uSS,0),z)||edge(mid-ivec2(uSS,0),z)||edge(mid+ivec2(0,uSS),z)||edge(mid-ivec2(0,uSS),z)) line=.45;
+  for(int i=0;i<8;i++){ float an=float(i)*.7854+.39; vec2 t=vec2(cos(an),sin(an))*R*((i&1)==0?1.:2.1); uvec4 d=at(mid+ivec2(t)); if(d.b>0u){ float e=dep(d)-z; hid+=smoothstep(.05,.22,e)*(1.-smoothstep(.6,1.5,e)); } }
   float ao=a.a*line*(1.-.07*hid); vec2 N=a.xy*2.-1.; ivec3 q=ivec3(int(floor((N.x*.5+.5)*31.+.5))<<3|int(floor(clamp(ao,0.,1.)*7.+.5)),int(floor((N.y*.5+.5)*31.+.5))<<3|int(floor(clamp(a.z,0.,1.)*7.+.5)),m<<3); o=vec4(vec3(q)/255.,(1.+floor(clamp((z+16.)/32.,0.,1.)*254.+.5))/255.); }`;
 export interface Level { cell: number; count: number; vao: WebGLVertexArrayObject; type: number }
 export interface Skin { joints: Record<string, V>; balls: [number, number, number, number][]; lo: V; span: number; levels: Level[]; raw?: ArrayBuffer }
