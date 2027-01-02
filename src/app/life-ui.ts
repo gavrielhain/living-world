@@ -21,7 +21,7 @@ import type { Entry } from './save';
 
 /** Cards about living things: one creature, its species, everyone alive, the tree and the story of the planet. */
 export const TICKS_YEAR = 525600;
-type Face = Pick<Kin, 'genome' | 'id' | 'root'>;
+type Face = Pick<Kin, 'genome' | 'id' | 'root'> & { self?: number };
 const v = (g: Genome, k: Trait): number => g[T[k]]!;
 const dry = (g: Genome): boolean => { const p = planOf(g); return p === 'moss' || p === 'fern' || p === 'tree' || p === 'beast' || p === 'folk' || p === 'flyer' || v(g, 'lungs') > 0; };
 
@@ -38,6 +38,14 @@ function back(size: number, id: number, land: boolean): Bitmap {
 }
 const CELL_ANIM: Record<Act, CellAnim> = { idle: 'idle', move: 'move', eat: 'eat', sleep: 'sleep', fight: 'fight', fear: 'fear', die: 'die', birth: 'divide', court: 'idle' };
 /** A framed face, drawn from the genes. Large ones move, because they are alive. */
+/** Where to put the picture so that the head fills the window: the front of a swimmer, the top of one who stands. */
+function headAt(b: Bitmap, inner: number, upright: boolean): [number, number] {
+  let x0 = b.w, x1 = 0, y0 = b.h, y1 = 0;
+  const on = (x: number, y: number): boolean => b.ramp[y * b.w + x]! > 0, all: [number, number][] = [];
+  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (on(x, y)) { all.push([x, y]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const part = all.filter(([x, y]) => (upright ? y < y0 + (y1 - y0) * 0.34 : x < x0 + (x1 - x0) * 0.3)), mean = (i: 0 | 1): number => part.reduce((s, q) => s + q[i], 0) / Math.max(1, part.length);
+  return upright ? [Math.round(inner / 2 - mean(0)), Math.round(inner * 0.12 - y0)] : [Math.round(inner * 0.14 - x0), Math.round(inner / 2 - mean(1))];
+}
 export function portrait(k: Face, size: number, act: Act = 'idle', dead = false): HTMLElement {
   const win = el('div', `portrait${dead ? ' gone' : ''}`), inner = size - 10, cell = planOf(k.genome) === 'cell';
   win.style.width = win.style.height = `${size}px`;
@@ -46,10 +54,13 @@ export function portrait(k: Face, size: number, act: Act = 'idle', dead = false)
   bg.style.left = bg.style.top = '0';
   win.append(bg);
   const radius = Math.max(8, Math.round(inner * 0.3)), L = Math.round(inner * (planOf(k.genome) === 'tree' ? 0.86 : 0.8)), box = cell ? cellBox(radius) : boxOf(L), off = Math.round((inner - box) / 2);
-  const look = cell ? undefined : lookOf(k.genome, k.id, k.root), cg = cell ? cellLook(k.genome, k.id) : undefined;
+  const look = cell ? undefined : lookOf(k.genome, k.id, k.root, k.self), cg = cell ? cellLook(k.genome, k.id) : undefined;
+  // somebody with a name is drawn twice as close, with the head in the middle
+  const near = !!k.self && !cell, N = near ? Math.round(L * 1.9) : L; let at: [number, number] | undefined = near ? undefined : [off, off];
   const draw = (f: number): HTMLCanvasElement => {
-    const c = toCanvas(cg ? drawCell(cg, CELL_ANIM[act], f, -0.5, radius) : drawCreature(look!, act, f / 8, -1, 0, L));
-    c.style.position = 'absolute'; c.style.left = c.style.top = `${off}px`;
+    const b = cg ? drawCell(cg, CELL_ANIM[act], f, -0.5, radius) : drawCreature(look!, act, f / 8, -1, 0, N), c = toCanvas(b);
+    at ??= headAt(b, inner, planOf(k.genome) === 'folk');
+    c.style.position = 'absolute'; c.style.left = `${at[0]}px`; c.style.top = `${at[1]}px`;
     return c;
   };
   let face = draw(1);

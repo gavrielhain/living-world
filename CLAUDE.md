@@ -36,7 +36,7 @@ Build: `g++ -O3 -march=native -ffast-math -std=c++20 -Itools/sculpt tools/sculpt
 `src/valley/`: `land.ts` (ground, bank, plants), `herd.ts` (needs, goals, way finding, steps), `view.ts` (drawing), `main.ts` + `valley.html` (a page that shows only the valley; click changes the distance).
 Tools, all need `npx vite --port 5173`: `valley-shot.cjs` (pictures), `valley-film.cjs` (frame sequences and a log of who does what and why). `herd-trace.ts` (no graphics; measures goals, sliding, collisions; run after any change of `herd.ts`: `npx rolldown tools/herd-trace.ts --file X.mjs --platform node`).
 **Old, kept**: `android/`, `tools/pack.mjs`, `apk-test.mjs`, `e2e.cjs`, `src/app/` `store save native updates`, `src/text/font.ts`, `tests/saves/`.
-**Old, to be removed when the valley enters the app**: `src/sim`, `src/life`, `src/art`, `src/render`, `src/text/saga`, and the rest of `src/app`. `index.html` still opens the old world.
+**Old, to be removed when the valley enters the app**: `src/sim`, `src/life`, `src/art`, `src/render`, `src/text/saga`, `public/worlds/`, and the rest of `src/app`. Worth reading again in stages 4-5, for people only: `src/sim/society.ts`, `src/text/saga/talk*.ts`, `paper*.ts` (talk with an aim, rumours that change beside the true event, a daily paper). `index.html` still opens the old world.
 
 ## Rules that must not be broken
 - An update never deletes or breaks a world. Worlds live at `https://appassets.androidplatform.net/` under the id `app.livingworld`: never change either. `tests/saves/` holds real saves of every format: never delete one.
@@ -55,9 +55,10 @@ Tools, all need `npx vite --port 5173`: `valley-shot.cjs` (pictures), `valley-fi
 | Owner's approval of the style | **waiting** |
 | Everything else of stage 1 | not started |
 
-Pictures: `docs/art/valley-*.png`. The published app is still 0.4.0, the old world; 0.5.0 was never published (its runs were cancelled).
+Pictures: `docs/art/valley-*.png`. The published app is 0.6.0, the old world with talking villages (made by another conversation from the old vision, before the new one; 0.5.0 came out inside it).
 
 ### Known problems and limits
+- The virtual phone on GitHub dies in about half of the runs ("device not found"); the workflow tries once more by itself.
 - Speed on the real phone is not measured.
 - A turning animal changes its picture in steps of 20 degrees.
 - No sleeping, running, fighting, hurt, courting or young Triceratops yet; no weather or night; no sound.

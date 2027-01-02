@@ -87,6 +87,8 @@ export class Stage {
   }
   // ---- a village: always built the same way in the same place
   readonly built: Built[] = [];
+  /** Villagers who have just stopped to talk, for the app to listen to. */
+  readonly chats: [Agent, Agent][] = [];
   private townsfolk = new Map<number, Built>();
   /** The middle of the village, if there is one. */
   get square(): Built | undefined { return this.built.find((b) => b.what === 'hearth'); }
@@ -118,10 +120,13 @@ export class Stage {
     if (a.haste > 0 && (a.why === 'carry' || a.why === 'build' || a.why === 'fire' || a.why === 'talk') && this.dist(a, { x: a.tx, y: a.ty }) > 9) return;
     if (this.night > 0.35) { const n = (a.id * 5) % 9, side = n % 2 ? 1 : -1, [x, y] = at(fire, side * (34 + n * 7), (n % 3) * 8); if (Math.abs(wrap(x - a.x, A.w)) + Math.abs(y - a.y) > 14) this.go(a, 'fire', x, y, 0.5); else { this.stay(a, 'fire', 'idle', 4 + r.next() * 5); a.face = side > 0 ? -1 : 1; } return; }
     const near = this.nearest(a, (o) => o.k === k && o.why !== 'sleep' && o.haste === 0, k.L * 1.6);
-    if (near && a.why !== 'talk') { a.face = this.side(a, near) > 0 ? -1 : 1; near.face = a.face > 0 ? -1 : 1; this.stay(a, 'talk', 'idle', 3 + r.next() * 4, near); return; }
+    if (near && a.why !== 'talk') { a.face = this.side(a, near) > 0 ? -1 : 1; near.face = a.face > 0 ? -1 : 1; this.stay(a, 'talk', 'idle', 3 + r.next() * 4, near); if (a.person && near.person) { this.chats.push([a, near]); if (this.chats.length > 4) this.chats.shift(); } return; }
+    if (a.why === 'talk' && a.person && r.chance(0.5)) { const o = this.nearest(a, (q) => q.k === k && !!q.person && q.why !== 'sleep', 600); if (o) { this.go(a, 'talk', o.x + (this.side(a, o) > 0 ? -1 : 1) * k.L * 0.9, o.y, 0.5, 'move', o); return; } }
     const work = this.built.filter((b) => b.what !== 'hut'), job = r.chance(0.5) ? r.pick(work) : hut, [x, y] = at(job, (r.chance(0.5) ? 1 : -1) * r.range(12, job.L * 0.4), r.range(0, 22));
     if (this.dist(a, { x, y }) < 16) this.stay(a, 'build', 'eat', 2 + r.next() * 3); else this.go(a, job === hut ? 'carry' : job.what === 'hearth' ? 'talk' : 'build', x, y, 0.5);
   }
+  /** Both stay where they are until they have finished. */
+  hold(a: Agent, b: Agent, s: number): void { a.face = this.side(a, b) > 0 ? -1 : 1; b.face = a.face > 0 ? -1 : 1; this.stay(a, 'talk', 'idle', s, b); this.stay(b, 'talk', 'idle', s, a); }
   find(id: number): Agent | undefined {
     return this.byId.get(id);
   }

@@ -10,6 +10,11 @@ import { AFTER_FALL, ANSWER, CHALLENGE, COST, DYNASTY, FAMILY, FAMILY_END, FAMIL
 import { FIRST_STORY, FIRST_TITLE } from './firsts';
 import { AGAIN, DEED, MOURN, MOURN_ALONE, OVER, SKILL, SKILL_NAME, SKILL_WET, STOLEN, THING } from './folk-lines';
 import { PLAN_WORD } from './names';
+import { GOODS } from './paper-lines';
+import { edition, newPapers, type Edition, type Papers } from './paper';
+import { outPool, scene, type Scene } from './talk';
+import type { People } from '../../sim/folk';
+import type { Talk } from '../../sim/society';
 import { EMPTY, KEPT, MOMENT, NEWS, QUIET_TIE, SCENE, SCENE_NEAR } from './news-lines';
 import { atPlace, fill, fromPlace, placeTitle, the, who, type Slots } from './words';
 
@@ -33,6 +38,7 @@ export interface Saga {
   said?: number[]; // hashes of whole sentences told in chapters
   ask?: { id: number; many: string; tick: number; share: number }; // whom the last chapter ended with
   told: Record<string, number>;
+  papers?: Record<number, Papers>; // the last editions of every village paper
 }
 export const newSaga = (): Saga => ({ n: 0, used: [], shapes: [], lines: [], told: {} });
 /** What the lines about these genes describe makes no sense for a body that is rooted in the ground. */
@@ -371,6 +377,21 @@ export class Teller {
       '{p} הם {ms}. הם מדברים זה עם זה כבר {age}, והם גרים ב{vs}.', 'יש בעולם הזה מי שיודע לספר על עצמו: {p}. {Vs} יש להם, ולכל אחד השמות שלו.', '#skills|מה ש{p} יודעים היום, האבות שלהם לא יכלו לדמיין. זה עבר מפה לאוזן, {age}.', '{age} עברו מאז ש{p} נתנו לעצמם שם. {Vs} מחזיקים בו עכשיו.',
     ], { p: p.name, ms: k.many, age: years(Math.max(1, (now - p.since) / YEAR)), vs: count(vs, N.village), Vs: count(vs, N.village) }, new Set(skills > 1 ? ['skills'] : []));
   }
+  private scenes = new Map<string, Scene | null>();
+  /** A conversation in words. Once told, it stays as it was told. */
+  dialogue(p: People, t: Talk): Scene | null {
+    const k = `${p.species}/${t.tick}/${t.seed}`, old = this.scenes.get(k); if (old !== undefined) return old;
+    const q = scene(p, t, (pool, s, f, apart) => this.say(pool, s, f, apart), t.hunter ? p.foes?.[t.hunter] : undefined);
+    this.scenes.set(k, q); if (this.scenes.size > 300) this.scenes.delete(this.scenes.keys().next().value!);
+    return q;
+  }
+  /** Today's paper of a people, if enough has happened since the last one. */
+  paper(p: People, now: number): Edition | null {
+    const all: Record<string, Papers> = (this.s.papers ??= {}), mem: Papers = (all[p.species] ??= newPapers()), v = p.villages.filter((q) => q.lost < 0).sort((a, b) => b.size - a.size).find((q) => p.persons.some((w) => w.home === q.id)) ?? p.villages[0];
+    if (v && now - mem.last >= 1440 && p.persons.length) { const ids = Object.keys(all); if (ids.length > 6) delete all[ids.find((i) => Number(i) !== p.species)!]; edition(p, v, now, mem, { say: (pool, s, f, apart) => this.say(pool, s, f ?? new Set(), apart), deed: (d) => this.deed({ species: p.species, people: p, deed: { ...d, w: 1 } })?.text ?? '', scene: (t) => this.dialogue(p, t) }); }
+    return mem.list[mem.list.length - 1] ?? null;
+  }
+  papers(species: number): Edition[] { return this.s.papers?.[species]?.list ?? []; }
   deed(n: PeopleNews): { title?: string; text: string } | null {
     const { people: p, deed: d } = n, find = (id: number) => (id ? p.persons.find((q) => q.id === id) ?? p.legends.find((q) => q.id === id) : undefined);
     const a = find(d.a), b = find(d.b), c = find(d.c), v = p.villages.find((q) => q.id === d.village), v2 = p.villages.find((q) => q.id === d.b), hunter = d.hunter ? this.who?.get(d.hunter) : undefined;
@@ -386,12 +407,15 @@ export class Teller {
     flags.add(p.wet ? 'wet' : 'dry'); if (p.older) flags.add('again'); if (p.skills.fire) flags.add('lit'); if (d.over) flags.add(['food', 'fish', 'debt'].includes(d.over) ? 'thing' : 'favor'); else if (d.kind === 'court') flags.add('thing');
     const hearth = p.wet ? (p.skills.fire ? 'האור' : 'האבן הגדולה') : p.skills.fire ? 'האש' : 'האבן הגדולה', said = (t: string | undefined): string | undefined => t?.replace(/ל\{hearth\}/g, `ל${hearth.slice(1)}`).replace(/\{hearth\}/g, hearth);
     if (c && a && c.temper === a.temper) flags.add('temper');
-    const s: Slots = { A: a?.name, B: b?.name, C: c?.name, v: v?.name, v2: v2?.name, p: p.name, hearth, hut: p.wet ? 'מערה' : 'בקתה', over: said(d.over ? OVER[d.over] : undefined), ...(flags.has('before') ? { last: said(OVER[old!.over!]), ago: spanText(Math.max(1440, d.tick - old!.tick)) } : {}), thing: said(pick(THING[d.over ?? (d.kind === 'court' ? 'fish' : '')])), stolen: d.over ? STOLEN[d.over] : undefined, gap: d.gap ? spanText(d.gap) : undefined, hunter: hunter?.one, age: a ? word(Math.max(1, Math.round((a.died >= 0 ? a.died - a.born : d.tick - a.born) / YEAR)), a.sex) : undefined, ...(n.kin ? who(n.kin) : {}) };
+    const [give, take] = d.kind === 'trade' ? (d.over ?? '').split('>') : [];
+    if (d.kind === 'cleared' && !c) flags.add('nobody'); if (d.kind === 'secret' && d.c) flags.add('mate3');
+    if (d.kind === 'talk') { const q = p.talks?.find((w) => w.seed === d.talk && w.tick === d.tick), sc = q && this.dialogue(p, q); return sc ? { text: sc.lines.slice(0, 2).map((l) => `${l.who.name}: "${l.text}"`).join('\n') } : null; }
+    const s: Slots = { A: a?.name, B: b?.name, C: c?.name, v: v?.name, v2: v2?.name, p: p.name, hearth, hut: p.wet ? 'מערה' : 'בקתה', over: said(d.over ? OVER[d.over] : undefined), ...(flags.has('before') ? { last: said(OVER[old!.over!]), ago: spanText(Math.max(1440, d.tick - old!.tick)) } : {}), thing: said(pick(THING[d.over ?? (d.kind === 'court' ? 'fish' : '')])), stolen: d.over ? STOLEN[d.over] : undefined, gap: d.gap ? spanText(d.gap) : undefined, hunter: (d.hunter ? p.foes?.[d.hunter] : undefined) ?? hunter?.one, ...(give ? { give: GOODS[give]?.[0], give0: GOODS[give]?.[1], take: GOODS[take!]?.[0], take0: GOODS[take!]?.[1] } : {}), age: a ? word(Math.max(1, Math.round((a.died >= 0 ? a.died - a.born : d.tick - a.born) / YEAR)), a.sex) : undefined, ...(n.kin ? who(n.kin) : {}) };
     if (d.kind === 'died' || d.kind === 'taken') s.mourn = (b ? gender(this.say(MOURN, s)) : '') || this.say(MOURN_ALONE, s);
-    const pool = d.kind === 'skill' ? SKILL[d.skill!] : d.kind === 'grief' ? undefined : DEED[d.kind];
+    const pool = d.kind === 'skill' ? SKILL[d.skill!] : d.kind === 'grief' ? undefined : d.kind === 'secret' ? outPool(d.secret) : DEED[d.kind];
     if (d.skill) s.what = (p.wet ? SKILL_WET : SKILL_NAME)[d.skill];
     for (const q of ['songs', 'marks'] as const) if (p.skills[q]) flags.add(q);
-    if (d.kind === 'taken' && !hunter) s.hunter = 'משהו גדול';
+    if (d.kind === 'taken' && !s.hunter) s.hunter = 'משהו גדול';
     // small things of one kind are not told one after another
     const k = `f${d.kind}`, late = this.s.shapes;
     if (d.w < 0.7 && (this.worn(pool, 120) || late.slice(d.kind === 'quarrel' ? -4 : -2).includes(k))) return null;

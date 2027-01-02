@@ -17,17 +17,18 @@ export { HUES } from './hue';
 /** Everything a drawing needs to know about one kind of creature. */
 export interface Look {
   plan: Plan; id: number; root: number; g: Genome;
-  body: RampName; belly: RampName; accent: RampName; tone: number;
+  body: RampName; belly: RampName; accent: RampName; tone: number; skin: number;
   v: (k: Trait) => number;
   r: (k: number) => number; // steady random numbers that belong to this species
 }
-export function lookOf(g: Genome, id: number, root = id): Look {
+/** `self` marks one individual: the same body, a little darker or lighter, with its own spots. */
+export function lookOf(g: Genome, id: number, root = id, self = 0): Look {
   const [body, belly, accent] = HUES[g[T.hue]! % 12]!;
-  return { plan: planOf(g), id, root, g, body, belly, accent, tone: 3.1 + g[T.tone]! * 0.32, v: (k) => g[T[k]]!, r: steady(id, root) };
+  return { plan: planOf(g), id, root, g, body, belly, accent: self % 3 === 1 ? HUES[(g[T.hue]! + 5) % 12]![2] : accent, skin: self ? id + self * 977 : id, tone: 3.1 + g[T.tone]! * 0.32 + (self ? ((self * 7) % 5 - 2) * 0.34 : 0), v: (k) => g[T[k]]!, r: steady(id, root) };
 }
 /** Skin of the whole animal: countershading, its own pattern, and a little life in every patch. */
 export function hide(k: Look, o: Partial<Skin> = {}): Skin {
-  const p = k.v('pattern'), a = k.accent, seed = k.id, n = 3 + Math.round(k.r(30) * 5);
+  const p = k.v('pattern'), a = k.accent, seed = k.skin, n = 3 + Math.round(k.r(30) * 5);
   return {
     ramp: k.body, base: k.tone, belly: k.belly, from: 0.34, gloss: 0.8,
     paint: (u, v) => {

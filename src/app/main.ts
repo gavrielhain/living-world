@@ -21,7 +21,10 @@ import type { Agent } from '../life/stage';
 import { ALONE } from '../text/saga/why';
 import { PLAN_WORD } from '../text/saga/names';
 import { agentLines, agesBody, chronicleBody, dietText, genomeTable, kindText, kinBody, portrait, rosterBody, sizeText, treeBody, TICKS_YEAR, kinOf, mindLines } from './life-ui';
-import { folkBody, personBody } from './folk-ui';
+import { folkBody, paperBody, personBody, rumourBody, sceneBody } from './folk-ui';
+import { Bubbles } from './bubbles';
+import type { Talk } from '../sim/society';
+import type { Edition } from '../text/saga/paper';
 import { Narrator, type Caption, type First } from './narrator';
 import { Director, LEVELS, SUN_SIDE } from './director';
 import { attachInput } from './input';
@@ -66,7 +69,7 @@ const sim = new Worker(new URL('../sim/sim.worker.ts', import.meta.url), { type:
 const tell = (m: ToSim, move: Transferable[] = []): void => sim.postMessage(m, move);
 let asks = 0;
 const waiting = new Map<number, (v: unknown) => void>();
-const askSim = <T>(m: { type: 'state' } | { type: 'roster' } | { type: 'tree' } | { type: 'ages?' } | { type: 'best'; n: number } | { type: 'folk?'; species: number } | { type: 'kin'; id: number } | { type: 'place'; lat: number; lon: number }): Promise<T> => new Promise((ok) => { const ask = ++asks; waiting.set(ask, ok as never); tell({ ...m, ask } as ToSim); });
+const askSim = <T>(m: { type: 'state' } | { type: 'roster' } | { type: 'tree' } | { type: 'ages?' } | { type: 'best'; n: number } | { type: 'folk?'; species: number } | { type: 'meet'; species: number; a: number; b: number } | { type: 'kin'; id: number } | { type: 'place'; lat: number; lon: number }): Promise<T> => new Promise((ok) => { const ask = ++asks; waiting.set(ask, ok as never); tell({ ...m, ask } as ToSim); });
 
 let director: Director;
 let store: Store | undefined;
@@ -391,15 +394,43 @@ async function kinSheet(id: number): Promise<void> {
   openSheet('strain', kin.many, ...kinBody(card, TEXT_W, state!.startYearsAgo, (q) => void kinSheet(q), acts));
 }
 const big = (k: Kin): boolean => k.plan !== 'cell' && k.plan !== 'ball';
+(window as unknown as { __folk: unknown }).__folk = { folk: (s: number, p?: number) => folkSheet(s, p), press: (s: number, w?: object) => pressSheet(s, w) }; // for the automatic pictures
 async function folkSheet(species: number, person = 0): Promise<void> {
   const [p, card] = await Promise.all([askSim<People | null>({ type: 'folk?', species }), askSim<KinCard | null>({ type: 'kin', id: species })]);
   if (!p || !card) { toast('מהכפר הזה לא נשאר סיפור.'); return; }
   const open = (id: number): void => void folkSheet(species, id), q = person ? p.persons.find((w) => w.id === person) ?? p.legends.find((w) => w.id === person) : undefined, t = narrator!.teller;
   const main = p.villages.filter((v) => v.lost < 0).sort((a, b) => b.size - a.size)[0];
-  if (q) openSheet('folk', q.name, ...personBody(p, q, card.kin, t, tick, TEXT_W, open), button({ icon: 'news', label: 'כל הכפר', onTap: () => void folkSheet(species) }));
-  else openSheet('folk', p.name, ...folkBody(p, card.kin, t, tick, TEXT_W, open, main && cellMap ? () => { closeSheet(); director.flyTo(cellMap!.lat[main.cell]!, cellMap!.lon[main.cell]!, 3); } : undefined));
+  if (q) openSheet('folk', q.name, ...personBody(p, q, card.kin, t, tick, TEXT_W, open, (k) => void pressSheet(species, { scene: k })), button({ icon: 'news', label: 'כל הכפר', onTap: () => void folkSheet(species) }));
+  else openSheet('folk', p.name, ...folkBody(p, card.kin, t, tick, TEXT_W, open, main && cellMap ? () => { closeSheet(); director.flyTo(cellMap!.lat[main.cell]!, cellMap!.lon[main.cell]!, 3); } : undefined, { paper: () => void pressSheet(species), rumour: (id) => void pressSheet(species, { rumour: id }), scene: (k) => void pressSheet(species, { scene: k }) }));
+}
+/** The paper, a rumour or a conversation of a people: pages of the same card. */
+async function pressSheet(species: number, what: { rumour?: number; scene?: Talk; no?: number } = {}): Promise<void> {
+  const [p, card] = await Promise.all([askSim<People | null>({ type: 'folk?', species }), askSim<KinCard | null>({ type: 'kin', id: species })]);
+  if (!p || !card) { toast('מהכפר הזה לא נשאר סיפור.'); return; }
+  const t = narrator!.teller, open = (id: number): void => void folkSheet(species, id), rumour = (id: number): void => void pressSheet(species, { rumour: id }), back = button({ icon: 'news', label: 'כל הכפר', onTap: () => void folkSheet(species) });
+  if (what.rumour !== undefined) { const u = p.rumours?.find((q) => q.id === what.rumour); if (!u) { toast('על זה כבר לא מדברים.'); return; } openSheet('folk', 'הדרך של השמועה', ...rumourBody(p, u, card.kin, TEXT_W, open), back); return; }
+  if (what.scene) { const s = t.dialogue(p, what.scene); if (s) openSheet('folk', `${s.lines[0]!.who.name} ו${s.lines[1]!.who.name}`, ...sceneBody(p, s, card.kin, TEXT_W, open, rumour), back); return; }
+  const fresh = t.paper(p, tick), all = t.papers(species), e: Edition | null = all.find((q) => q.no === what.no) ?? fresh;
+  if (!e) { toast('עוד לא קרה מספיק בשביל עיתון. אפשר לחזור מחר.'); return; }
+  openSheet('paper', e.name, ...paperBody(p, e, all, card.kin, TEXT_W, open, rumour, (no) => void pressSheet(species, { no })), back);
 }
 let cellMap: CellMap | undefined;
+
+// ---- talk we can hear: bubbles over the heads of those who stand in front of us
+const bubbles = new Bubbles(ui, W, (a) => director.headOf(a), (a) => void folkSheet(a.k.id, a.person));
+let listening = false;
+function listen(dt: number, still: boolean): void {
+  const s = director.stages[0], list = s?.chats.splice(0) ?? [], close = director.view.z > 2.7 && director.view.z <= 3.5;
+  bubbles.update(still ? 0 : dt, close && !sheet && !skipping);
+  if (!s || !close || still || sheet || skipping || listening || bubbles.busy || SPEEDS[speed]!.years || SPEEDS[speed]!.ticks! > 200) return;
+  const seen = list.find(([a, b]) => director.headOf(a) && director.headOf(b)); if (!seen) return;
+  const [a, b] = seen; listening = true; s.hold(a, b, 4);
+  void askSim<{ people: People; talk: Talk } | null>({ type: 'meet', species: a.k.id, a: a.person!, b: b.person! }).then((r) => {
+    const q = r && narrator?.teller.dialogue(r.people, r.talk); if (!q || !director.headOf(a) || !director.headOf(b)) return;
+    const of = (id: number): Agent => (id === a.person ? a : b);
+    s.hold(a, b, bubbles.play(q.lines.map((l) => ({ a: of(l.who.id), text: l.text })), q.end));
+  }).finally(() => { listening = false; });
+}
 
 // ---- creatures we follow
 const kept = new Map<number, Friend>();
@@ -441,7 +472,7 @@ function closeSheet(fromBack = false): void {
   if (!fromBack && history.state?.sheet) history.back();
 }
 addEventListener('popstate', () => closeSheet(true));
-const SEALS: Record<string, IconName> = { time: 'clock', roster: 'cell', chronicle: 'news', worlds: 'worlds', settings: 'gear', notes: 'star', era: 'news', update: 'refresh', allow: 'phone', place: 'map', strain: 'tree', cell: 'cell', tree: 'tree', until: 'skip', first: 'star', folk: 'news' };
+const SEALS: Record<string, IconName> = { time: 'clock', roster: 'cell', chronicle: 'news', worlds: 'worlds', settings: 'gear', notes: 'star', era: 'news', update: 'refresh', allow: 'phone', place: 'map', strain: 'tree', cell: 'cell', tree: 'tree', until: 'skip', first: 'star', folk: 'news', paper: 'news' };
 function openSheet(name: string, title: string, ...kids: Node[]): HTMLElement {
   const body = el('div', 'body', ...kids);
   const face = SEALS[name];
@@ -489,7 +520,8 @@ async function worldsSheet(): Promise<void> {
   });
   openSheet('worlds', 'העולמות שלי',
     ...items, el('div', 'rule'), heading('star', 'עולם חדש'), input,
-    el('div', 'row', button({ label: 'צור עולם', hot: true, onTap: () => { const s = input.value.trim() || randomSeed(); input.blur(); closeSheet(); void createWorld(s); } }), button({ icon: 'dice', aria: 'שם אקראי', onTap: () => { input.value = randomSeed(); } }), button({ icon: 'in', label: 'ייבוא', onTap: () => file.click() })), file);
+    el('div', 'row', button({ label: 'צור עולם', hot: true, onTap: () => { const s = input.value.trim() || randomSeed(); input.blur(); closeSheet(); void createWorld(s); } }), button({ icon: 'dice', aria: 'שם אקראי', onTap: () => { input.value = randomSeed(); } }), button({ icon: 'in', label: 'ייבוא', onTap: () => file.click() })), file,
+    el('div', 'rule'), heading('news', 'עולם מוכן', TEXT_W - 22), text('כפר שכבר מדבר, עם שמועות, סודות ועיתון. אין צורך לחכות מיליארדי שנים.', 'soft', TEXT_W), button({ icon: 'dive', label: 'לפתוח את הכפר', onTap: () => void readyWorld() }));
 }
 const base64 = (b: Blob): Promise<string> => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok((r.result as string).split(',')[1]!); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 async function exportWorld(m: WorldMeta): Promise<void> {
@@ -511,7 +543,13 @@ async function exportWorld(m: WorldMeta): Promise<void> {
     toast('קובץ הגיבוי ירד לתיקיית ההורדות.');
   } catch (e) { console.error(e); toast('הגיבוי לא הצליח. העולם עצמו לא נפגע.'); }
 }
-async function importWorld(f: Blob): Promise<void> {
+/** A world that is ready to be met: a people that already speaks. It is copied like any backup, so nothing of it is special afterwards. */
+async function readyWorld(): Promise<void> {
+  closeSheet();
+  const v = veil('פותחים את הכפר…');
+  try { const r = await fetch('./worlds/village.world'); if (!r.ok) throw new Error(String(r.status)); await importWorld(await r.blob(), true); } catch (e) { console.error(e); toast('הכפר לא נפתח. שום עולם לא נפגע.'); } finally { v.done(); }
+}
+async function importWorld(f: Blob, ready = false): Promise<void> {
   try {
     const o = await unpackWorld(f);
     const save = upgradeSave(o.save);
@@ -520,7 +558,7 @@ async function importWorld(f: Blob): Promise<void> {
     closeSheet();
     await saveNow();
     await openWorld(m);
-    toast(`"${m.name}" חזר הביתה.`);
+    toast(ready ? 'זה כפר שכבר יודע לדבר. אפשר להקשיב, לגעת במי שרוצים, ולפתוח את העיתון.' : `"${m.name}" חזר הביתה.`);
   } catch (e) { console.error(e); toast('הקובץ הזה לא נראה כמו גיבוי של עולם.'); }
 }
 async function removeWorld(m: WorldMeta): Promise<void> {
@@ -724,6 +762,7 @@ function frame(now: number): void {
     }
   } else if (carry > 0.5) { carry = 0; flushTicks(); }
   if (narrator && !skipping && !sheet && !toastBox?.isConnected && !document.querySelector('.veil')) { const c = narrator.next(still ? 0 : dt, director.view.z > 2.7, { ...director.sky, near: director.view.z > 3.6 }, overheard); if (c) speak(c); }
+  listen(dt, still);
   director.halted = still;
   const sunLon = sunDirection(tick, 0, TILT).lon;
   director.update(dt, now2.years && !still ? dt * 0.12 : Math.min(dt * 0.9, (move / TICKS_PER_DAY) * Math.PI * 2), sunLon);
