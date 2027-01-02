@@ -11,10 +11,10 @@ import { Ways, type Dear, type Spot } from './way';
 const TAU = Math.PI * 2;
 export const turnTo = (a: number, b: number): number => { const d = (b - a) % TAU; return d > Math.PI ? d - TAU : d < -Math.PI ? d + TAU : d; };
 /** Something that happened and can be told later. */
-export interface Deed { n: number; evening: number; at: number; what: string; who: number; to?: number; x: number; note?: string | number }
+export interface Deed { n: number; evening: number; at: number; what: string; who: number; to?: number; x: number; note?: string | number; /** 1: who was small, 2: the other was small, 3: both */ f?: number }
 /** Who a beast was, kept after it is gone. */
 export interface Past { id: number; kind: Kind; name: string; male: boolean; mother?: number; father?: number; born: number }
-export interface State { v: 1; land: number; dice: number; time: number; evening: number; dusk: number; ids: number; rain: number; wet: number; beasts: Beast[]; people: Past[]; deeds: Deed[]; plants: [number, number, number][]; cleared: [number, number][]; counts: number; /** whose life is being written */ hero?: number }
+export interface State { v: 1; land: number; dice: number; time: number; evening: number; dusk: number; ids: number; rain: number; wet: number; beasts: Beast[]; people: Past[]; deeds: Deed[]; plants: [number, number, number][]; cleared: [number, number][]; counts: number; /** the last lightning */ bolt?: number; /** months since the first evening */ months: number; /** whose life is being written */ hero?: number }
 export const EVENING = 600; // seconds of one evening
 export interface Lead { id: number; x: number; z: number; run: boolean; fly?: boolean }
 export class Life {
@@ -24,13 +24,15 @@ export class Life {
   constructor(s: State) { this.s = s; this.d = new Dice(1); this.d.s = s.dice; this.land = new Land(s.land); for (const [x, z] of s.cleared) this.land.clear(x, z); this.ways = new Ways(this.land); for (const [i, food, burnt] of s.plants) { const t = this.land.things[i]; if (!t) continue; if (food >= 0) t.food = food; if (burnt) t.burnt = burnt; } for (const b of s.beasts) this.embody(b); }
   /** A new valley, with its herds in their places. */
   static begin(seed: number): Life {
-    const L = new Life({ v: 1, land: seed % 9 + 1, dice: (seed * 2654435761 + 77) >>> 0 || 1, time: 0, evening: 1, dusk: 0, ids: 0, rain: 0, wet: 0, beasts: [], people: [], deeds: [], plants: [], cleared: [], counts: 0 }), d = L.d;
+    const L = new Life({ v: 1, land: seed % 9 + 1, dice: (seed * 2654435761 + 77) >>> 0 || 1, time: 0, evening: 1, dusk: 0, ids: 0, rain: 0, wet: 0, beasts: [], people: [], deeds: [], plants: [], cleared: [], counts: 0, months: 0 }), d = L.d;
     const put = (kind: Kind, x: number, z: number, male: boolean, age: number, more: Partial<Beast> = {}): Beast => { const p = L.ways.open(x, z); return L.add(kind, p[0], p[1], { male, age, head: d.next() < 0.5 ? d.in(-0.4, 0.4) : Math.PI + d.in(-0.4, 0.4), ...more }); };
     const t1 = put('trike', 58, 13, false, 19), t2 = put('trike', 68, 20, true, 24); put('trike', 48, 20, false, 15); put('trike', 62, 6, false, 1.1, { mother: t1.id, father: t2.id }); put('trike', 75, 11, true, 6.5, { mother: t1.id, father: t2.id });
     const e1 = put('edmo', 118, 15, false, 17); put('edmo', 128, 22, false, 13); const e2 = put('edmo', 132, 9, true, 21); put('edmo', 108, 23, true, 9); put('edmo', 121, 8, false, 1.3, { mother: e1.id, father: e2.id });
     put('anky', 92, 21, true, 22); const r = put('rex', 205, 18, false, 20, { hunger: 0.42 }); put('rex', 214, 12, true, 8, { mother: r.id, hunger: 0.4 }); put('quetz', 88, 29, false, 11); const q = put('quetz', 30, 24, true, 14); q.y = 13; q.v = 10; q.hunger = 0.2; q.goal = { what: 'fly', x: 90, z: 30, run: 1, there: false, since: 0, why: 'דואה על האוויר החם ומחפש מזון מלמעלה' };
-    return L;
+    L.s.hero = 4; return L;
   }
+  /** Everything that must be kept, as plain data. */
+  pack(): State { const s = this.s; s.dice = this.d.s; s.plants = []; this.land.things.forEach((t, i) => { if (t.food !== undefined && t.food < 0.999 || t.burnt) s.plants.push([i, t.food ?? -1, t.burnt ?? 0]); }); return structuredClone(s); }
   // ---------------------------------------------------------------- bodies
   private embody(b: Beast): Frame { const f = new Frame(KINDS[b.kind]!, b.x, b.z, b.head, b.size); this.frames.set(b.id, f); if (b.dead) { f.act = 'dead'; f.fall = b.fall; f.now = { ...f.now, ...KINDS[b.kind]!.acts.dead(9), roll: (KINDS[b.kind]!.acts.dead(9).roll ?? 0) * b.fall }; } else f.play(b.act); if (b.y > 0.3) f.now.fold = 1; return f; }
   frame(b: Beast): Frame { return this.frames.get(b.id) ?? this.embody(b); }
@@ -54,9 +56,9 @@ export class Life {
   private spine(b: Beast): [Spot, Spot] { return [this.ahead(b, -0.10 * KINDS[b.kind]!.long * b.size), this.ahead(b, this.reach(b) * 0.72)]; }
   /** How far a point is from the skin of a body. */
   skin(x: number, z: number, b: Beast): number { const [p, q] = this.spine(b); return near(x, z, p, q) - NATURE[b.kind].r * b.size; }
-  deed(what: string, who: Beast, to?: Beast | undefined, note?: string | number): void { this.s.deeds.push({ n: ++this.s.counts, evening: this.s.evening, at: Math.round(this.s.dusk), what, who: who.id, x: Math.round(who.x), ...(to ? { to: to.id } : {}), ...(note !== undefined ? { note } : {}) }); who.did[what] = (who.did[what] ?? 0) + 1; if (this.s.deeds.length > 900) this.trim(); }
+  deed(what: string, who: Beast, to?: Beast | undefined, note?: string | number): void { const f = (small(who) ? 1 : 0) + (to && small(to) ? 2 : 0); this.s.deeds.push({ n: ++this.s.counts, evening: this.s.evening, at: Math.round(this.s.dusk), what, who: who.id, x: Math.round(who.x), ...(to ? { to: to.id } : {}), ...(note !== undefined ? { note } : {}), ...(f ? { f } : {}) }); who.did[what] = (who.did[what] ?? 0) + 1; if (this.s.deeds.length > 900) this.trim(); }
   /** Forget small things first, and never what belongs to the life that is being written. */
-  private trim(): void { const keep = new Set(['born', 'came', 'killed', 'died', 'orphan', 'lost', 'faced', 'bit', 'struck', 'saved', 'hand']); const h = this.s.hero; let drop = 200; this.s.deeds = this.s.deeds.filter((d) => d.who === h || d.to === h || keep.has(d.what) || drop-- <= 0); if (this.s.deeds.length > 1400) this.s.deeds.splice(0, 300); }
+  private trim(): void { const keep = new Set(['born', 'evening', 'left', 'rain', 'sky', 'came', 'killed', 'died', 'orphan', 'lost', 'faced', 'bit', 'struck', 'saved', 'hand']); const h = this.s.hero; let drop = 200; this.s.deeds = this.s.deeds.filter((d) => d.who === h || d.to === h || keep.has(d.what) || drop-- <= 0); if (this.s.deeds.length > 1400) this.s.deeds.splice(0, 300); }
 
   // ---------------------------------------------------------------- a moment
   /** Time passes in even small steps, whatever the speed. */
@@ -149,14 +151,14 @@ export class Life {
   /** One sees, all know. */
   private alarm(b: Beast, r: Beast, d: number): void { let first = true; for (const o of this.mates(b)) { if (o.danger && this.s.time - o.danger.at < 14) { first = false; continue; } if (this.far(o, b) > 48) continue; o.danger = { x: r.x, z: r.z, at: this.s.time, who: r.id }; o.fear = Math.max(o.fear, 0.9); o.next = Math.max(o.next, this.s.time + 0.15 + this.far(o, b) / 70); } if (!first) return; if (d > 11 && b.size > 0.6) { b.act = 'call'; b.until = this.s.time + 0.8; } this.deed('alarm', b, r); this.onEvent('call', b.x); }
   /** Start a blow at someone; it lands a moment later, if he is still there. */
-  swing(b: Beast, t: Beast): void { if (b.blow || this.s.time < b.until) return; const len = { rex: 1.0, trike: 0.9, anky: 0.7, edmo: 0.9, quetz: 0.6 }[b.kind]; this.frame(b).play('idle'); b.act = 'strike'; b.until = this.s.time + len; b.blow = { at: this.s.time + len * 0.5, who: t.id }; }
+  swing(b: Beast, t: Beast): void { if (b.blow || this.s.time < b.until || (this.lead?.id !== b.id && this.s.time < (b.did.again ?? 0)) || (t.kind === 'rex' && this.s.time < (t.did.struck ?? 0))) return; b.did.again = this.s.time + (b.kind === 'rex' ? 1.5 : 2.6); const len = { rex: 1.0, trike: 0.9, anky: 0.7, edmo: 0.9, quetz: 0.6 }[b.kind]; this.frame(b).play('idle'); b.act = 'strike'; b.until = this.s.time + len; b.blow = { at: this.s.time + len * 0.5, who: t.id }; }
   /** Where its weapon is: the mouth, the horns or the club. */
   arm(b: Beast): Spot { return b.kind === 'anky' ? this.ahead(b, -3.3 * b.size) : b.kind === 'edmo' ? this.ahead(b, -4 * b.size) : this.ahead(b, this.reach(b) + (b.kind === 'trike' ? 0.5 : 0)); }
   private land1(b: Beast, t: Beast): void {
     if (t.dead || t.y > 2) return; const [x, z] = this.arm(b), gap = this.skin(x, z, t); if (gap > (b.kind === 'rex' ? 1.6 : 2.1)) { this.deed('missed', b, t); return; }
     const heavy = Math.sqrt(clamp((NATURE[b.kind].mass * b.size ** 2) / (NATURE[t.kind].mass * t.size ** 2), 0.15, 9)), base = { rex: 0.34, trike: 0.12, anky: 0.17, edmo: 0.07, quetz: 0.1 }[b.kind], armour = t.kind === 'anky' ? 0.18 : 1;
     const from = Math.abs(turnTo(t.head, Math.atan2(t.z - b.z, b.x - t.x))), where: Wound['where'] = b.kind === 'anky' ? 'leg' : from > 2.3 ? 'tail' : from < 0.8 ? 'neck' : this.d.next() < 0.4 ? 'leg' : 'side'; this.hurt(t, base * heavy * armour, { by: b.kind, who: b.id, evening: this.s.evening, where, fresh: 1 }); this.deed(b.kind === 'rex' ? 'bit' : 'struck', b, t, where); this.spill(x, z, armour < 1 ? 1 : 5); this.onEvent('hit', b.x);
-    if (t.hp <= 0) this.die(t, 'hunt', b); else if (t.kind === 'rex') { t.fear = 1; t.danger = { x: b.x, z: b.z, at: this.s.time, who: b.id }; t.next = t.until; }
+    if (t.kind === 'rex' && b.kind !== 'rex' && t.hp < 0.16 && this.d.next() < 0.96) t.hp = 0.16; if (t.hp <= 0) this.die(t, 'hunt', b); else if (t.kind === 'rex') { t.did.struck = this.s.time + 2.5; t.fear = 1; t.danger = { x: b.x, z: b.z, at: this.s.time, who: b.id }; t.next = t.until; }
   }
   hurt(t: Beast, by: number, w: Wound): void { t.hp -= by; t.wounds.push(w); if (t.wounds.length > 7) t.wounds.splice(t.wounds.findIndex((q) => q.fresh < 0.2), 1); t.until = this.s.time + 0.7; t.act = 'hurt'; t.v *= 0.72; delete t.blow; t.fear = 1; }
   die(t: Beast, how: NonNullable<Beast['dead']>['how'], by?: Beast): void { t.hp = 0; t.dead = { at: this.s.time, evening: this.s.evening, how, ...(by ? { by: by.id } : {}) }; t.fall = Math.cos(t.head) > 0 ? -1 : 1; t.act = 'dead'; t.v = t.spin = 0; delete t.goal; delete t.blow; this.frame(t).fall = t.fall; this.deed('died', t, by, how); if (by) this.deed('killed', by, t); const m = this.get(t.mother); if (m && !m.dead && small(t)) this.deed('lost', m, t); for (const c of this.alive) if (c.mother === t.id && c.size < 0.9) { this.deed('orphan', c, t); c.did.grief = this.s.time; } if (this.lead?.id === t.id) this.lead = undefined; this.onEvent('fall', t.x); }
@@ -188,6 +190,9 @@ export class Life {
     if (what === 'lie') { b.act = b.act === 'sleep' ? 'idle' : 'sleep'; return ''; }
     const [x, z] = this.ahead(b, this.reach(b)); if (z > bank(x) - 0.9) { b.act = 'drink'; return ''; } if (this.food(b)) { b.act = 'eat'; return ''; } return NATURE[b.kind].meat ? 'אין כאן בשר. צריך לצוד או למצוא פגר' : 'אין כאן מה לאכול. מחפשים צמח נמוך, או מים';
   }
+  /** Something that happened to the whole valley. */
+  event(what: string, x = 0, note?: string | number): void { this.s.deeds.push({ n: ++this.s.counts, evening: this.s.evening, at: Math.round(this.s.dusk), what, who: 0, x: Math.round(x), ...(note !== undefined ? { note } : {}) }); }
+  forget(b: Beast): void { this.s.beasts.splice(this.s.beasts.indexOf(b), 1); this.frames.delete(b.id); this.pace.delete(b.id); if (this.lead?.id === b.id) this.lead = undefined; }
   set(b: Beast, what: What, x: number, z: number, why: string, o: Partial<Goal> = {}): void { b.goal = { what, x, z, run: 0, there: false, since: this.s.time, why, ...o }; b.path = []; b.waits = 0; }
 }
 /** From a point to a line between two places. */

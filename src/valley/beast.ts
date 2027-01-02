@@ -10,7 +10,7 @@ export interface Beast {
   hunger: number; thirst: number; tired: number; wind: number; hp: number; fear: number; wounds: Wound[];
   goal?: Goal; act: Act; /** an act that must end by itself */ until: number; /** when it thinks again */ next: number; path: Spot[]; planned: number; waits: number;
   /** where it last saw danger */ danger?: { x: number; z: number; at: number; who: number }; /** a blow on its way */ blow?: { at: number; who: number };
-  dead?: { at: number; evening: number; by?: number; how: 'hunt' | 'wounds' | 'lightning' | 'hand' }; meat: number; fall: number;
+  dead?: { at: number; evening: number; by?: number; how: 'hunt' | 'wounds' | 'lightning' | 'hand' | 'age' | 'alone' }; meat: number; fall: number;
   frozen: number; flap: number; beat: number; /** how long this hunt may go on */ tries: number; /** the evening it was born in the valley, or -1 when it came grown */ born: number; /** what it once did or saw, counted */ did: Record<string, number>;
 }
 export interface Nature { /** half the width of the body, metres */ r: number; /** tonnes */ mass: number; /** most it can turn: standing, and sideways pull when fast */ turn: number; grip: number; push: number; brake: number; /** how long it can run, seconds */ breath: number; /** meat, or plants */ meat: boolean; herd: boolean; title: [string, string]; young: [string, string] }

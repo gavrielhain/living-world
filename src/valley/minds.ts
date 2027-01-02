@@ -27,6 +27,7 @@ function eater(L: Life, b: Beast): void {
   if (foe && !foe.dead && b.fear > 0.22) { if (fright(L, b, foe)) return; if (L.far(foe, b) < 17 && !['chase', 'stalk'].includes(foe.goal?.what ?? '')) { if (g?.what === 'join' && g.who === foe.id && !g.there) return; const l = Math.max(1, L.far(foe, b)), way = b.x + ((b.x - foe.x) / l) * 22, p = L.ways.open(way < 10 || way > WIDTH - 10 ? b.x - ((b.x - foe.x) / l) * 30 : way, clamp(b.z + ((b.z - foe.z) / l) * 10, 3, 29)); L.set(b, 'join', p[0], p[1], he(b, 'לא סומך על הטירנוזאורוס, ומתרחק ממנו לאט', 'לא סומכת על הטירנוזאורוס, ומתרחקת ממנו לאט'), { who: foe.id, run: 0.15 }); return; } }
   else if (g && ['flee', 'stand'].includes(g.what)) { if (g.what === 'flee' && foe && !foe.dead && L.far(foe, b) > 25) L.deed('escaped', b, foe); delete b.goal; b.act = 'idle'; rest(L, b, he(b, 'נרגע ובודק שהסכנה עברה', 'נרגעת ובודקת שהסכנה עברה')); b.goal!.since = s.time - 6; return; }
   if (b.size < 0.8 && b.did.grief && s.time - b.did.grief < 200) { const m = L.get(b.mother); if (m?.dead && !b.did.mourned && L.far(m, b) < 60) { if (g?.what !== 'mourn') { const p = L.ways.open(m.x + 4, m.z - 3); L.set(b, 'mourn', p[0], p[1], 'חוזר' + he(b, '', 'ת') + ' אל האם שלא קמה', { who: m.id, run: 0.2, head: face({ x: p[0], z: p[1] }, m) }); L.deed('mourned', b, m); return; } if (!g.there || age(L, b) < 45) return; b.did.mourned = 1; } const near = mates.filter((o) => !small(o) && !o.male).sort((p, q) => L.far(p, b) - L.far(q, b))[0] ?? mates.filter((o) => !small(o))[0]; if (near && !b.did.guardian) { b.did.guardian = near.id; L.deed('adopted', near, b); } }
+  if (b.act === 'eat' && !small(b)) { const o = L.s.beasts.find((q) => q.kind !== b.kind && q.kind !== 'rex' && q.kind !== 'quetz' && q.y < 1 && !q.dead && !b.did['met' + q.id] && L.far(q, b) < 11); if (o) { b.did['met' + o.id] = 1; L.deed('met', b, o); } }
   // what it does now is not finished
   if (g) switch (g.what) {
     case 'graze': { const p = L.land.things[g.thing!]; if (b.hunger > 0.05 && p?.food && p.food > 0.04 && b.thirst < 0.95 && age(L, b) < 150) return; if (g.there && b.hunger <= 0.05) b.did.meals = (b.did.meals ?? 0) + 1; break; }
@@ -55,7 +56,7 @@ function hop(L: Life, b: Beast, m: Beast): void { const a = (b.did.hops ?? 0) * 
 
 /** Danger is near. Each kind has its own answer. */
 function fright(L: Life, b: Beast, r: Beast): boolean {
-  const d = L.far(r, b), hunts = r.goal?.what === 'chase' || r.goal?.what === 'stalk' || r.goal?.what === 'stand' || L.lead?.id === r.id; if (!hunts && d > 6.5) return false;
+  const d = L.far(r, b), hunts = r.goal?.what === 'chase' || r.goal?.what === 'stalk' || r.goal?.what === 'stand' || L.lead?.id === r.id; if (!hunts) return false;
   if (b.kind === 'anky') { // the back to the foe, the club ready
     const head = face(r, b); const [x, z] = L.arm(b); if (L.skin(x, z, r) < 2.0 && Math.abs(turnTo(b.head, head)) < 1.0 && b.goal?.what === 'stand') { L.swing(b, r); return true; }
     L.set(b, 'stand', b.x, b.z, he(b, 'מפנה את הזנב אל הטירנוזאורוס ומזהיר', 'מפנה את הזנב אל הטירנוזאורוס ומזהירה'), { there: true, head, who: r.id }); return true;
@@ -81,8 +82,8 @@ function prey(L: Life, r: Beast): Beast | undefined {
 function bite(L: Life, r: Beast, t: Beast): boolean { const [x, z] = L.arm(r); if (L.skin(x, z, t) < 1.1 && Math.abs(turnTo(r.head, face(r, t))) < 0.9) { L.swing(r, t); return true; } return false; }
 function rex(L: Life, b: Beast): void {
   const s = L.s, g = b.goal, mom = b.size < 0.75 ? mother(L, b) : undefined, hit = b.danger && s.time - b.danger.at < 6 && b.fear > 0.6 ? L.get(b.danger.who) : undefined, food = s.beasts.filter((c) => c.dead && c.meat > 0.06 && b.did.nofeed !== c.id && L.far(c, b) < 95 && !L.alive.some((o) => (o.kind === 'trike' || o.kind === 'anky') && !small(o) && L.far(o, c) < 9)).sort((p, q) => L.far(p, b) - L.far(q, b))[0];
-  const off = (from: Beast, why: string): void => { const way = Math.sign(b.x - from.x) || 1, to = b.x + way * 40, p = L.ways.open(to < 10 || to > WIDTH - 10 ? b.x - way * 45 : to, L.d.in(6, 26)); L.set(b, 'retreat', p[0], p[1], why, { run: 0.35, who: from.id }); b.did['fear' + from.id] = 1; b.tries = s.time + 75; };
-  if (hit && g?.what !== 'retreat' && (b.hp < 0.8 || L.d.next() < 0.75)) { L.deed('driven', b, hit); off(hit, he(b, 'נפצע ומוותר על הציד', 'נפצעה ומוותרת על הציד')); b.fear = 0.2; return; }
+  const off = (from: Beast, why: string): void => { const way = Math.sign(b.x - from.x) || 1, to = b.x + way * 40, p = L.ways.open(to < 10 || to > WIDTH - 10 ? b.x - way * 45 : to, L.d.in(6, 26)); L.set(b, 'retreat', p[0], p[1], why, { run: b.fear > 0.6 ? 0.85 : 0.35, who: from.id }); b.did['fear' + from.id] = 1; b.tries = s.time + 75; };
+  if (hit && g?.what !== 'retreat') { L.deed('driven', b, hit); off(hit, he(b, 'נפצע ומוותר על הציד', 'נפצעה ומוותרת על הציד')); b.fear = 0.2; return; }
   if (g) switch (g.what) {
     case 'retreat': if (!g.there && age(L, b) < 40) return; break;
     case 'stalk': case 'chase': {
@@ -95,13 +96,14 @@ function rex(L: Life, b: Beast): void {
     case 'stand': { const o = L.get(g.who); if (o && !o.dead) { const near = L.skin(...L.arm(b), o); if (near < 0.9 && b.hunger > 0.8 && L.d.next() < 0.2) { L.swing(b, o); return; } if (age(L, b) < 6.5) { b.goal!.head = face(b, o); return; } off(o, he(b, 'ויתר: המבוגרים עומדים צפופים', 'ויתרה: המבוגרים עומדים צפופים')); L.deed('gaveup', b, o); for (const a of L.alive) if (a.kind === 'trike' && a.goal?.what === 'stand') { L.deed('held', a, b); break; } return; } break; }
     case 'feed': { const c = L.get(g.who); if (c && c.meat > 0.05 && b.hunger > 0.03 && age(L, b) < 200) return; if (b.hunger < 0.1) { b.tired = Math.max(b.tired, 0.9); b.did.meals = (b.did.meals ?? 0) + 1; } break; }
     case 'drink': if (b.thirst > 0.03 && age(L, b) < 110) return; break;
-    case 'sleep': if (b.tired > 0.05 && !(b.hunger > 0.85)) return; break;
+    case 'sleep': if ((b.tired > 0.05 || b.hp < 0.7) && !(b.hunger > 0.85 && b.hp > 0.5)) return; break;
     case 'rest': if (age(L, b) < 9 + (1 - b.wind) * 10) return; break;
     case 'follow': { const m = L.get(g.who); if (m && !m.dead && L.far(m, b) > 13 && age(L, b) < 40) { if (age(L, b) > 2.5) { const p = L.ways.open(m.x - Math.cos(m.head) * 10, m.z - 4); g.x = p[0]; g.z = p[1]; g.since = s.time; g.there = false; b.path = []; } return; } break; }
     default: if (!g.there && age(L, b) < 60) return;
   }
   if (food && b.hunger > 0.2 && feed(L, b, food, he(b, 'אוכל מהפגר', 'אוכלת מהפגר'))) return;
-  if (b.hp < 0.45 || (b.tired > 0.7 && b.hunger < 0.8)) { L.set(b, 'sleep', b.x, b.z, b.hp < 0.45 ? he(b, 'פצוע, ושוכב להחלים', 'פצועה, ושוכבת להחלים') : he(b, 'שבע ועייף. ישן', 'שבעה ועייפה. ישנה'), { there: true }); return; }
+  const close = L.alive.filter((o) => (o.kind === 'trike' || o.kind === 'anky') && !small(o) && L.far(o, b) < 24).sort((p, q) => L.far(p, b) - L.far(q, b))[0]; if (b.hp < 0.55 && close) { off(close, he(b, 'פצוע, ומחפש מקום שקט', 'פצועה, ומחפשת מקום שקט')); return; }
+  if (b.hp < 0.55 || (b.tired > 0.7 && b.hunger < 0.8)) { L.set(b, 'sleep', b.x, b.z, b.hp < 0.55 ? he(b, 'פצוע, ושוכב להחלים', 'פצועה, ושוכבת להחלים') : he(b, 'שבע ועייף. ישן', 'שבעה ועייפה. ישנה'), { there: true }); return; }
   if (mom) { const hunts = mom.goal?.what === 'stalk' || mom.goal?.what === 'chase', d = L.far(mom, b); if (d > (hunts ? 24 : 15)) { const p = L.ways.open(mom.x - Math.cos(mom.head) * 10, mom.z - 4); L.set(b, 'follow', p[0], p[1], hunts ? he(b, 'לומד לצוד: הולך אחרי אמו', 'לומדת לצוד: הולכת אחרי אמה') : he(b, 'הולך אחרי אמו', 'הולכת אחרי אמה'), { who: mom.id, run: d > 30 ? 0.6 : 0.15 }); return; } if (b.thirst > 0.6 && drink(L, b, he(b, 'צמא, והולך אל הנהר', 'צמאה, והולכת אל הנהר'))) return; rest(L, b, hunts ? he(b, 'מסתכל איך אמו צדה', 'מסתכלת איך אמה צדה') : he(b, 'נשאר ליד אמו', 'נשארת ליד אמה')); return; }
   if (b.thirst > 0.7 && drink(L, b, he(b, 'צמא, והולך אל הנהר', 'צמאה, והולכת אל הנהר'))) return;
   if (b.hunger > 0.5 && s.time > b.tries) { const t = prey(L, b); if (t) { const weak = t.size < 0.6 ? 'הגור קטן ואיטי' : t.hp < 0.7 ? 'הוא פצוע' : alone(L, t) > 14 && L.mates(t).length ? 'התרחק מהעדר' : 'הוא הקרוב ביותר'; L.set(b, 'stalk', t.x, t.z, `${he(b, 'מתגנב', 'מתגנבת')} אל ${label(t)}: ${t.male || t.size < 0.6 ? weak : weak.replace('הוא פצוע', 'היא פצועה').replace('התרחק', 'התרחקה').replace('הוא הקרוב', 'היא הקרובה')}`, { who: t.id }); L.deed('stalked', b, t, t.size < 0.6 ? 'small' : t.hp < 0.7 ? 'hurt' : alone(L, t) > 14 ? 'alone' : 'near'); return; } }
