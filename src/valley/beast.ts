@@ -2,7 +2,7 @@ import type { Act } from '../beast/species';
 import type { Spot } from './way';
 export type Kind = 'trike' | 'rex' | 'edmo' | 'anky' | 'quetz';
 export type What = 'rest' | 'graze' | 'drink' | 'join' | 'guard' | 'sleep' | 'follow' | 'play' | 'flee' | 'stand' | 'stalk' | 'chase' | 'feed' | 'roam' | 'retreat' | 'fly' | 'land' | 'peck' | 'mourn' | 'led';
-export interface Goal { what: What; x: number; z: number; head?: number; who?: number; /** which plant */ thing?: number; /** how it hurries: 0 walking .. 1 running */ run: number; there: boolean; since: number; /** what anyone who touches the animal can read */ why: string }
+export interface Goal { what: What; x: number; z: number; head?: number; who?: number; /** which plant */ thing?: number; /** a landing that was missed: once more around */ round?: boolean; /** since when it has been close to the place */ near?: number; /** how it hurries: 0 walking .. 1 running */ run: number; there: boolean; since: number; /** what anyone who touches the animal can read */ why: string }
 export interface Wound { by: Kind | 'sky' | 'hand'; who?: number; evening: number; where: 'leg' | 'side' | 'neck' | 'tail'; /** 1 fresh .. 0 a scar */ fresh: number }
 export interface Beast {
   id: number; kind: Kind; name: string; male: boolean; /** years */ age: number; size: number; mother?: number; father?: number;

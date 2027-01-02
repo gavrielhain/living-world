@@ -2,7 +2,7 @@ import { KINDS } from '../beast/kinds';
 import { clamp } from '../gfx/m34';
 import { he, NATURE, small, type Beast } from './beast';
 import { bank, WIDTH } from './land';
-import { turnTo, type Life } from './life';
+import { near as nearLine, turnTo, type Life } from './life';
 /** What every animal wants next, and why. Called a few times a second; it changes its goal only for a reason. */
 export function think(L: Life, b: Beast): void { if (b.kind === 'rex') rex(L, b); else if (b.kind === 'quetz') quetz(L, b); else eater(L, b); }
 const age = (L: Life, b: Beast): number => (b.goal ? L.s.time - b.goal.since : 0);
@@ -44,11 +44,14 @@ function eater(L: Life, b: Beast): void {
   if (mom && L.far(mom, b) > 10) { const [x, z] = beside(L, b, mom); if (L.far(mom, b) > 34 && !(b.did.strayed && s.time - b.did.strayed < 200)) { b.did.strayed = s.time; L.deed('strayed', b, mom); } L.set(b, 'follow', x, z, he(b, 'התרחק מאמו וממהר אליה', 'התרחקה מאמה וממהרת אליה'), { who: mom.id, run: L.far(mom, b) > 16 ? 0.5 : 0.15 }); return; }
   const drinking = mates.some((o) => o.goal?.what === 'drink');
   if (b.thirst > 0.66 || (b.thirst > 0.36 && drinking)) if (drink(L, b, b.thirst > 0.66 ? he(b, 'צמא, והולך אל הנהר', 'צמאה, והולכת אל הנהר') : he(b, 'העדר שותה, והוא מצטרף', 'העדר שותה, והיא מצטרפת'))) return;
-  if (!mom && mates.length && Math.min(L.far(c, b), alone(L, b) * 1.3) > 23) { const p = L.ways.open(c.x + Math.sign(b.x - c.x) * L.d.in(5, 11), c.z + L.d.in(-7, 7)); L.set(b, 'join', p[0], p[1], he(b, 'התרחק מהעדר וחוזר אליו', 'התרחקה מהעדר וחוזרת אליו'), { run: 0.12 }); return; }
+  // the hunter stands between it and the herd: it does not walk towards him and back again, it waits on this side
+  const barred = !mom && !!b.danger && s.time - b.danger.at < 45 && L.far(c, b) > 23 && nearLine(b.danger.x, b.danger.z, [b.x, b.z], [c.x, c.z]) < 20;
+  if (!barred && !mom && mates.length && Math.min(L.far(c, b), alone(L, b) * 1.3) > 23) { const p = L.ways.open(c.x + Math.sign(b.x - c.x) * L.d.in(5, 11), c.z + L.d.in(-7, 7)); L.set(b, 'join', p[0], p[1], he(b, 'התרחק מהעדר וחוזר אליו', 'התרחקה מהעדר וחוזרת אליו'), { run: 0.12 }); return; }
   if (!small(b) && mates.filter((o) => !small(o)).length > 1 && b.hunger < 0.8 && !mates.some((o) => o.goal?.what === 'guard') && mates.some((o) => o.act === 'eat' || o.act === 'sleep' || o.act === 'drink') && L.d.next() < 0.5) { const from = b.danger ? face(b, b.danger) : face(c, b); L.set(b, 'guard', b.x, b.z, he(b, 'שומר על העדר בזמן שהאחרים אוכלים', 'שומרת על העדר בזמן שהאחרים אוכלים'), { there: true, head: from }); return; }
   if (mom && b.hunger < 0.6 && b.tired < 0.7 && b.fear < 0.1 && s.time - (b.did.played ?? -99) > 70 && L.d.next() < 0.6) { b.did.hops = 0; hop(L, b, mom); const p = mates.find((o) => o !== b && o.size < 0.6 && L.far(o, b) < 20); L.deed('played', b, p ?? mom); return; }
   if (b.tired > 0.74 && b.hunger < 0.85) { L.set(b, 'sleep', b.x, b.z, he(b, 'עייף, ונשכב לנוח ליד האחרים', 'עייפה, ונשכבה לנוח ליד האחרים'), { there: true }); return; }
-  if (b.hunger > 0.28 && graze(L, b, mom ?? c, mom ? 15 : mates.length ? 38 : 90)) return;
+  if (b.hunger > 0.28 && graze(L, b, barred ? b : mom ?? c, mom ? 15 : mates.length ? 38 : 90)) return;
+  if (barred) { rest(L, b, he(b, 'הטירנוזאורוס בינו לבין העדר. מחכה שיתרחק', 'הטירנוזאורוס בינה לבין העדר. מחכה שיתרחק')); return; }
   rest(L, b, he(b, 'שבע. נח ומביט סביב', 'שבעה. נחה ומביטה סביב'));
 }
 function beside(L: Life, b: Beast, m: Beast): [number, number] { const a = b.id % 2 ? 1 : -1, x = m.x + Math.cos(m.head) * (m.goal?.there ? -1 : 2) + Math.sin(m.head) * 3.6 * a, z = m.z - Math.sin(m.head) * 2 + Math.cos(m.head) * 3.6 * a; return L.ways.open(x, z, 6); }
