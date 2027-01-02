@@ -47,7 +47,7 @@ export const GROUND_FS = COMMON + `uniform sampler2D uTex,uShade,uBack; uniform 
 float bank(float x){ return 33.5+2.6*sin(x*.071+1.)+1.5*sin(x*.19+2.)+.5*sin(x*.53); }
 void main(){ vec2 p=floor(vPix); float z=(uCam.y-p.y)/uCam.z, x=(p.x+uCam.x)/uCam.w; float e=bank(x)+(vn(vec2(x*2.3,z*.7))-.5)*1.1; float shade=texelFetch(uShade,ivec2(p.x,uSize.y-1.-p.y),0).r; float far=uCam.y-uFar.x*uCam.z;
   if(p.y<far){ discard; }
-  if(z<e){ float w=mod(p.x+uCam.x,float(textureSize(uTex,0).x)), rows=uFar.y; float v=p.y-(uCam.y-rows); if(v>=rows){ float k=floor(rows*.7); v=mod(v-rows,2.*k); v=v<k?rows-1.-v:rows-2.*k+v; } Tx t=unpack(texelFetch(uTex,ivec2(w,clamp(v,0.,rows-1.)),0).rgb);
+  if(z<e){ float w=mod(p.x+uCam.x,float(textureSize(uTex,0).x)), rows=uFar.y; float v=p.y-(uCam.y-rows); if(v<0.) v=mod(-v-1.,rows); if(v>=rows){ float k=floor(rows*.7); v=mod(v-rows,2.*k); v=v<k?rows-1.-v:rows-2.*k+v; } Tx t=unpack(texelFetch(uTex,ivec2(w,clamp(v,0.,rows-1.)),0).rgb);
     float wet=max(smoothstep(3.2,.2,e-z),uWet*smoothstep(.52,.70,vn(vec2(x*.55,z*1.6)))); if(wet>.55+.3*bayer(p)) t.mat=17; t.tone-=wet*.75; t.ao=max(t.ao,.5); float l=light(t,shade*.92)*.80-.02*smoothstep(0.,40.,uCam.y-p.y-90.); // low sun rakes along the soil
     if(wet>.8&&shade<.5) l+=.20*step(.62,vn(vec2(x*3.,z*9.)))*smoothstep(260.,20.,abs(p.x-uSunAt.x));
     if(e-z<.16) l+=.25; o=vec4(pal(t.mat,clamp(l*8.2+(bayer(p)-.5)*.35,0.,7.),0),1); return; }

@@ -1,14 +1,12 @@
-// node tools/valley-film.cjs outDir name startSec seconds fps zoom tall|wide [camX] [zoomAt:sec]   One picture per frame at one pixel per art pixel, and a log of what everyone does and why.
+// node tools/valley-film.cjs out.png seed who "js condition on V,b" afterSec frames everySec zoom cellW cellH cols   Waits until the condition holds, then one sheet of pictures in order, cut around the one we follow, and a log of who does what and why.
 const { chromium } = require('playwright'), fs = require('fs');
 (async () => {
-  const [out, name, start, secs, fps, zoom, o, cam] = process.argv.slice(2), b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const size = o === 'wide' ? { width: 801, height: 361 } : { width: 361, height: 801 }, p = await b.newPage({ viewport: size, deviceScaleFactor: 1 }), dir = `${out}/${name}`; fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
-  p.on('pageerror', (e) => console.log('PAGEERR', e.message)); await p.goto('http://localhost:5173/valley.html?test'); await p.waitForFunction(() => /ready|error/.test(document.title), null, { timeout: 40000 });
-  await p.evaluate(([s, z, c]) => { const V = window.valley; V.view.zoom = z; if (c) { V.follow(false); V.view.camX = c; } for (let i = 0; i < s * 30; i++) V.step(1 / 30); }, [+start, +zoom, +(cam || 0)]);
-  const n = secs * fps, sub = Math.round(30 / fps); let lastLog = '';
-  for (let i = 0; i < n; i++) {
-    const [png, log] = await p.evaluate(([sub]) => { const V = window.valley; for (let k = 0; k < sub; k++) V.step(1 / 30); V.draw(); return [document.querySelector('canvas').toDataURL('image/png').slice(22), V.herd.all.map((a) => `#${a.id} ${a.act}${a.back ? '<' : ''}${a.waiting ? ' waits' : ''} ${a.goal ? a.goal.kind : '-'} yaw ${a.yaw}${a.flip ? ' L' : ' R'}`).join(' | ')]; }, [sub]);
-    fs.writeFileSync(`${dir}/${String(i).padStart(4, '0')}.png`, Buffer.from(png, 'base64')); if (log !== lastLog) console.log((i / fps).toFixed(1) + 's', log); lastLog = log;
-  }
-  await b.close();
+  const [out, seed, who, cond, after, n, every, zoom, cw, ch, cols, wide] = process.argv.slice(2), b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: wide === 'tall' ? { width: 361, height: 801 } : { width: 801, height: 361 }, deviceScaleFactor: 1 });
+  p.on('pageerror', (e) => console.log('PAGEERR', e.message)); await p.goto(`http://localhost:5173/valley.html?test&seed=${seed}&who=${who}`); await p.waitForFunction(() => /ready|error/.test(document.title), null, { timeout: 40000 });
+  const [png, log] = await p.evaluate(([cond, after, n, every, zoom, cw, ch, cols]) => { const V = window.valley, L = V.life, f = new Function('V', 'b', 'return ' + cond), log = []; V.view.zoom = zoom; let i = 0; for (; i < 40000; i++) { L.step(1 / 30); if (f(V, L.get(V.who ?? 0) ?? L.s.beasts[0])) break; } log.push(`found after ${(i / 30).toFixed(1)}s`);
+    const id = window.valley.subject, step = () => V.step(1 / 30); if (id) V.follow(id); const a0 = L.get(id); if (a0) V.view.camX = a0.x, V.view.camZ = a0.z; for (let k = 0; k < after * 30; k++) step();
+    const sheet = document.createElement('canvas'); sheet.width = cw * cols; sheet.height = ch * Math.ceil(n / cols); const c = sheet.getContext('2d'), src = document.querySelector('canvas'); let last = '';
+    for (let k = 0; k < n; k++) { V.draw(); const a = L.get(id) ?? L.s.beasts[0], at = V.view.above(a) ?? [src.width / 2, src.height / 2], x = Math.max(0, Math.min(src.width - cw, Math.round(at[0] - cw / 2))), y = Math.max(0, Math.min(src.height - ch, Math.round(at[1] - ch * 0.38))); c.drawImage(src, x, y, cw, ch, (k % cols) * cw, Math.floor(k / cols) * ch, cw - 2, ch - 2); const s = L.s.beasts.filter((q) => Math.abs(q.x - a.x) < 25).map((q) => `${q.kind}#${q.id} ${q.act} v${q.v.toFixed(1)} "${q.goal?.why ?? ''}"`).join(' | '); if (s !== last && k % Math.max(1, Math.round(n / 8)) === 0) log.push(`${(k * every).toFixed(1)}s ${s}`); last = s; for (let j = 0; j < Math.round(every * 30); j++) step(); }
+    return [sheet.toDataURL('image/png').slice(22), log]; }, [cond, +after, +n, +every, +zoom, +cw, +ch, +cols]);
+  fs.writeFileSync(out, Buffer.from(png, 'base64')); console.log(log.join('\n')); await b.close();
 })();
