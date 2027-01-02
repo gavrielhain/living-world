@@ -1,5 +1,28 @@
 # Art review log
 
+Scores are my own, from looking at enlarged pictures and frame sequences: anatomy / beauty / readability / motion.
+
+## The new art (from 2027-01, stage 1)
+
+### Triceratops
+1. Body from side, front and three-quarter at 13, 26, 30, 40 px per metre: right at first sight; head too small, shoulder edge too hard. Head 13% larger, edge softened.
+2. In the valley it melted into the soil. Cooler hide, paler belly, darker shoulder saddle, rim light from the sun.
+3. Walk, grazing, drinking and halting as frame sequences. **9 / 9 / 9 / 8**. Motion is 8 because the turn goes in steps of 20 degrees.
+
+### River valley at sunset
+1. Clouds like stones, trunks like a fence, sun hidden, conifers blunt, soil striped, footprints like bricks. 5.
+2. Gap in the forest for the sun, conifer tips, dusk at the foot of the trees. Heaped clouds looked like marshmallow: removed, only torn high clouds stay. The soil looked like a lawn (no grass then): soil with moss and litter.
+3. Undergrowth on the far bank, fine ripples in the road of the sun, rays that end at the water, soft footprints. Portrait 8, landscape 9, close view 9.
+
+### 30 seconds, frame by frame (landscape, land 5, seed 7)
+- The left animal is hungry: it sets off within a second, goes round a low palm, stops, lowers its head and crops it.
+- The right one is thirsty: it turns to the river over about six seconds, stops at the bank, lowers its head and drinks.
+- The front one rests, then is thirsty too: it finds a free place at the bank away from the one that drinks.
+- Numbers over 12 lands of 10 minutes (`tools/herd-trace.ts`): a new goal about once in 50 seconds (the old app: every 3-4 seconds), no sliding, no turning on the spot, no walking through each other; a head passes over a low rock or log in 0.2% of the frames.
+
+---
+# The old art (replaced)
+
 Scores are my own, from looking at enlarged sheets. Shape / colour / readability / animation / charm.
 Early rounds were not all scored in numbers; only scores given at the time are listed.
 

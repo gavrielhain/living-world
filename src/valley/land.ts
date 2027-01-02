@@ -15,7 +15,7 @@ export class Land {
     for (let i = 0; i < 70; i++) { const x = d.in(0, WIDTH); put('low', d.pick(['reed0', 'reed1', 'reed2', 'reed3', 'herb0']), x, bank(x) + d.in(-0.9, 0.7), 0.2); }
     for (let i = 0; i < 16; i++) { const k = Math.floor(d.next() * 4), x = d.in(0, WIDTH); put('low', 'rock' + k, x, d.next() < 0.5 ? bank(x) + d.in(-1, 1.5) : d.in(2, 30), 0.5 + 0.35 * k); }
     put('low', 'log0', 52, 29.5, 2.2); put('low', 'log1', 93, 9, 1.6);
-    for (let i = 0; i < 90; i++) this.front.push({ x: d.in(-20, WIDTH * 1.35), z: -d.in(0, 9), set: 'low', name: d.pick(['fern2', 'fern3', 'bush0', 'bush1', 'bush2', 'herb3', 'fern3']), r: 0, phase: d.in(0, 6) });
+    for (let i = 0; i < 130; i++) this.front.push({ x: d.in(-20, WIDTH * 1.35), z: -d.in(0, 9), set: 'low', name: d.pick(['fern2', 'fern3', 'bush0', 'bush1', 'bush2', 'herb3', 'fern3']), r: 0, phase: d.in(0, 6) });
     this.front.sort((a, b) => b.z - a.z);
     for (let i = 0; i < 90; i++) { const x = d.in(0, WIDTH), z = d.in(1, 31); put('low', d.pick(['herb0', 'fern0', 'herb1', 'fern1', 'herb0', 'rock0']), x, z, 0.1); }
     const ROWS: [number, number, string[]][] = [[2.9, 330, ['broad0', 'broad1', 'broad2', 'broad3', 'con0', 'con1', 'broad2', 'palm0']], [2.1, 330, ['broad0', 'broad2', 'broad3', 'con0', 'con2', 'con1']], [1.4, 330, ['con0', 'con1', 'con2', 'broad0', 'broad2']]];

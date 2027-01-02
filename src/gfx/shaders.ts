@@ -43,7 +43,7 @@ export const GROUND_FS = COMMON + `uniform sampler2D uTex,uShade,uBack; uniform 
 float bank(float x){ return 33.5+2.6*sin(x*.071+1.)+1.5*sin(x*.19+2.)+.5*sin(x*.53); }
 void main(){ vec2 p=floor(vPix); float z=(uCam.y-p.y)/uCam.z, x=(p.x+uCam.x)/uCam.w; float e=bank(x)+(vn(vec2(x*2.3,z*.7))-.5)*1.1; float shade=texelFetch(uShade,ivec2(p.x,uSize.y-1.-p.y),0).r; float far=uCam.y-uFar.x*uCam.z;
   if(p.y<far){ discard; }
-  if(z<e){ float w=mod(p.x+uCam.x,float(textureSize(uTex,0).x)), rows=uFar.y; float v=p.y-(uCam.y-rows); if(v>=rows){ v=mod(v,2.*rows); if(v>=rows) v=2.*rows-1.-v; } Tx t=unpack(texelFetch(uTex,ivec2(w,clamp(v,0.,rows-1.)),0).rgb);
+  if(z<e){ float w=mod(p.x+uCam.x,float(textureSize(uTex,0).x)), rows=uFar.y; float v=p.y-(uCam.y-rows); if(v>=rows){ float k=floor(rows*.7); v=mod(v-rows,2.*k); v=v<k?rows-1.-v:rows-2.*k+v; } Tx t=unpack(texelFetch(uTex,ivec2(w,clamp(v,0.,rows-1.)),0).rgb);
     float wet=smoothstep(3.2,.2,e-z); if(wet>.55+.3*bayer(p)) t.mat=17; t.tone-=wet*.75; t.ao=max(t.ao,.5); float l=light(t,shade*.92)*.80-.02*smoothstep(0.,40.,uCam.y-p.y-90.); // low sun rakes along the soil
     if(wet>.8&&shade<.5) l+=.20*step(.62,vn(vec2(x*3.,z*9.)))*smoothstep(260.,20.,abs(p.x-uSunAt.x));
     if(e-z<.16) l+=.25; o=vec4(pal(t.mat,clamp(l*8.2+(bayer(p)-.5)*.35,0.,7.),0),1); return; }
@@ -53,10 +53,11 @@ void main(){ vec2 p=floor(vPix); float z=(uCam.y-p.y)/uCam.z, x=(p.x+uCam.x)/uCa
   float k=.34+.16*floor(wave*3.)/3.+.25*shallow; k=floor(k*5.+bayer(p))/5.; c=mix(c,deep,clamp(k,0.,.8));
   if(shallow>.55+.4*bayer(p)) c=mix(c,pal(17,2.,0),.5);
   // the road of the sun
-  float dx=abs(p.x-uSunAt.x); float cell=h21(vec2(floor((p.x+floor(uTime*2.)*3.)/5.),floor(p.y))); float lane=exp(-dx/(16.+dist*.9)); if(cell>1.-.62*lane&&wave>.35) c=uSky[lane>.5?13:12]; else if(cell>.985-.25*lane&&wave>.55) c=uSky[10];
+  float dx=abs(p.x-uSunAt.x); float lane=exp(-dx/(13.+dist*.55)); float run=vn(vec2(p.x*(.30-.0009*dist)+sin(row*2.3)*9.+uTime*.7,row*1.37-uTime*.55)); float fine=vn(vec2(p.x*.62-uTime*.9,row*3.1+uTime*.8)); float g=run*.72+fine*.28-(1.-lane)*.60;
+  if(g>.47) c=uSky[13]; else if(g>.38) c=uSky[12]; else if(g>.30) c=uSky[11]; else if(g>.235&&bayer(p)>.4) c=uSky[10];
   if(z-e<.35+.2*sin(x*1.3+uTime*.8)&&z-e>.12) c=pal(24,6.,0);
   o=vec4(c,1); }`;
 /** Evening rays and the last copy to the real screen. */
 export const FINAL_FS = COMMON + `uniform sampler2D uTex; uniform vec2 uSize; uniform vec2 uSunAt; uniform float uRays; uniform vec3 uSky[14]; in vec2 vPix; out vec4 o;
-void main(){ vec2 p=floor(vPix); vec3 c=texelFetch(uTex,ivec2(p.x,uSize.y-1.-p.y),0).rgb; vec2 d=p-uSunAt; float r=length(d); float a=atan(d.y,d.x); float n=vn(vec2(a*9.+uTime*.03,3.))*.6+vn(vec2(a*23.-uTime*.05,9.))*.4; float s=smoothstep(.52,.78,n)*smoothstep(20.,110.,r)*exp(-r/330.)*uRays*step(0.,d.y+40.); s=floor(s*4.+bayer(p))/4.; c=mix(c,uSky[11],s*.30); c=mix(c,uSky[10],floor(exp(-r/95.)*3.+bayer(p))/3.*.28);
+void main(){ vec2 p=floor(vPix); vec3 c=texelFetch(uTex,ivec2(p.x,uSize.y-1.-p.y),0).rgb; vec2 d=p-uSunAt; float r=length(d); float a=atan(d.y,d.x); float n=vn(vec2(a*9.+uTime*.03,3.))*.6+vn(vec2(a*23.-uTime*.05,9.))*.4; float s=smoothstep(.52,.78,n)*smoothstep(20.,110.,r)*exp(-r/330.)*uRays*step(0.,d.y+40.)*smoothstep(190.,70.,d.y); s=floor(s*4.+bayer(p))/4.; c=mix(c,uSky[11],s*.30); c=mix(c,uSky[10],floor(exp(-r/95.)*3.+bayer(p))/3.*.28);
   o=vec4(c,1); }`;
