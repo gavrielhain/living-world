@@ -46,26 +46,36 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     window.shellSays = (event) => l.onmessage({ data: JSON.stringify({ event }) });
   });
   // this part is about files and messages: without a graphics chip every picture takes a fifth of a second, so they are left out
-  if (part === 'shell') await c.addInitScript(() => setInterval(() => { if (window.lw?.view && window.__booted) lw.view.draw = () => {}; }, 40));
+  if (part === 'shell') await c.addInitScript(() => setInterval(() => { if (window.lw?.view && window.__booted) lw.view.draw = lw.planet.draw = () => {}; }, 40));
   // a card that closes also counts as a navigation, so a real reload is known by the page having forgotten the mark
   const reloaded = async (act) => { await p.evaluate(() => { window.__old = true; }); await act(); await p.waitForFunction(() => !window.__old, null, { timeout: 60000 }); };
   p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && process.env.LOG) console.log('LOG', m.text()); });
-  const ready = () => p.waitForFunction(() => window.lw?.life && lw.meta && window.__booted && !document.querySelector('.veil'), null, { timeout: 60000 });
+  const open = () => p.waitForFunction(() => window.lw?.life && lw.meta && window.__booted && !document.querySelector('.veil'), null, { timeout: 60000 });
+  /** An open world, and we stand in its valley. */
+  const ready = async () => { await open(); await p.evaluate(() => { if (!lw.at) lw.land('hell'); }); };
   const look = () => p.evaluate(() => ({ name: lw.meta.name, time: lw.life.s.time, deeds: lw.life.s.counts, who: lw.life.s.beasts.map((b) => b.name).join() }));
-  const press = (name) => p.locator(`button[aria-label="${name}"]`).last().click();
+  const press = (name) => p.locator(`button[aria-label="${name}"]:visible`).last().click();
   const hasText = (t) => p.evaluate((t) => [...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes(t)), t);
   const same = (a, z, what) => ok(a.name === z.name && z.time >= a.time - 0.5 && z.time < a.time + 120 && a.deeds <= z.deeds && a.who === z.who, `${what} (time ${a.time.toFixed(1)} -> ${z.time.toFixed(1)})`);
-  const settings = async () => { await press('הגדרות'); await press('בדוק עדכונים'); };
+  const settings = async () => { await p.evaluate(() => document.querySelector('.sheet button[aria-label="סגור"]')?.click()); await sleep(250); await press('הגדרות'); await press('בדוק עדכונים'); };
   const items = async () => { await press('הגדרות'); await press('העולמות שלי'); await p.locator('.item').first().waitFor(); return p.locator('.item').count(); };
   const touchAt = async (js) => { const q = await p.evaluate(`(() => { const v = lw.view, u = v.scale / devicePixelRatio, [x, y] = ${js}; return [x * u, y * u]; })()`); await p.touchscreen.tap(q[0], q[1]); };
   try {
     const t0 = Date.now();
-    await p.goto(url); await ready();
-    console.log('first valley ready in', Date.now() - t0, 'ms');
+    await p.goto(url); await open();
+    console.log('the Earth is ready in', Date.now() - t0, 'ms');
     const soon = async (f) => { for (let i = 0; i < 80 && !(await f()); i++) await sleep(150); return !!(await f()); };
     ok(await soon(() => shell.said.includes('hello') && shell.said.includes('started')), 'the page and the shell have met');
-    ok(await soon(async () => (await look()).time > 0.3), 'time passes');
     let was;
+    if (part !== 'shell') {
+    // the Earth: a journey in time, what is under the finger, a place that is followed, and down through the clouds
+    ok(await p.evaluate(() => lw.at === '') && await hasText('לפני 67 מיליון שנה'), 'a new world opens above the Earth');
+    const earth = () => p.evaluate(() => { const g = lw.planet.globe; return { ma: g.ma, lon: g.lon, lat: g.lat, R: g.R }; }), e0 = await earth(); await p.mouse.move(150, 380); await p.mouse.down(); await p.mouse.move(300, 380, { steps: 8 }); await p.mouse.up(); ok(Math.abs((await earth()).lon - e0.lon) > 10, 'a finger turns it');
+    const r = await p.locator('.ruler').boundingBox(); await p.mouse.click(r.x + r.width * 0.5, r.y + r.height / 2); ok((await earth()).ma > 150 && (await earth()).ma < 330, 'the ruler travels in time: ' + Math.round((await earth()).ma)); await press('לרגע הקודם'); await sleep(400); ok(await hasText('פנגיאה') || await hasText('מיליון שנה'), 'the next great moment opens');
+    await p.evaluate(() => { document.querySelector('.sheet button[aria-label="סגור"]').click(); lw.planet.go(0, 'ישראל'); }); await p.waitForFunction(() => lw.planet.globe.ma === 0, null, { timeout: 30000 }); await sleep(900); await p.evaluate(() => { const [x, y] = lw.planet.globe.maps.place(0, 0); lw.planet.hereSheet(x, y); }); ok(await hasText('ישראל'), 'the spot under the finger has a name of today'); await p.screenshot({ path: path.join(work, 'earth.png') });
+    await p.evaluate(() => { document.querySelector('.sheet button[aria-label="סגור"]').click(); lw.planet.go(67, 'מונטנה, ארצות הברית'); }); await p.waitForFunction(() => lw.planet.globe.ma === 67, null, { timeout: 30000 }); await p.locator('button[aria-label="העמק"]').dispatchEvent('click'); await press('לרדת לשם'); await p.waitForFunction(() => lw.at === 'hell', null, { timeout: 40000 }); ok(true, 'down through the clouds into the valley');
+    } else await ready();
+    ok(await soon(async () => (await look()).time > 0.3), 'time passes');
     if (part !== 'shell') {
     ok(await soon(() => hasText('מכאן מתחיל הסיפור')), 'the hero of the story is introduced');
     await press('לעצור'); was = await look(); await sleep(700);
@@ -103,25 +113,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.setViewportSize({ width: 915, height: 412 }); await sleep(1500); ok(await p.evaluate(() => lw.view.W > lw.view.H && document.getElementById('ui').classList.contains('wide')), 'the phone can be turned'); await p.screenshot({ path: path.join(work, 'wide.png') }); await p.setViewportSize({ width: 412, height: 915 }); await sleep(1500); same(was, await look(), 'and turned back');
     }
     if (part !== 'play') {
-    await p.evaluate(() => shellSays('back')); ok(await soon(() => shell.said.includes('leave')), 'back with nothing open leaves the app');
+    await p.evaluate(() => shellSays('back')); ok(await soon(() => p.evaluate(() => lw.at === '')) && !shell.said.includes('leave'), 'back from the valley goes up to the Earth'); await p.evaluate(() => { lw.planet.globe.R = lw.planet.far; lw.planet.fly = undefined; shellSays('back'); }); ok(await soon(() => shell.said.includes('leave')), 'and back again leaves the app'); await ready();
     await p.evaluate(() => shellSays('pause')); ok(await soon(() => shell.said.includes('saved')), 'leaving saves the world first');
 
     // a second world, a file of it, an old world
-    const first = (await look()).name; await items(); await p.locator('input.field').fill('עולם הבדיקה'); await press('צור עולם'); await p.waitForFunction(() => lw.meta.name === 'עולם הבדיקה'); ok(true, 'second world created'); await sleep(400);
+    const first = (await look()).name; await items(); await p.locator('input.field').fill('עולם הבדיקה'); await press('צור עולם'); await p.waitForFunction(() => lw.meta.name === 'עולם הבדיקה'); await ready(); ok(true, 'second world created'); await sleep(400);
     await items(); await p.locator('button[aria-label="ייצוא לקובץ"]').first().click(); for (let i = 0; i < 50 && !shell.saved; i++) await sleep(100);
     const file = path.join(work, 'x.world'); fs.writeFileSync(file, shell.saved); ok(fs.statSync(file).size > 2000, 'export file ' + fs.statSync(file).size);
     await p.locator('input[type=file]').setInputFiles(file); await p.waitForFunction(() => [...document.querySelectorAll('.toast [role=text]')].some((e) => e.getAttribute('aria-label').includes('חזר הביתה')), null, { timeout: 20000 });
     ok((await items()) === 3, 'import adds a third world');
     await p.locator('input[type=file]').setInputFiles('tests/saves/format-3.world'); await p.waitForFunction(() => [...document.querySelectorAll('.toast [role=text]')].some((e) => e.getAttribute('aria-label').includes('ארכיון')), null, { timeout: 20000 }); ok((await items()) === 3 && await hasText('עולם אחד מהגרסאות הקודמות'), 'an old world goes to the archive');
     await press('לארכיון'); shell.saved = null; await p.locator('button[aria-label="ייצוא לקובץ"]').first().click(); for (let i = 0; i < 50 && !shell.saved; i++) await sleep(100); ok(shell.saved?.length > 50000, 'and can be written to a file ' + shell.saved?.length); await press('סגור');
-    await items(); await press('פתח'); await sleep(1200); ok(!!(await look()).name, 'opened ' + (await look()).name + ' (first was ' + first + ')');
+    await items(); await press('פתח'); await sleep(1200); await ready(); ok(!!(await look()).name, 'opened ' + (await look()).name + ' (first was ' + first + ')');
 
     // an update that breaks half way
     was = await look(); shell.offline = true; await settings(); ok(await soon(() => hasText('אין אינטרנט')), 'a loud check says it is offline'); await press('סגור');
     shell.offline = false; shell.offer = true; shell.damaged = true; await settings(); await p.locator('button[aria-label="עדכן עכשיו"]').waitFor({ timeout: 10000 }); await p.screenshot({ path: path.join(work, 'update.png') });
     await press('עדכן עכשיו'); ok(await soon(() => hasText('העדכון לא הושלם')), 'a damaged download is refused and the app keeps running');
     shell.damaged = false; broken = fs.readdirSync(path.join(work, 'B/assets')).find((n) => /^index.*js$/.test(n)); await settings(); await reloaded(() => press('עדכן עכשיו')); await ready(); ok(live === 'A', 'a version that does not start is taken back');
-    ok(await soon(() => hasText('חזרנו לקודמת')), 'and the player is told'); same(was, await look(), 'after the broken update the world is intact'); await sleep(1500);
+    ok(await soon(() => hasText('חזרנו לקודמת')), 'and the player is told'); same(was, await look(), 'after the broken update the world is intact'); await sleep(3500); // the quiet check, a few seconds after the start, opens the offer by itself
     broken = ''; shell.offer = true; await settings(); await p.locator('button[aria-label="עדכן עכשיו"]').waitFor({ timeout: 10000 }); was = await look(); await reloaded(() => press('עדכן עכשיו')); await ready(); same(was, await look(), 'second version installed from inside');
     ok(await p.evaluate(() => localStorage.getItem('lw.version')) === 'e2e-B' && !shell.trial, 'running the new build, and it is confirmed'); ok((await items()) === 3, 'all worlds survived'); await press('סגור');
     was = await look(); await press('הגדרות'); await press('תיקון'); await reloaded(() => press('לתקן עכשיו')); await ready(); same(was, await look(), 'repair keeps the world');

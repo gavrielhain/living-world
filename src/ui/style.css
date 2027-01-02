@@ -80,3 +80,21 @@ button { all: unset; box-sizing: border-box; cursor: pointer; touch-action: mani
 .wide.open .hud .bar { margin: 0; left: calc(6px + var(--safeL)); right: auto; width: 250px; }
 .sheet.low { max-height: 62%; } .wide .sheet.low { max-height: none; }
 .stars { position: absolute; left: 0; top: 0; z-index: -1; }
+
+.hud[hidden] { display: none; }
+.mist { position: absolute; inset: 0; z-index: 7; background: #e6eaee; animation: mist 1.4s steps(9) forwards; pointer-events: none !important; } @keyframes mist { to { opacity: 0; } }
+.sky { display: flex; flex-direction: column; gap: 0; } .sky .row { gap: 3px; flex-wrap: nowrap; }
+.pins { position: absolute; inset: 0; pointer-events: none !important; overflow: hidden; direction: ltr; }
+.pins > div { position: absolute; left: 0; top: 0; visibility: hidden; display: flex; flex-direction: column; align-items: center; will-change: transform; }
+.pins .name { opacity: .92; filter: drop-shadow(1px 1px 0 #0a0716) drop-shadow(-1px 0 0 #0a071699); } .pins .sea { opacity: .7; }
+.flag, .spotpin { pointer-events: auto; cursor: pointer; } .flag > canvas { background: #1a1329; border: 1px solid #7f4a34; padding: 0 3px 1px; }
+.flag > i { width: 5px; height: 9px; background: linear-gradient(#f6c888, #f6c888) 50% 0 / 1px 6px no-repeat, linear-gradient(#dc592c, #dc592c) 50% 100% / 3px 3px no-repeat; }
+.spotpin > i { width: 9px; height: 10px; margin-top: -2px; background: linear-gradient(#fdc660, #fdc660) 50% 0 / 7px 2px no-repeat, linear-gradient(#f58f38, #f58f38) 50% 2px / 5px 2px no-repeat, linear-gradient(#dc592c, #dc592c) 50% 4px / 3px 2px no-repeat, linear-gradient(#ab3130, #ab3130) 50% 6px / 1px 4px no-repeat; }
+.spotpin { animation: bob 1.4s steps(2) infinite; } @keyframes bob { 50% { margin-top: -2px; } }
+.cross > i { width: 11px; height: 11px; border: 1px solid #fff2b4; outline: 1px solid #0a0716; box-sizing: border-box; animation: low 1s steps(2) infinite; }
+.timebar { position: absolute; left: 0; right: 0; margin: 0 auto; width: max-content; bottom: calc(8px + var(--safeB)); display: flex; align-items: center; gap: 4px; }
+.ruler { position: relative; border: 5px solid transparent; border-image: var(--bar) 5 fill / 5px stretch; touch-action: none; cursor: pointer; }
+.needle { position: absolute; top: -4px; width: 7px; height: 30px; pointer-events: none; background: linear-gradient(#fff2b4, #fff2b4) 50% 0 / 7px 3px no-repeat, linear-gradient(#f58f38, #f58f38) 50% 3px / 5px 2px no-repeat, linear-gradient(#0a0716, #0a0716) 1px 0 / 5px 100% no-repeat; }
+.needle::after { content: ''; position: absolute; left: 3px; top: 0; width: 1px; height: 30px; background: #fff2b4; }
+.flip { transform: scaleX(-1); } .planet .col { bottom: calc(52px + var(--safeB)); } .open .planet .timebar { display: none; }
+.item.tap { padding: 3px 5px 5px; gap: 0; }

@@ -25,7 +25,7 @@ export class Store {
   async backup(id: string, data: SaveData, version: string): Promise<void> {
     const slot = `backup-${version}`, t = this.db.transaction('saves', 'readwrite', { durability: 'strict' }), saves = t.objectStore('saves'); saves.put({ key: `${id}/${slot}`, id, slot, savedAt: data.savedAt, data } satisfies SaveRow);
     const old = (await req(saves.index('id').getAll(id) as IDBRequest<SaveRow[]>)).filter((r) => r.slot.startsWith('backup') && r.slot !== slot).sort((a, b) => b.savedAt - a.savedAt); for (const r of old.slice(KEEP - 1)) saves.delete(r.key); await done(t);
-    const back = (await this.rows(id)).find((r) => r.slot === slot); if (!back || back.data.state.time !== data.state.time) throw new Error('backup check failed');
+    const back = (await this.rows(id)).find((r) => r.slot === slot); if (!back || back.data.savedAt !== data.savedAt || Object.entries(data.places).some(([k, p]) => back.data.places[k]?.state.time !== p.state.time)) throw new Error('backup check failed');
   }
   /** Newest save that loads; damaged or unreadable ones are skipped but kept. */
   async load(id: string): Promise<{ save: SaveData; skipped: number }> { const rows = (await this.rows(id)).sort((a, b) => b.savedAt - a.savedAt); let skipped = 0; for (const r of rows) { try { return { save: upgradeSave(r.data), skipped }; } catch (e) { console.warn('save skipped', r.key, e); skipped++; } } throw new Error('no readable save'); }

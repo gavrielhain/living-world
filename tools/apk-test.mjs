@@ -14,6 +14,9 @@ const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 1e8 
 const sh = (c) => { const r = spawnSync('adb', ['shell', c], { encoding: 'utf8' }); return (r.stdout + r.stderr).trim(); };
 const shot = (n) => writeFileSync(path.join(shots, n + '.png'), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e8 }));
 let bad = 0;
+/** how heavy the virtual phone is, kept for the case that it dies */
+const weight = [], qemu = () => readdirSync('/proc').find((p) => { try { return /^\d+$/.test(p) && readFileSync(`/proc/${p}/comm`, 'utf8').startsWith('qemu'); } catch { return false; } });
+setInterval(() => { try { weight.push(Math.round(Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${qemu()}/status`, 'utf8'))[1]) / 1024)); } catch { weight.push('-'); } }, 3000).unref();
 const ok = (c, what) => { console.log((c ? 'PASS ' : 'FAIL ') + what); if (!c) bad++; };
 
 // ---- the pretend release page
@@ -60,11 +63,12 @@ async function until(code, what, wait = 120000) {
   while (Date.now() < end) { if (await js(`return !!(${code})`, 15000).catch(() => false)) return; await sleep(600); }
   shot('stuck'); throw new Error('waited too long for: ' + what);
 }
-const ready = () => until(`window.lw?.life && lw.meta && window.__booted && !document.querySelector('.veil')`, 'an open world');
+const open = () => until(`window.lw?.life && lw.meta && window.__booted && !document.querySelector('.veil')`, 'an open world');
+const ready = async () => { await open(); await js(`if (!lw.at) lw.land('hell')`); };
 const look = () => js('return { name: lw.meta.name, time: lw.life.s.time, evening: lw.life.s.evening, near: lw.view.zoom === 26, build: localStorage.getItem("lw.version") }');
 /** The world as it is, then saved: whatever opens later must be at least here. Looking after the save would measure a moment that was never stored. */
 const stored = async () => { const a = await look(); await js('await lw.saveNow()'); return a; };
-const press = (n) => js(`const b = [...document.querySelectorAll('button')].filter((e) => e.getAttribute('aria-label') === ${JSON.stringify(n)}).pop(); if (!b) throw new Error('no button ' + ${JSON.stringify(n)}); b.click();`, 8000);
+const press = (n) => js(`const b = [...document.querySelectorAll('button')].filter((e) => e.offsetParent && e.getAttribute('aria-label') === ${JSON.stringify(n)}).pop(); if (!b) throw new Error('no button ' + ${JSON.stringify(n)}); b.click();`, 8000);
 const says = (t) => js(`return [...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes(${JSON.stringify(t)}))`);
 /** Waits for something that must come true on a slow machine, and tells whether it did. */
 const comes = async (code, wait = 30000) => { const end = Date.now() + wait; for (;;) { if (await js(`return !!(${code})`, 8000).catch(() => false)) return true; if (Date.now() > end) return false; await sleep(400); } };
@@ -97,10 +101,15 @@ try {
   const t0 = Date.now();
   sh(`am start -n ${APP}/.MainActivity`);
   for (let i = 0; i < 4; i++) shot('splash-' + i);
-  await ready();
+  await open();
   console.log('first world after', Date.now() - t0, 'ms');
   ok(true, 'the APK installs, opens, and creates a world');
-  await sleep(1500); shot('1-valley'); await picture('on the first evening');
+  // the Earth from above: really drawn, and not one flat colour
+  const earth = await js(`const P = lw.planet, c = document.getElementById('view'), t = document.createElement('canvas'); t.width = 90; t.height = Math.round(90 * c.height / c.width); const x = t.getContext('2d', { willReadFrequently: true }); x.imageSmoothingEnabled = false; const [cx, cy] = P.globe.mid, k = 90 / P.globe.W, t0 = performance.now(); P.draw(true); x.drawImage(c, 0, 0, t.width, t.height); const d = x.getImageData(0, 0, t.width, t.height).data, ms = performance.now() - t0; let sea = 0, land = 0, ice = 0, all = 0;
+    for (let j = 0; j < t.height; j++) for (let i = 0; i < 90; i++) { if (Math.hypot(i + .5 - cx * k, j + .5 - cy * k) > P.globe.R * k * .9) continue; const o = (j * 90 + i) * 4, r = d[o], g = d[o + 1], b = d[o + 2]; all++; if (b > r + 20 && b > g) sea++; else if (r > 150 && g > 150 && b > 150) ice++; else if (g > b + 10) land++; } return { sea: sea / all, land: land / all, clouds: ice / all, ms: Math.round(ms), error: P.globe.gl.g.getError() };`);
+  console.log('earth', JSON.stringify(earth)); shot('0-earth'); ok(earth.sea > 0.2 && earth.land > 0.12 && !earth.error, 'the Earth is really drawn: sea, land and clouds');
+  await js(`lw.planet.enter({ ...lw.place('hell') })`); await until(`lw.at === 'hell'`, 'the way down', 90000); ok(true, 'down through the clouds into the valley'); await ready();
+  await sleep(2500); shot('1-valley'); await picture('on the first evening');
   console.log('screen', JSON.stringify(await js('return { w: innerWidth, h: innerHeight, dpr: devicePixelRatio, ua: navigator.userAgent, top: document.getElementById("ui").style.getPropertyValue("--inT") }')));
 
   // kept after closing, in every way a phone closes an app
@@ -130,6 +139,7 @@ try {
   // back: closes a card, then leaves the app
   await js('lw.settingsSheet()'); await sleep(1500); shot('2-back'); console.log('in front:', sh('dumpsys window | grep -m1 mCurrentFocus')); sh('input keyevent KEYCODE_BACK');
   ok(await comes(`!document.querySelector('.sheet')`, 15000) && front().includes(APP), 'the back button closes the card');
+  sh('input keyevent KEYCODE_BACK'); ok(await comes(`lw.at === ''`, 15000) && front().includes(APP), 'from the valley it goes up to the Earth'); await js('lw.planet.globe.R = lw.planet.far; lw.planet.fly = undefined'); await sleep(1500); shot('2-up');
   sh('input keyevent KEYCODE_BACK'); for (let i = 0; i < 15 && front().includes(APP); i++) await sleep(1000);
   ok(!front().includes(APP), 'and then leaves the app'); ok(!!sh(`pidof ${APP}`), 'without killing it');
   start(); await ready();
@@ -203,7 +213,7 @@ try {
   // the emulator itself sometimes dies. That says nothing about the app, so it is told apart from a real failure and tried again on a fresh one
   const alive = spawnSync('adb', ['get-state'], { encoding: 'utf8' }).stdout.trim() === 'device';
   if (!alive) { console.log('THE EMULATOR DIED: ' + e.message); writeFileSync(path.join(dir, 'lost'), e.message);
-    console.log((spawnSync('sudo', ['-n', 'dmesg'], { encoding: 'utf8' }).stdout ?? '').split('\n').filter((l) => /qemu|oom|segfault|killed/i.test(l)).slice(-8).join('\n') || 'the system log says nothing about it'); spawnSync('pkill', ['-9', '-f', 'qemu-system']); server.close(); process.exit(3); }
+    console.log((spawnSync('sudo', ['-n', 'dmesg'], { encoding: 'utf8' }).stdout ?? '').split('\n').filter((l) => /qemu|oom|segfault|killed/i.test(l)).slice(-8).join('\n') || 'the system log says nothing about it'); console.log('its memory, MB, every 3 seconds: ' + weight.slice(-40).join(' ') + '\n' + spawnSync('sh', ['-c', 'free -m; df -h /; ls -laR /tmp/android-*/*crash* 2>/dev/null | tail -20; for f in $(find /tmp/android-* -name "*.dmp" 2>/dev/null); do cp $f ' + dir + '/shots/; done'], { encoding: 'utf8' }).stdout); spawnSync('pkill', ['-9', '-f', 'qemu-system']); server.close(); process.exit(3); }
   ok(false, 'stopped: ' + e.message); try { shot('fail'); } catch { /* no screen */ }
   console.log(spawnSync('adb', ['logcat', '-d', '-t', '150', '-s', 'LivingWorld:*', 'AndroidRuntime:E', 'chromium:E'], { encoding: 'utf8' }).stdout);
 }
