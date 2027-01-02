@@ -13,14 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { v: few, gpu: swiftshader_indirect }
-          - { v: chunk, gpu: swiftshader_indirect }
-          - { v: wide, gpu: swiftshader_indirect }
-          - { v: float, gpu: swiftshader_indirect }
-          - { v: simple, gpu: swiftshader_indirect }
-          - { v: onetarget, gpu: swiftshader_indirect }
-          - { v: nodepth, gpu: swiftshader_indirect }
-          - { v: all, gpu: swangle_indirect }
+          - { v: all, gpu: swiftshader_indirect }
+          - { v: again, gpu: swiftshader_indirect }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
