@@ -45,6 +45,7 @@ Download page: https://github.com/gavrielhain/living-world/releases/tag/latest
 - New release: entry on top of `RELEASES` in `src/changelog.ts`, same version in `package.json` and `package-lock.json`.
 - `.github/workflows/publish.yml` publishes only from `main`. Never rename or recreate it: its run number is the versionCode.
 - The signing key is in the repository with its passwords, by the owner's decision. Losing it means no update could be installed.
+- Shaders: never read a picture outside its edges (`spot`, `at`), and never ask a local list at a place known only while running (`vote[m]`): that crashed the graphics of the virtual phone. Every new shader must pass the `phone` job.
 - Never invent a species. Nothing below 8 is accepted in the reviews (`docs/art/reviews.md`).
 
 ## Status
@@ -61,7 +62,7 @@ Pictures: `docs/art/`. Scores: `docs/art/reviews.md`.
 
 ### Known problems and limits
 - Speed on the real phone is not measured. Settings shows pictures per second.
-- The virtual phone on GitHub sometimes dies ("device not found"); the workflow tries once more by itself.
+- The virtual phone on GitHub sometimes dies ("device not found"); the workflow tries once more by itself. If it dies twice, suspect our drawing: serve `dist/` to its Chrome with single WebGL commands switched off, a few variants at once, and compare.
 - No sound yet. Courting is not shown. Only evenings: no full day and night.
 - The evening a pterosaur lands beside a conifer, a wing can brush the trunk.
 
