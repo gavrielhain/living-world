@@ -67,10 +67,10 @@ inline Art conifer(float S, int seed, float height, float wide = 1) {
   Easel e(S, height * 0.24f * wide, height * 1.03f, 0.9f); Rng r(seed); float trunk = height * 0.022f + 0.08f;
   for (int i = 0; i < 9; i++) { float a = i * 0.7f + r() * 0.3f; e.tube({cosf(a) * trunk * 0.4f, height * 0.13f, sinf(a) * trunk * 0.4f}, trunk * 0.45f, {cosf(a) * trunk * 2.1f, -0.05f, sinf(a) * trunk * 2.1f}, trunk * 0.30f, BARK, barkLook(seed + i, 1.2f)); }
   for (int i = 0; i < 8; i++) e.tube({0, height * i / 8.f, 0}, trunk * (1 - i / 8.3f), {0, height * (i + 1) / 8.f, 0}, trunk * (1 - (i + 1) / 8.3f), BARK, barkLook(seed + i * 2, 1.2f));
-  int levels = (int)(height * 2.1f); for (int i = 0; i < levels; i++) { float t = (i + r()) / levels, y = height * (0.26f + 0.73f * t), reach = height * 0.205f * wide * powf(1 - t, 0.72f) * r.in(0.72f, 1.12f) + 0.25f; int arms = 5;
+  int levels = (int)(height * 2.1f); for (int i = 0; i < levels; i++) { float t = (i + r()) / levels, y = height * (0.26f + 0.73f * t), reach = height * 0.205f * wide * powf(1 - t, 0.72f) * r.in(0.72f, 1.12f) + 0.10f; float tip = clampf(reach / (height * 0.07f), 0.28f, 1); int arms = 5;
     for (int j = 0; j < arms; j++) { float a = i * 2.4f + j * 6.283f / arms + r.in(-0.3f, 0.3f); V3 d = norm({cosf(a), 0.20f - 0.3f * (1 - t), sinf(a)}), b{0, y, 0}, q = b + d * reach + V3{0, -reach * 0.10f, 0}; e.tube(b, 0.05f + reach * 0.012f, q, 0.02f, BARK, nullptr, 0.5f);
       int sprays = (int)clampf(reach * S * 1.15f, 8, 150); for (int k = 0; k < sprays; k++) { float u = sqrtf(r.in(0.06f, 1)); V3 p = mix(b, q, u) + V3{r.in(-0.1f, 0.1f), r.in(-0.14f, 0.1f), r.in(-0.1f, 0.1f)}; V3 s = norm(cross(d, {0, 1, 0})) * (r() < 0.5f ? 1.f : -1.f); V3 dir = norm(s * 0.8f + d * 0.7f + V3{0, r.in(-0.9f, -0.1f), 0});
-        e.leaf(p, dir, {0, 1, 0.2f}, max(0.5f, 4.4f / S) * r.in(0.6f, 1.2f) * (1.25f - 0.5f * u), max(0.16f, 2.2f / S), NEEDLE, r.in(-0.12f, 0.12f) + 0.4f * (u - 0.6f), clampf(0.18f + 0.85f * u, 0, 1), norm(V3{d.x, 0.55f, d.z}), 0.25f); } } }
+        e.leaf(p, dir, {0, 1, 0.2f}, max(0.5f, 4.4f / S) * r.in(0.6f, 1.2f) * (1.25f - 0.5f * u) * tip, max(0.16f, 2.2f / S) * (0.5f + 0.5f * tip), NEEDLE, r.in(-0.12f, 0.12f) + 0.4f * (u - 0.6f), clampf(0.18f + 0.85f * u, 0, 1), norm(V3{d.x, 0.55f, d.z}), 0.25f); } } }
   return e.done();
 }
 /** A fan palm. */

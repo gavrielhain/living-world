@@ -39,19 +39,21 @@ static void ground(const std::string& out, float S) {
   parallel(H, [&](int y) { for (int x = 0; x < W; x++) { const int SS = 3; V3 N{}; float T = 0, A = 0; float vote[64] = {};
     for (int j = 0; j < SS; j++) for (int i = 0; i < SS; i++) { float wx = (x + (i + 0.5f) / SS) / S, wz = (H - y - (j + 0.5f) / SS) / K; // z grows away from us here
       float bare = tile([](V3 p) { return fbm(V3{p.x * 0.13f, 4, p.z * 0.17f}, 4); }, wx, wz), wet = smooth(32, 41, wz + 5 * (bare - 0.5f));
-      auto h = [&](float X, float Zz) { return tile([&](V3 p) { float f1, f2, id; cells({p.x * 1.7f, 1, p.z * 1.7f}, f1, f2, id); float peb = id > 0.86f ? 0.07f * smooth(0.32f, 0.1f, f1) : 0; float crack = 0.03f * smooth(0.08f, 0, f2 - f1) * wet; return 0.55f * fbm(V3{p.x * 0.35f, 0, p.z * 0.5f}, 3) + 0.16f * fbm(V3{p.x * 1.6f, 3, p.z * 2.1f}, 3) + peb - crack; }, X, Zz); };
+      auto h = [&](float X, float Zz) { return tile([&](V3 p) { float f1, f2, id; cells({p.x * 1.7f, 1, p.z * 1.7f}, f1, f2, id); float peb = id > 0.86f ? 0.07f * smooth(0.32f, 0.1f, f1) : 0; float crack = 0.03f * smooth(0.08f, 0, f2 - f1) * wet; return 0.60f * fbm(V3{p.x * 0.30f, 0, p.z * 0.34f}, 3) + 0.10f * fbm(V3{p.x * 1.3f, 3, p.z * 1.3f}, 3) + peb - crack; }, X, Zz); };
       float e = 0.05f, c = h(wx, wz); V3 n = norm({(c - h(wx + e, wz)) / e, 1, -(c - h(wx, wz + e)) / e}); n.z = -n.z * -1; N = N + view.dir({n.x, n.y, n.z});
       float green = tile([](V3 p) { return fbm(V3{p.x * 0.45f, 9, p.z * 0.8f}, 4); }, wx, wz), fine = tile([](V3 p) { return fbm(V3{p.x * 3.2f, 2, p.z * 5}, 2); }, wx, wz); float f1, f2, id; cells({wx * 5.5f, 7, wz * 7.5f}, f1, f2, id);
-      int m = MUD; float t = (fine - 0.5f) * 0.8f + (bare - 0.5f) * 0.9f; if (wet > 0.5f) { m = SAND; t -= 0.35f * smooth(0.5f, 1, wet); } else if (green > 0.54f + 0.10f * fine) { m = MOSS; t -= 0.25f; } else if (id > 0.80f && f1 < 0.36f) { m = id > 0.93f ? LEAF2 : DEADWOOD; t += (id - 0.85f) * 3; }
+      float big = tile([](V3 p) { return fbm(V3{p.x * 0.10f, 12, p.z * 0.13f}, 3); }, wx, wz); int m = MUD; float t = (fine - 0.5f) * 0.45f + (bare - 0.5f) * 0.8f - 0.25f;
+      if (wet > 0.5f) { m = SAND; t -= 0.45f * smooth(0.5f, 1, wet); } else if (green * 0.55f + big * 0.45f > 0.565f + 0.16f * (fine - 0.5f)) { m = MOSS; t -= 0.55f; }
+      if (wet < 0.7f) { if (id > 0.80f && f1 < 0.34f) { m = id > 0.95f ? LEAF3 : id > 0.90f ? FRILL : DEADWOOD; t = (id - 0.90f) * 4 - 0.25f; } else if (id < 0.035f && f1 < 0.40f) { m = STONE; t = 0.2f; } }
       vote[m]++; T += t; A += clampf(0.72f + 0.35f * (c - 0.35f) * 2, 0.3f, 1); }
     int m = 0; for (int i = 1; i < 64; i++) if (vote[i] > vote[m]) m = i; N = norm(N); a.at(x, y) = {N.x, N.y, N.z, T / (SS * SS), A / (SS * SS), 0, m}; } });
   s.items.push_back({"ground", a}); s.write(out, W);
 }
 /** Clouds as soft relief, so that the low sun can light them from below and behind. */
 static void clouds(const std::string& out) {
-  Sheet s; struct C { const char* n; int w, h; float sx, sy, cut; int seed; }; const C cs[] = {{"cum0", 230, 74, 0.020f, 0.034f, 0.46f, 3}, {"cum1", 150, 52, 0.026f, 0.042f, 0.47f, 11}, {"cum2", 300, 60, 0.017f, 0.040f, 0.48f, 27}, {"cir0", 340, 40, 0.008f, 0.075f, 0.50f, 5}, {"cir1", 260, 26, 0.010f, 0.11f, 0.50f, 17}, {"cir2", 400, 30, 0.007f, 0.09f, 0.51f, 23}};
-  for (const C& c : cs) { Art a; a.w = c.w; a.h = c.h; a.ox = c.w / 2; a.oy = c.h; a.px.resize(c.w * c.h); bool cum = c.n[1] == 'u'; auto den = [&](float x, float y) { float u = x / c.w * 2 - 1, v = y / c.h; V3 p{x * c.sx, y * c.sy, c.seed * 3.7f}; float n = fbm(p + V3{fbm(p * 2.f, 2) * 0.8f, 0, 0}, 5); float env = cum ? (1 - u * u) * smooth(0, 0.35f, v) * smooth(1.0f, 0.86f, v) * (0.55f + 0.5f * v) : (1 - u * u) * sinf(PI * v); return (n - 1) + env * 1.05f - c.cut + 0.5f; };
-    for (int y = 0; y < c.h; y++) for (int x = 0; x < c.w; x++) { float d = den(x, y); if (d <= 0) continue; float e = 1.5f, g = cum ? 7.f : 4.f; float dx = (den(x + e, y) - den(x - e, y)) * g, dy = (den(x, y + e) - den(x, y - e)) * g; V3 n = norm({-dx, dy, 0.55f}); a.at(x, y) = {n.x, n.y, n.z, clampf(d * 2.2f - 0.5f, -1, 1), 1, 0, CLOUD}; } s.add(c.n, a); }
+  Sheet s;
+  // high ice clouds: torn streaks, drawn out by the wind
+  for (int k = 0; k < 4; k++) { int w = 320 + k * 50, h = 54; Art a; a.w = w; a.h = h; a.ox = w / 2; a.oy = h; a.px.resize(w * h); for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { float u = x / (float)w * 2 - 1, v = y / (float)h * 2 - 1, bend = y + 9 * sinf(x * 0.012f + k) + (x - w * 0.5f) * 0.05f; float n = 0.62f * fbm({x * 0.011f + k * 9, bend * 0.16f, k * 2.f}, 5) + 0.38f * fbm({x * 0.05f, bend * 0.42f, k + 5.f}, 3); float d = n - 0.50f - 0.16f * (u * u * u * u + v * v); if (d < 0 || (d < 0.025f && ((x + y) & 1))) continue; a.at(x, y) = {0.25f, -0.35f + 0.5f * v, 0.85f, clampf(d * 9 - 0.5f, -1, 1), 1, 0, CLOUD}; } s.add("cir" + std::to_string(k), a); }
   s.write(out, 1024);
 }
 int main(int c, char** v) {

@@ -93,7 +93,7 @@ inline Body build() {
       bool limb = bone >= FUL; float back = smooth(1.5f, 2.7f, p.y);
       s.tone = -0.62f * back + 0.12f + big * 0.5f + (id - 0.5f) * 0.14f * FINE;
       // dark saddle bars that break up the outline, soft and uneven
-      if (!limb && bone != HEAD && bone != JAW) s.tone -= 0.42f * smooth(0.60f, 0.80f, 0.5f + 0.5f * sinf(p.x * 3.9f + fbm(p * 1.6f, 2) * 4.2f)) * smooth(1.55f, 2.1f, p.y);
+      if (!limb && bone != HEAD && bone != JAW) s.tone -= 0.62f * smooth(0.55f, 0.75f, 0.5f + 0.5f * sinf(p.x * 3.9f + fbm(p * 1.6f, 2) * 4.2f)) * smooth(1.35f, 2.0f, p.y); if (!limb && bone != HEAD && bone != JAW) s.tone += 0.30f * smooth(1.7f, 1.15f, p.y);
       // large scales with a raised middle, among small ones
       if (id > 0.70f) s.bump += 0.030f * smooth(0.34f, 0.05f, f1);
       s.bump -= 0.006f * smooth(0.10f, 0.0f, f2 - f1);

@@ -15,10 +15,14 @@ export class Land {
     for (let i = 0; i < 70; i++) { const x = d.in(0, WIDTH); put('low', d.pick(['reed0', 'reed1', 'reed2', 'reed3', 'herb0']), x, bank(x) + d.in(-0.9, 0.7), 0.2); }
     for (let i = 0; i < 16; i++) { const k = Math.floor(d.next() * 4), x = d.in(0, WIDTH); put('low', 'rock' + k, x, d.next() < 0.5 ? bank(x) + d.in(-1, 1.5) : d.in(2, 30), 0.5 + 0.35 * k); }
     put('low', 'log0', 52, 29.5, 2.2); put('low', 'log1', 93, 9, 1.6);
-    for (let i = 0; i < 46; i++) this.front.push({ x: d.in(-20, WIDTH * 1.35), z: -d.in(0.5, 9), set: 'low', name: d.pick(['fern2', 'fern3', 'bush0', 'bush1', 'bush2', 'herb3', 'fern3']), r: 0, phase: d.in(0, 6) });
+    for (let i = 0; i < 90; i++) this.front.push({ x: d.in(-20, WIDTH * 1.35), z: -d.in(0, 9), set: 'low', name: d.pick(['fern2', 'fern3', 'bush0', 'bush1', 'bush2', 'herb3', 'fern3']), r: 0, phase: d.in(0, 6) });
+    this.front.sort((a, b) => b.z - a.z);
+    for (let i = 0; i < 90; i++) { const x = d.in(0, WIDTH), z = d.in(1, 31); put('low', d.pick(['herb0', 'fern0', 'herb1', 'fern1', 'herb0', 'rock0']), x, z, 0.1); }
     const ROWS: [number, number, string[]][] = [[2.9, 330, ['broad0', 'broad1', 'broad2', 'broad3', 'con0', 'con1', 'broad2', 'palm0']], [2.1, 330, ['broad0', 'broad2', 'broad3', 'con0', 'con2', 'con1']], [1.4, 330, ['con0', 'con1', 'con2', 'broad0', 'broad2']]];
-    ROWS.forEach(([gap, wide, kinds], i) => { for (let x = -60; x < wide; x += gap * d.in(0.5, 1.9) * (i ? 1 : 1.6)) { const open = i === 0 ? Math.sin(x * 0.055 + 2.2) + 0.4 * Math.sin(x * 0.13) : Math.sin(x * 0.04 + 1.1) * 0.7; if (open > 0.62 && d.next() < 0.93) continue; const name = d.pick(kinds); this.far[i]!.push({ x, z: 0, set: 'trees', name, r: 0, phase: d.in(0, 6), tall: TALL[name]! }); } });
+    ROWS.forEach(([gap, wide, kinds], i) => { for (let x = -60; x < wide; x += gap * d.in(0.5, 1.9) * (i ? 1 : 1.6)) { const gap = [[49, 69], [57, 79], [60, 95]][i]!; if (i < 2 && ((x > gap[0]! && x < gap[1]!) || Math.sin(x * 0.055 + 3.4 + i) + 0.4 * Math.sin(x * 0.13) > 0.95)) continue; const name = i === 2 && x > gap[0]! && x < gap[1]! ? d.pick(['broad1', 'broad3', 'palm1']) : d.pick(kinds); this.far[i]!.push({ x, z: 0, set: 'trees', name, r: 0, phase: d.in(0, 6), tall: TALL[name]! }); } });
   }
+  /** Nothing hard may lie where someone is standing. */
+  clear(x: number, z: number): void { for (let i = this.things.length; i--;) { const t = this.things[i]!; if (Math.hypot(t.x - x - 1, t.z - z) < (t.r > 0.45 ? 5 : 2)) this.things.splice(i, 1); } }
   /** How much a tree keeps the evening sun off this spot, 0..1. The sun stands low, behind us all and to the right. */
   shadeAt(x: number, z: number): number { let s = 0; for (const t of this.things) if (t.tall) { const h = t.tall * 0.62 - 1.4, dx = (x - (t.x - LAY[0] * h)) / (t.tall * 0.42), dz = (z - (t.z - LAY[1] * h)) / (t.tall * 0.55); s = Math.max(s, 1 - Math.hypot(dx, dz)); } return Math.min(1, Math.max(0, s * 2.2)); }
 }

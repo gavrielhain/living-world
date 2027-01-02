@@ -1,8 +1,8 @@
 /** Every colour in the world. One row per material (the numbers of tools/sculpt/mats.h), eight steps from shadow to sunlight; hue moves from violet shade to golden light. */
 const ROWS: string[] = [
   '',
-  /* hide   */ '1f1a2a 36293a 4f3a43 6b4f4a 8a6953 a9855f c9a673 e9cb92',
-  /* belly  */ '2b2230 4a3840 6b524d 8d705c af9071 cdb088 e4cda3 f6e6c2',
+  /* hide   */ '1d192d 32283f 4b3b4e 69555a 8a7365 ab9176 cdb28a f0d4a0',
+  /* belly  */ '29243a 453c50 665a66 887a7a aa9a8c cab89f e4d2b2 f7e8c8',
   /* frill  */ '2a1626 4a2230 6e3236 94473b b86445 d58a58 eab278 f8d8a4',
   /* horn   */ '2c2430 4b3d42 6f5c56 93806c b6a587 d5c6a3 ecdfc0 fdf6dd',
   /* beak   */ '17131f 282030 3d3040 56454e 72605e 917d70 b29d86 d6c3a3',

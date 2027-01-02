@@ -8,7 +8,7 @@ const PITCH = Math.sin(0.22);
 const DOT_VS = `uniform vec2 uSize; in vec2 aPos; in vec4 aDst; in vec4 aSrc; in vec4 aOpt; in vec4 aSway; flat out vec3 vC; void main(){ vec2 p=(aDst.xy+aPos*aDst.zw)/uSize*2.-1.; vC=aSrc.rgb+0.*(aOpt.rgb+aSway.rgb); gl_Position=vec4(p.x,-p.y,0,1); }`;
 const DOT_FS = `flat in vec3 vC; out vec4 o; void main(){ o=vec4(vC,1); }`;
 export interface Sheets { trike: Sheet; trees: Sheet; low: Sheet; ground: Sheet; far: [Sheet, Sheet, Sheet]; clouds: Sheet }
-type Opt = { flip?: boolean; fog?: number; shade?: number; tone?: number; sway?: number; phase?: number; sink?: number };
+type Opt = { flip?: boolean; fog?: number; shade?: number; tone?: number; sway?: number; phase?: number; sink?: number; /** how deep the gloom at its foot is */ dark?: number };
 /** Draws the valley into a small picture of art pixels, then onto the screen in whole steps. */
 export class View {
   camX = 46; camZ = 14; time = 0; zoom: 13 | 26 = 13; rays = 1;
@@ -29,10 +29,10 @@ export class View {
   // ------------------------------------------------ places on the screen
   get S(): number { return this.zoom; } get K(): number { return this.zoom * PITCH; }
   /** The screen row of the nearest ground. */
-  get foot(): number { return this.zoom === 13 ? Math.round(this.H * (this.H > this.W ? 0.86 : 0.97)) : Math.round(Math.min(this.H * (this.H > this.W ? 0.66 : 0.80) + this.camZ * this.K, this.H * 0.9 + 60)); }
+  get foot(): number { return this.zoom === 13 ? Math.round(this.H * (this.H > this.W ? 0.84 : 0.97)) : Math.round(Math.min(this.H * (this.H > this.W ? 0.70 : 0.80) + this.camZ * this.K, this.H * 0.95 + 60)); }
   private px(x: number, par = 1, s = this.S): number { return Math.round((x - this.camX * par) * s + this.W / 2); }
   private py(z: number): number { return Math.round(this.foot - z * this.K); }
-  get sun(): [number, number] { return [Math.round(this.W * (this.H > this.W ? 0.70 : 0.66) - this.camX * 0.25 + 11), this.py(DEEP) - (this.H > this.W ? 62 : 50)]; }
+  get sun(): [number, number] { return [Math.round(this.W * (this.H > this.W ? 0.70 : 0.66) - this.camX * 0.25 + 11), this.py(DEEP) - (this.H > this.W ? 104 : 92)]; }
 
   // ------------------------------------------------ one frame
   private common(p: Program): void { const g = this.gl.g; g.useProgram(p.p); const u = (k: string): WebGLUniformLocation | null => p.at.get(k) ?? null; this.gl.bind(1, this.pal); g.uniform1i(u('uPal'), 1); g.uniform1i(u('uTex'), 0); g.uniform1i(u('uShade'), 2); g.uniform1i(u('uBack'), 3); const l = [0.70, 0.42, 0.58], m = Math.hypot(...l); g.uniform3f(u('uSun'), l[0]! / m, l[1]! / m, l[2]! / m); g.uniform4f(u('uPower'), 1, 0.66, 0.34, 0); g.uniform1f(u('uTime'), this.time); g.uniform2f(u('uSize'), this.W, this.H); g.uniform2f(u('uSunAt'), ...this.sun); g.uniform3fv(u('uSky'), this.skyList); g.uniform1f(u('uCam'), this.camX * 13); }
@@ -44,7 +44,7 @@ export class View {
     const q = s.s[name]; if (!q) throw new Error('no picture ' + name); const [sx, sy, w, h, ox, oy] = q, left = o.flip ? x - (w - ox) : x - ox, top = y - oy;
     if (this.prog === this.shadow) { const reach = h * 1.6; if (left - reach > this.W || left + w + 4 < 0) return; this.push(s.tex, [left, top, w, h, sx, sy, w, h, o.flip ? 1 : 0, oy, 0, 0, 0, 0, 0, 0]); return; }
     if (left > this.W + 8 || left + w < -8 || top > this.H || top + h < 0) return; const pad = o.sway ? Math.ceil(o.sway) : 0;
-    void pad; this.push(s.tex, [left, top, w, h, sx, sy, w, h, o.flip ? 1 : 0, o.fog ?? 0, o.shade ?? 0, o.tone ?? 0, o.sway ?? 0, o.phase ?? 0, o.sink ? h - o.sink : 9999, 0]);
+    void pad; this.push(s.tex, [left, top, w, h, sx, sy, w, h, o.flip ? 1 : 0, o.fog ?? 0, o.shade ?? 0, o.tone ?? 0, o.sway ?? 0, o.phase ?? 0, o.sink ? h - o.sink : 9999, o.dark ?? 0]);
   }
   private dot(x: number, y: number, w: number, h: number, c: string): void { const [r, g, b] = rgb(c); this.push(undefined, [x, y, w, h, r / 255, g / 255, b / 255, 0, 0, 0, 0, 0, 0, 0, 0, 0]); }
   picture(a: Trike): string { const n = this.sets[13].trike.frames[a.act]!; const u = a.act === 'walk' ? a.phase - Math.floor(a.phase) : a.back ? 0.999 - a.t : a.t; const yaw = a.act === 'graze' || a.act === 'lower' ? Math.max(-40, Math.min(40, a.yaw)) : a.act === 'drink' || a.act === 'stoop' ? Math.max(-60, Math.min(60, a.yaw)) : a.yaw; return `${a.act}/${yaw}/${Math.min(n - 1, Math.max(0, Math.floor(u * n)))}`; }
@@ -54,11 +54,11 @@ export class View {
     g.disable(g.BLEND);
     // behind the river
     gl.into(this.back); this.common(this.sky); g.uniform1f(q(this.sky, 'uHorizon'), far - 2); this.quad(this.sky);
-    this.begin(this.sprite); const CL: [string, number, number, number][] = [['cir2', 40, 300, 0.4], ['cir0', 260, 232, 0.6], ['cir1', 470, 268, 0.5], ['cum2', 130, 150, 1.1], ['cum0', 420, 118, 1.3], ['cum1', 640, 170, 1.2], ['cir2', 700, 210, 0.5], ['cum1', 20, 92, 1.5], ['cir0', 820, 300, 0.6], ['cum0', 860, 140, 1.3]];
-    for (const [n, x, up, v] of CL) { const X = ((x + this.time * v - this.camX * 0.9) % 1000 + 1000) % 1000 - 180; const d = Math.hypot(X - this.sun[0], up - 62) / 330; this.put(set.clouds, n, Math.round(X), far - up + 40, { tone: 0.10 - 0.34 * Math.min(1, d) - (up > 200 ? 0.06 : 0) }); }
+    this.begin(this.sprite); const CL: [string, number, number, number][] = [['cir3', 300, 440, 0.3], ['cir1', 20, 380, 0.35], ['cir2', 640, 470, 0.3], ['cir0', 880, 395, 0.3], ['cir2', 180, 290, 0.5], ['cir0', 480, 250, 0.6], ['cir3', 760, 300, 0.5], ['cir1', 60, 196, 0.8], ['cir3', 420, 172, 0.9], ['cir0', 800, 205, 0.8], ['cir2', 240, 128, 1.1], ['cir1', 620, 118, 1.1], ['cir0', 930, 140, 1.0]];
+    for (const [n, x, up, v] of CL) { const X = ((x + this.time * v - this.camX * 0.9) % 1000 + 1000) % 1000 - 180; const d = Math.hypot(X - this.sun[0], up - 100) / 330; this.put(set.clouds, n, Math.round(X), far - up + 40, { tone: 0.10 - 0.34 * Math.min(1, d) - (up > 200 ? 0.06 : 0) }); }
     const rows: [number, number, number, number][] = [[2, 0.30, 3, 9], [1, 0.48, 2, 5], [0, 0.72, 1, 0]];
-    for (const [i, par, fog, up] of rows) { const sh = set.far[i as 0 | 1 | 2], s = [7, 4, 3][i]! * (this.zoom === 26 ? 1.85 : 1); for (const t of this.land.far[i]!) { const X = Math.round((t.x - 46 - (this.camX - 46) * par) * s + W / 2); const d = Math.abs(X - this.sun[0]); this.put(sh, t.name, X, far - up + Math.round(t.phase * 0.5), { fog, sway: 0.8, phase: t.phase, tone: (d < 70 ? 0.06 : -0.02) + (i === 0 ? -0.02 : 0) }); } }
-    for (const t of this.land.far[0]!) { const X = Math.round((t.x * 0.9 - 40 - (this.camX - 46) * 0.72) * 7 * k ** 0.9 + W / 2); this.put(this.sets[13].low, ['bush0', 'herb3', 'fern3', 'bush1', 'herb2', 'reed3'][Math.floor(t.phase * 5) % 6]!, X, far + 2, { fog: 1, phase: t.phase }); }
+    for (const [i, par, fog, up] of rows) { if (i < 2) this.growth(13, far - up - 3, par, fog + 1, 4, -0.10); const sh = set.far[i as 0 | 1 | 2], s = [7, 4, 3][i]! * (this.zoom === 26 ? 1.85 : 1); for (const t of this.land.far[i]!) { const X = Math.round((t.x - 46 - (this.camX - 46) * par) * s + W / 2); const d = Math.abs(X - this.sun[0]); this.put(sh, t.name, X, far - up + Math.round(t.phase * 0.5), { fog, sway: 0.8, phase: t.phase, tone: d < 60 ? 0.05 : -0.03, dark: [0.30, 0.42, 0.34][i]! }); } }
+    this.growth(13, far + 2, 0.72, 1, 5.5, 0);
     this.flush();
     // shadows
     gl.into(this.lay); g.clearColor(0, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT); this.begin(this.shadow); g.uniform3f(q(this.shadow, 'uLay'), -LAY[0], LAY[1] * PITCH, 0);
@@ -78,10 +78,12 @@ export class View {
     for (const p of this.herd.puffs) { const o = (this.herd.time - p.at) / 1.4, x = this.px(p.x), y = this.py(p.z); for (let i = 0; i < 5; i++) { const a = i * 1.3 + p.at; if (o * 5 > 4.6 - (i % 3)) continue; this.dot(Math.round(x + Math.cos(a) * (2 + o * 7) * u), Math.round(y - (1 + o * (3 + (i % 3) * 2)) * u), u, u, o < 0.5 ? 'c49d72' : 'a37c5d'); } }
     for (let i = 0; i < 46; i++) { const c = i % 4, X = this.px([22, 49, 71, 118][c]! + Math.sin(this.time * 0.5 + i * 2.1) * 1.6 + Math.sin(this.time * 1.9 + i) * 0.5, 1), Y = this.py(bank(40) - 4) - 16 * k - Math.round((Math.sin(this.time * 0.7 + i * 1.3) * 1.1 + Math.sin(this.time * 2.3 + i * 3)) * 6); if ((Math.sin(this.time * 3 + i * 5) > -0.3)) this.dot(X, Math.round(Y), 1, 1, 'ffeba6'); }
     this.flush(); this.tex = undefined; this.begin(this.sprite); // leaves close to us, dark against the light
-    for (const t of this.land.front) this.put(set.low, t.name, Math.round((t.x - this.camX * 1.3) * this.S + W / 2), this.foot + Math.round((-t.z * 0.62 + 2.2) * this.S * 0.75), { sway: 2 * u, phase: t.phase, tone: -0.16, shade: 0.55 }); this.flush();
+    for (const t of this.land.front) this.put(this.sets[26].low, t.name, Math.round((t.x - this.camX * 1.3) * this.S + W / 2), this.foot + Math.round((-t.z * 0.5 + 1.2) * 13 * (H > W ? 1.25 : 0.6)), { sway: 2, phase: t.phase, tone: -0.13 - 0.05 * t.z / -9, shade: 0.35 }); this.flush();
     g.enable(g.BLEND); g.disable(g.BLEND);
     gl.into(null, W * this.scale, H * this.scale); this.common(this.final); gl.bind(0, this.main); g.uniform1f(q(this.final, 'uRays'), this.rays); this.quad(this.final);
   }
+  /** A belt of low growth along the other bank, so that no wood stands on bare ground. */
+  private growth(s: 13 | 26, y: number, par: number, fog: number, gap: number, tone: number): void { const names = ['bush0', 'herb3', 'bush1', 'herb2', 'bush0', 'fern3'], from = Math.floor(((this.camX - 46) * par * 7 - this.W / 2) / (gap * 7)) - 2, n = Math.ceil(this.W / (gap * 7)) + 4; for (let i = from; i < from + n; i++) { const r = Math.abs(Math.sin(i * 12.9898 + y * 0) * 43758.5453) % 1, X = Math.round((i + r * 0.7) * gap * 7 - (this.camX - 46) * par * 7 + this.W / 2); this.put(this.sets[s].low, names[Math.floor(r * 6)]!, X, y, { fog, tone, flip: r > 0.5, sway: 0.7, phase: r * 6 }); } }
   /** What stands at a screen point, nearest first. */
   hit(x: number, y: number): Trike | undefined { return [...this.herd.all].sort((a, b) => a.z - b.z).find((a) => { const q = this.sets[this.zoom].trike.s[this.picture(a)]!, X = this.px(a.x), Y = this.py(a.z); return x > X - (a.flip ? q[2] - q[4] : q[4]) && x < X + (a.flip ? q[4] : q[2] - q[4]) && y > Y - q[5] && y < Y + 6; }); }
   thing(t: Thing): [number, number] { return [this.px(t.x), this.py(t.z)]; }

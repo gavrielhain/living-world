@@ -33,7 +33,7 @@ void main(){ vec2 q=floor(vUv); float up=1.-q.y/vSrc.w;
   if(vSway.x>0.){ float w=sin(uTime*.9+vSway.y+q.y*.035)*.6+sin(uTime*2.1+vSway.y*1.7+floor(q.x/7.)*.6+q.y*.06)*.4; q.x+=floor(w*vSway.x*up*up+.5); }
   if(q.x<0.||q.x>=vSrc.z||q.y>=vSway.z) discard; if(vOpt.x>.5) q.x=vSrc.z-1.-q.x;
   Tx t=unpack(texelFetch(uTex,ivec2(vSrc.xy+q),0).rgb); if(t.mat==0) discard; if(vOpt.x>.5) t.n.x=-t.n.x;
-  float l=light(t,vOpt.z)+vOpt.w; o=vec4(pal(t.mat,clamp(l*8.2,0.,7.),int(vOpt.y)),1); }`;
+  float l=light(t,vOpt.z)+vOpt.w-vSway.w*smoothstep(.75,.12,up); o=vec4(pal(t.mat,clamp(l*8.2,0.,7.),int(vOpt.y)),1); }`;
 /** A shadow on the ground: the same picture laid down away from the sun. */
 export const SHADOW_VS = `uniform vec2 uSize; uniform vec3 uLay; in vec2 aPos; in vec4 aDst; in vec4 aSrc; in vec4 aOpt; in vec4 aSway; out vec2 vUv; flat out vec4 vOpt; flat out vec4 vSrc;
 void main(){ float foot=aOpt.y; vec2 k=aPos; float h=foot-k.y*aDst.w; vec2 p=vec2(aDst.x+k.x*aDst.z+uLay.x*h, aDst.y+foot+uLay.y*h); vUv=k*aSrc.zw; vOpt=aOpt; vSrc=aSrc; p=p/uSize*2.-1.; gl_Position=vec4(p.x,-p.y,0,1); }`;
@@ -43,8 +43,8 @@ export const GROUND_FS = COMMON + `uniform sampler2D uTex,uShade,uBack; uniform 
 float bank(float x){ return 33.5+2.6*sin(x*.071+1.)+1.5*sin(x*.19+2.)+.5*sin(x*.53); }
 void main(){ vec2 p=floor(vPix); float z=(uCam.y-p.y)/uCam.z, x=(p.x+uCam.x)/uCam.w; float e=bank(x)+(vn(vec2(x*2.3,z*.7))-.5)*1.1; float shade=texelFetch(uShade,ivec2(p.x,uSize.y-1.-p.y),0).r; float far=uCam.y-uFar.x*uCam.z;
   if(p.y<far){ discard; }
-  if(z<e){ float w=mod(p.x+uCam.x,float(textureSize(uTex,0).x)), rows=uFar.y; float v=p.y-(uCam.y-rows); if(v>=rows) v=rows-1.-mod(v-rows,rows); Tx t=unpack(texelFetch(uTex,ivec2(w,clamp(v,0.,rows-1.)),0).rgb);
-    float wet=smoothstep(3.2,.2,e-z); if(wet>.55+.3*bayer(p)) t.mat=17; t.tone-=wet*.75; t.ao=max(t.ao,.5); float l=light(t,shade*.92)*1.02; // low sun rakes along the soil
+  if(z<e){ float w=mod(p.x+uCam.x,float(textureSize(uTex,0).x)), rows=uFar.y; float v=p.y-(uCam.y-rows); if(v>=rows){ v=mod(v,2.*rows); if(v>=rows) v=2.*rows-1.-v; } Tx t=unpack(texelFetch(uTex,ivec2(w,clamp(v,0.,rows-1.)),0).rgb);
+    float wet=smoothstep(3.2,.2,e-z); if(wet>.55+.3*bayer(p)) t.mat=17; t.tone-=wet*.75; t.ao=max(t.ao,.5); float l=light(t,shade*.92)*.80-.02*smoothstep(0.,40.,uCam.y-p.y-90.); // low sun rakes along the soil
     if(wet>.8&&shade<.5) l+=.20*step(.62,vn(vec2(x*3.,z*9.)))*smoothstep(260.,20.,abs(p.x-uSunAt.x));
     if(e-z<.16) l+=.25; o=vec4(pal(t.mat,clamp(l*8.2+(bayer(p)-.5)*.35,0.,7.),0),1); return; }
   // water
@@ -53,7 +53,7 @@ void main(){ vec2 p=floor(vPix); float z=(uCam.y-p.y)/uCam.z, x=(p.x+uCam.x)/uCa
   float k=.34+.16*floor(wave*3.)/3.+.25*shallow; k=floor(k*5.+bayer(p))/5.; c=mix(c,deep,clamp(k,0.,.8));
   if(shallow>.55+.4*bayer(p)) c=mix(c,pal(17,2.,0),.5);
   // the road of the sun
-  float dx=abs(p.x-uSunAt.x); float cell=h21(vec2(floor((p.x+floor(uTime*2.)*3.)/5.),row)); float lane=exp(-dx/(16.+dist*.9)); if(cell>1.-.62*lane&&wave>.35) c=uSky[lane>.5?13:12]; else if(cell>.985-.25*lane&&wave>.55) c=uSky[10];
+  float dx=abs(p.x-uSunAt.x); float cell=h21(vec2(floor((p.x+floor(uTime*2.)*3.)/5.),floor(p.y))); float lane=exp(-dx/(16.+dist*.9)); if(cell>1.-.62*lane&&wave>.35) c=uSky[lane>.5?13:12]; else if(cell>.985-.25*lane&&wave>.55) c=uSky[10];
   if(z-e<.35+.2*sin(x*1.3+uTime*.8)&&z-e>.12) c=pal(24,6.,0);
   o=vec4(c,1); }`;
 /** Evening rays and the last copy to the real screen. */
