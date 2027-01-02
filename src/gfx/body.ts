@@ -6,11 +6,13 @@ const SKIN_VS = `uniform vec4 uB[${MAXB * 3}]; uniform vec3 uLo; uniform float u
 in vec3 aP; in vec2 aMA; in vec4 aNT; in vec4 aB; in vec4 aW; out vec3 vN; out vec2 vTA; flat out float vM; out float vZ;
 void main(){ vec3 p=uLo+aP*uSpan; ivec4 b=ivec4(aB+.5)*3; vec4 X=uB[b.x]*aW.x+uB[b.y]*aW.y+uB[b.z]*aW.z+uB[b.w]*aW.w, Y=uB[b.x+1]*aW.x+uB[b.y+1]*aW.y+uB[b.z+1]*aW.z+uB[b.w+1]*aW.w, Z=uB[b.x+2]*aW.x+uB[b.y+2]*aW.y+uB[b.z+2]*aW.z+uB[b.w+2]*aW.w;
   vec4 q=vec4(p,1); vec3 w=vec3(dot(X,q),dot(Y,q),dot(Z,q)); vN=vec3(dot(X.xyz,aNT.xyz),dot(Y.xyz,aNT.xyz),dot(Z.xyz,aNT.xyz)); vTA=vec2(aNT.w,aMA.y); vM=aMA.x; vZ=w.z; gl_Position=vec4((w.xy*uView.x+uView.yz)/uCell*2.-1.,-w.z/16.,1); }`;
-const SKIN_FS = `in vec3 vN; in vec2 vTA; flat in float vM; in float vZ; out uvec4 o; /* all in one picture of whole numbers: direction, tone and shade, material, nearness. Two pictures at once bring down some drivers */
+const SKIN_FS = `in vec3 vN; in vec2 vTA; flat in float vM; in float vZ; out uvec4 o; /* all in one picture of whole numbers: direction, tone and shade, material, nearness. */
 void main(){ vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n; uvec4 a=uvec4(clamp(vec4(n.xy*.5+.5,vTA.x*.5+.5,vTA.y),0.,1.)*255.+.5); o=uvec4(a.x<<8|a.y,a.z<<8|a.w,uint(vM+.5),uint(clamp((vZ+16.)/32.,0.,1.)*65535.)); }`;
 /** Many fine samples become one clean pixel: the material by majority, the rest by average; where something nearer covers something farther, a drawn line. */
 const SETTLE_VS = `in vec2 aPos; void main(){ gl_Position=vec4(aPos*2.-1.,0,1); }`;
 const SETTLE_FS = `precision highp usampler2D; uniform usampler2D uA; uniform int uSS; uniform vec4 uAt; /* cell corner in the atlas, its size */ uniform float uS; out vec4 o;
+/* never outside the body's own corner: what lies there is another body, or no memory at all, and some drivers fall over it */
+uvec4 at(ivec2 q){ return any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,ivec2(uAt.zw)*uSS))?uvec4(0):texelFetch(uA,q,0); }
 float dep(uvec4 c){ return float(c.a)/65535.*32.-16.; }
 vec4 look(uvec4 c){ return vec4(float(c.r>>8),float(c.r&255u),float(c.g>>8),float(c.g&255u))/255.; }
 void main(){ ivec2 p=ivec2(gl_FragCoord.xy)-ivec2(uAt.xy); p.y=int(uAt.w)-1-p.y; ivec2 b=p*uSS; float vote[32]; for(int i=0;i<32;i++) vote[i]=0.; int n=0; int mats[16]; float Z[16];
@@ -18,8 +20,8 @@ void main(){ ivec2 p=ivec2(gl_FragCoord.xy)-ivec2(uAt.xy); p.y=int(uAt.w)-1-p.y;
   if(n*2<uSS*uSS) discard; int m=0; for(int i=1;i<32;i++) if(vote[i]>vote[m]) m=i;
   vec4 a=vec4(0); float z=0.,c=0.; for(int j=0;j<uSS;j++) for(int i=0;i<uSS;i++){ int k=j*uSS+i; if(mats[k]!=m) continue; a+=look(texelFetch(uA,b+ivec2(i,j),0)); z+=Z[k]; c+=1.; } a/=c; z/=c;
   ivec2 D[4]=ivec2[4](ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1)); ivec2 mid=b+uSS/2; float line=1.,hid=0.; int R=int(.16*uS*float(uSS));
-  for(int i=0;i<4;i++){ uvec4 d=texelFetch(uA,mid+D[i]*uSS,0); if(d.b>0u&&dep(d)-z>.20) line=.45; }
-  for(int i=0;i<8;i++){ float an=float(i)*.7854+.39; vec2 t=vec2(cos(an),sin(an))*float(R)*(i%2==0?1.:2.1); uvec4 d=texelFetch(uA,mid+ivec2(t),0); if(d.b>0u){ float e=dep(d)-z; hid+=smoothstep(.05,.22,e)*smoothstep(1.5,.6,e); } }
+  for(int i=0;i<4;i++){ uvec4 d=at(mid+D[i]*uSS); if(d.b>0u&&dep(d)-z>.20) line=.45; }
+  for(int i=0;i<8;i++){ float an=float(i)*.7854+.39; vec2 t=vec2(cos(an),sin(an))*float(R)*(i%2==0?1.:2.1); uvec4 d=at(mid+ivec2(t)); if(d.b>0u){ float e=dep(d)-z; hid+=smoothstep(.05,.22,e)*smoothstep(1.5,.6,e); } }
   float ao=a.a*line*(1.-.07*hid); vec2 N=a.xy*2.-1.; ivec3 q=ivec3(int(floor((N.x*.5+.5)*31.+.5))<<3|int(floor(clamp(ao,0.,1.)*7.+.5)),int(floor((N.y*.5+.5)*31.+.5))<<3|int(floor(clamp(a.z,0.,1.)*7.+.5)),m<<3); o=vec4(vec3(q)/255.,(1.+floor(clamp((z+16.)/32.,0.,1.)*254.+.5))/255.); }`;
 export interface Level { cell: number; count: number; vao: WebGLVertexArrayObject; type: number }
 export interface Skin { joints: Record<string, V>; balls: [number, number, number, number][]; lo: V; span: number; levels: Level[]; raw?: ArrayBuffer }
