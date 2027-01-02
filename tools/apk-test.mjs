@@ -69,14 +69,14 @@ const says = (t) => js(`return [...document.querySelectorAll('#ui [role=text]')]
 /** Waits for something that must come true on a slow machine, and tells whether it did. */
 const comes = async (code, wait = 30000) => { const end = Date.now() + wait; for (;;) { if (await js(`return !!(${code})`, 8000).catch(() => false)) return true; if (Date.now() > end) return false; await sleep(400); } };
 const saying = (t) => `[...document.querySelectorAll('#ui [role=text]')].some((e) => e.getAttribute('aria-label').includes(${JSON.stringify(t)}))`;
-/** What was really drawn: not black, not smeared into stripes, and the animals are in it. Drawn twice, with them and without them. */
+/** What was really drawn: not black, not smeared into stripes (a good picture has up to a tenth of equal rows, a smeared one more than half), and the animals are in it. Drawn twice, with them and without them. */
 async function picture(what) {
   const p = await js(`const v = lw.view, c = v.gl.g.canvas, W = 180, H = Math.round(180 * c.height / c.width), t = document.createElement('canvas'); t.width = W; t.height = H; const x = t.getContext('2d', { willReadFrequently: true }); x.imageSmoothingEnabled = false;
     const take = () => { v.draw(); x.drawImage(c, 0, 0, W, H); return x.getImageData(0, 0, W, H).data; }, all = lw.life.s.beasts, a = take(), seen = v.seen.length; let b; try { lw.life.s.beasts = []; b = take(); } finally { lw.life.s.beasts = all; v.draw(); }
     let dark = 0, twin = 0, beasts = 0; for (let y = 0; y < H; y++) { let same = 0; for (let i = 0; i < W; i++) { const k = (y * W + i) * 4; if (a[k] + a[k + 1] + a[k + 2] < 24) dark++; if (y && a[k] === a[k - W * 4] && a[k + 1] === a[k - W * 4 + 1] && a[k + 2] === a[k - W * 4 + 2]) same++; if (Math.abs(a[k] - b[k]) + Math.abs(a[k + 1] - b[k + 1]) + Math.abs(a[k + 2] - b[k + 2]) > 24) beasts++; } if (same > W * 0.9) twin++; }
     return { dark: dark / W / H, twin: twin / H, beasts, seen, error: v.gl.g.getError() };`);
   console.log('picture', JSON.stringify(p));
-  ok(p.dark < 0.1 && p.twin < 0.1 && !p.error, `${what}: the valley is really drawn`); ok(p.seen > 0 && p.beasts > 60, `${what}: and the animals in it`);
+  ok(p.dark < 0.1 && p.twin < 0.3 && !p.error, `${what}: the valley is really drawn`); ok(p.seen > 0 && p.beasts > 60, `${what}: and the animals in it`);
 }
 const same = (a, b, what, most = 400) => ok(a.name === b.name && b.time >= a.time - 1 && b.time < a.time + most, `${what} (second ${Math.floor(a.time)} -> ${Math.floor(b.time)})`);
 const hung = [], stuckLines = () => adb('logcat', '-d', '-b', 'all').split('\n').filter((l) => l.includes(`ANR in ${APP}`));
@@ -108,8 +108,11 @@ try {
   await js('lw.play.take(lw.life.alive.find((b) => b.kind === "rex").id)'); await sleep(2500); shot('2-lead'); await js('lw.play.release(); if (lw.view.zoom === 13) lw.play.zoom()');
   await js('const r = lw.gaps.reduce((a, b) => a + b, 0) / lw.gaps.length; return Math.round(r)').then((n) => console.log('a picture every', n, 'ms, without a graphics chip'));
   const first = await look();
+  const left = await js(`window.__gone = []; for (const k of ['blur', 'pagehide']) addEventListener(k, () => window.__gone.push([k, Date.now()])); document.addEventListener('visibilitychange', () => window.__gone.push(['visibility ' + document.visibilityState, Date.now()])); return Date.now();`);
   sh('input keyevent KEYCODE_HOME'); await sleep(4000);
   let was = await look().catch(() => first);
+  // how long after the home button the page heard of it, and when the worlds were last saved
+  console.log('after the home button:', JSON.stringify(await js(`const d = await new Promise((y, n) => { const r = indexedDB.open('living-world-2'); r.onsuccess = () => y(r.result); r.onerror = () => n(r.error); }); const w = await new Promise((y) => { const r = d.transaction('worlds').objectStore('worlds').get(lw.meta.id); r.onsuccess = () => y(r.result); }); d.close(); return { heard: window.__gone.map(([k, t]) => k + ' ' + (t - ${left}) + ' ms'), saved: w.played - ${left} + ' ms', near: lw.view.zoom === 26 };`, 6000).catch((e) => String(e))));
   // Android ignores this command until the app has fully gone to the background, which can take a while on a slow machine
   const asked = Date.now();
   do { sh(`am kill ${APP}`); await sleep(1500); } while (sh(`pidof ${APP}`) && Date.now() - asked < 30000);
